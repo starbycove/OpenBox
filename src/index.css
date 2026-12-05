@@ -1,0 +1,192 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --background: #f5f6f8;
+  --foreground: oklch(0.141 0.005 285.823);
+  --card: #ffffff;
+  --card-foreground: oklch(0.141 0.005 285.823);
+  --popover: #ffffff;
+  --popover-foreground: oklch(0.141 0.005 285.823);
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --secondary: #eef0f4;
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --muted: #eceef2;
+  --muted-foreground: oklch(0.52 0.014 285.938);
+  --accent: #e8ebf0;
+  --accent-foreground: oklch(0.21 0.006 285.885);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: #ffffff;
+  --border: #e6e8ee;
+  --input: #dfe2e8;
+  --ring: #2563eb;
+  --sidebar: #ffffff;
+  --sidebar-foreground: oklch(0.141 0.005 285.823);
+  --sidebar-border: #e6e8ee;
+  --radius: 0.625rem;
+}
+
+.warm {
+  --background: #f9f7f2;
+  --foreground: #141413;
+  --card: #fffefa;
+  --card-foreground: #141413;
+  --popover: #fffefa;
+  --popover-foreground: #141413;
+  --primary: #d97757;
+  --primary-foreground: #ffffff;
+  --secondary: #efede4;
+  --secondary-foreground: #2b2a27;
+  --muted: #f2f0e7;
+  --muted-foreground: #6b6860;
+  --accent: #edeae0;
+  --accent-foreground: #141413;
+  --destructive: #c94a38;
+  --destructive-foreground: #ffffff;
+  --border: #e5e1d6;
+  --input: #dfdccc;
+  --ring: #d97757;
+  --sidebar: #f5f4ed;
+  --sidebar-foreground: #141413;
+  --sidebar-border: #e5e1d6;
+}
+
+.dark {
+  --background: #111114;
+  --foreground: oklch(0.985 0 0);
+  --card: #1a1a1f;
+  --card-foreground: oklch(0.985 0 0);
+  --popover: #1a1a1f;
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --secondary: #24242b;
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: #222228;
+  --muted-foreground: oklch(0.705 0.015 286.067);
+  --accent: #27272f;
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: #e05252;
+  --destructive-foreground: #ffffff;
+  --border: #26262e;
+  --input: #2b2b33;
+  --ring: #3b82f6;
+  --sidebar: #16161a;
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-border: #26262e;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+    @apply bg-background text-foreground antialiased;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  }
+}
+
+.titlebar-drag {
+  -webkit-app-region: drag;
+}
+
+.titlebar-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.25);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.45);
+}
+
+@keyframes sb-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sb-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-sb-fade-up {
+  animation: sb-fade-up 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-sb-scale-in {
+  animation: sb-scale-in 0.16s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Honour System Settings › Accessibility › Display › Reduce motion. */
+@media (prefers-reduced-motion: reduce) {
+  /* Spinners stay animated: they signal ongoing work, not decoration. */
+  *:not(.animate-spin),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

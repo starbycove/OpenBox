@@ -1,0 +1,685 @@
+use crate::commands::env::home_dir;
+use crate::commands::google::chrome::scan_chrome_profiles_impl;
+use crate::commands::google::drive::find_drive_mount_for_email;
+use crate::commands::google::totp::parse_totp_input;
+use chrono::Utc;
+use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+use ring::rand::{SecureRandom, SystemRandom};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
+use uuid::Uuid;
+
+const KEYCHAIN_SERVICE: &str = "com.starandget.starbox.google";
+const KEYCHAIN_ACCOUNT: &str = "vault-master-key";
+
+static MASTER_KEY_CACHE: OnceLock<Mutex<Option<[u8; 32]>>> = OnceLock::new();
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuickLink {
+    pub id: String,
+    pub label: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GoogleAccountRecord {
+    pub id: String,
+    pub email: String,
+    pub label: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub color: String,
+    pub chrome_profile_dir: Option<String>,
+    pub chrome_profile_name: Option<String>,
+    pub avatar_data_url: Option<String>,
+    pub recovery_email: Option<String>,
+    pub subscription_note: Option<String>,
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub custom_links: Vec<QuickLink>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AccountSecret {
+    pub totp_secret: Option<String>,
+    pub totp_digits: Option<u32>,
+    pub totp_period: Option<u64>,
+    pub totp_algorithm: Option<String>,
+    pub imap_app_password: Option<String>,
+    pub calendar_ics_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GoogleAccountView {
+    pub id: String,
+    pub email: String,
+    pub label: String,
+    pub tags: Vec<String>,
+    pub color: String,
+    pub chrome_profile_dir: Option<String>,
+    pub chrome_profile_name: Option<String>,
+    pub avatar_data_url: Option<String>,
+    pub recovery_email: Option<String>,
+    pub subscription_note: Option<String>,
+    pub notes: Option<String>,
+    pub custom_links: Vec<QuickLink>,
+    pub has_totp: bool,
+    pub has_imap_password: bool,
+    pub has_calendar_ics: bool,
+    pub drive_local_path: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveGoogleAccountInput {
+    pub id: Option<String>,
+    pub email: String,
+    pub label: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub color: String,
+    pub chrome_profile_dir: Option<String>,
+    pub chrome_profile_name: Option<String>,
+    pub avatar_data_url: Option<String>,
+    pub recovery_email: Option<String>,
+    pub subscription_note: Option<String>,
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub custom_links: Vec<QuickLink>,
+    pub totp_input: Option<String>,
+    pub clear_totp: Option<bool>,
+    pub imap_app_password: Option<String>,
+    pub clear_imap_app_password: Option<bool>,
+    pub calendar_ics_url: Option<String>,
+    pub clear_calendar_ics_url: Option<bool>,
+}
+
+fn app_support_dir() -> PathBuf {
+    home_dir().join("Library/Application Support/com.starandget.starbox")
+}
+
+fn accounts_path() -> PathBuf {
+    app_support_dir().join("google_accounts.json")
+}
+
+fn secrets_path() -> PathBuf {
+    app_support_dir().join("google_secrets.enc")
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn decode_hex_32(hex_str: &str) -> Result<[u8; 32], String> {
+    let trimmed = hex_str.trim();
+    if trimmed.len() != 64 {
+        return Err(format!("钥匙串主密钥长度异常 ({})", trimmed.len()));
+    }
+    let mut out = [0u8; 32];
+    let bytes = trimmed.as_bytes();
+    for i in 0..32 {
+        let hi = (bytes[i * 2] as char)
+            .to_digit(16)
+            .ok_or_else(|| "钥匙串主密钥格式无效".to_string())?;
+        let lo = (bytes[i * 2 + 1] as char)
+            .to_digit(16)
+            .ok_or_else(|| "钥匙串主密钥格式无效".to_string())?;
+        out[i] = ((hi << 4) | lo) as u8;
+    }
+    Ok(out)
+}
+
+fn read_keychain_master_key() -> Result<Option<[u8; 32]>, String> {
+    let output = Command::new("/usr/bin/security")
+        .args([
+            "find-generic-password",
+            "-s",
+            KEYCHAIN_SERVICE,
+            "-a",
+            KEYCHAIN_ACCOUNT,
+            "-w",
+        ])
+        .output()
+        .map_err(|e| format!("调用 macOS 钥匙串失败: {e}"))?;
+
+    if !output.status.success() {
+        return Ok(None);
+    }
+    let raw = String::from_utf8_lossy(&output.stdout);
+    let key = decode_hex_32(&raw)?;
+    Ok(Some(key))
+}
+
+fn write_keychain_master_key(key: &[u8; 32]) -> Result<(), String> {
+    let hex_key = encode_hex(key);
+    let mut child = Command::new("/usr/bin/security")
+        .arg("-i")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("启动 macOS 钥匙串写入进程失败: {e}"))?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        let cmd_line = format!(
+            "add-generic-password -U -s {KEYCHAIN_SERVICE} -a {KEYCHAIN_ACCOUNT} -w {hex_key}\n"
+        );
+        stdin
+            .write_all(cmd_line.as_bytes())
+            .map_err(|e| format!("写入钥匙串指令失败: {e}"))?;
+    }
+
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("等待钥匙串操作失败: {e}"))?;
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("写入 macOS 钥匙串失败: {}", err.trim()));
+    }
+    Ok(())
+}
+
+pub fn get_or_create_master_key() -> Result<[u8; 32], String> {
+    let cache = MASTER_KEY_CACHE.get_or_init(|| Mutex::new(None));
+    {
+        let guard = cache.lock().map_err(|_| "主密钥锁异常".to_string())?;
+        if let Some(k) = *guard {
+            return Ok(k);
+        }
+    }
+
+    let key = if let Some(existing) = read_keychain_master_key()? {
+        existing
+    } else {
+        let rng = SystemRandom::new();
+        let mut generated = [0u8; 32];
+        rng.fill(&mut generated)
+            .map_err(|_| "生成主密钥随机数失败".to_string())?;
+        write_keychain_master_key(&generated)?;
+        generated
+    };
+
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(key);
+    }
+    Ok(key)
+}
+
+pub fn encrypt_bytes(key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>, String> {
+    let unbound =
+        UnboundKey::new(&AES_256_GCM, key).map_err(|_| "初始化加密密钥失败".to_string())?;
+    let sealing_key = LessSafeKey::new(unbound);
+    let rng = SystemRandom::new();
+    let mut nonce_bytes = [0u8; 12];
+    rng.fill(&mut nonce_bytes)
+        .map_err(|_| "生成随机 Nonce 失败".to_string())?;
+    let nonce = Nonce::assume_unique_for_key(nonce_bytes);
+
+    let mut in_out = plaintext.to_vec();
+    sealing_key
+        .seal_in_place_append_tag(nonce, Aad::empty(), &mut in_out)
+        .map_err(|_| "AES-256-GCM 加密失败".to_string())?;
+
+    let mut out = Vec::with_capacity(12 + in_out.len());
+    out.extend_from_slice(&nonce_bytes);
+    out.extend_from_slice(&in_out);
+    Ok(out)
+}
+
+pub fn decrypt_bytes(key: &[u8; 32], ciphertext: &[u8]) -> Result<Vec<u8>, String> {
+    if ciphertext.len() < 12 + 16 {
+        return Err("加密保险箱数据损坏或长度不足".to_string());
+    }
+    let (nonce_bytes, payload) = ciphertext.split_at(12);
+    let mut nonce_arr = [0u8; 12];
+    nonce_arr.copy_from_slice(nonce_bytes);
+
+    let unbound =
+        UnboundKey::new(&AES_256_GCM, key).map_err(|_| "初始化解密密钥失败".to_string())?;
+    let opening_key = LessSafeKey::new(unbound);
+    let nonce = Nonce::assume_unique_for_key(nonce_arr);
+
+    let mut in_out = payload.to_vec();
+    let plain = opening_key
+        .open_in_place(nonce, Aad::empty(), &mut in_out)
+        .map_err(|_| "解密保险箱失败（密钥不匹配或文件被篡改）".to_string())?;
+    Ok(plain.to_vec())
+}
+
+pub fn load_accounts() -> Result<Vec<GoogleAccountRecord>, String> {
+    let path = accounts_path();
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let content =
+        std::fs::read_to_string(&path).map_err(|e| format!("读取 Google 账号台账失败: {e}"))?;
+    let list: Vec<GoogleAccountRecord> =
+        serde_json::from_str(&content).map_err(|e| format!("解析 Google 账号台账失败: {e}"))?;
+    Ok(list)
+}
+
+pub fn save_accounts(accounts: &[GoogleAccountRecord]) -> Result<(), String> {
+    let path = accounts_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
+    }
+    let json = serde_json::to_string_pretty(accounts)
+        .map_err(|e| format!("序列化账号台账失败: {e}"))?;
+    std::fs::write(&path, json).map_err(|e| format!("写入账号台账失败: {e}"))?;
+    Ok(())
+}
+
+pub fn load_secrets() -> Result<HashMap<String, AccountSecret>, String> {
+    let path = secrets_path();
+    if !path.exists() {
+        return Ok(HashMap::new());
+    }
+    let raw = std::fs::read(&path).map_err(|e| format!("读取加密保险箱失败: {e}"))?;
+    if raw.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let key = get_or_create_master_key()?;
+    let plain = decrypt_bytes(&key, &raw)?;
+    let map: HashMap<String, AccountSecret> =
+        serde_json::from_slice(&plain).map_err(|e| format!("解析加密保险箱失败: {e}"))?;
+    Ok(map)
+}
+
+pub fn save_secrets(secrets: &HashMap<String, AccountSecret>) -> Result<(), String> {
+    let path = secrets_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
+    }
+    let key = get_or_create_master_key()?;
+    let plain =
+        serde_json::to_vec(secrets).map_err(|e| format!("序列化加密保险箱失败: {e}"))?;
+    let encrypted = encrypt_bytes(&key, &plain)?;
+    std::fs::write(&path, encrypted).map_err(|e| format!("写入加密保险箱失败: {e}"))?;
+    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    Ok(())
+}
+
+fn secret_is_empty(s: &AccountSecret) -> bool {
+    s.totp_secret.is_none() && s.imap_app_password.is_none() && s.calendar_ics_url.is_none()
+}
+
+pub fn to_account_view(
+    rec: &GoogleAccountRecord,
+    secret: Option<&AccountSecret>,
+) -> GoogleAccountView {
+    GoogleAccountView {
+        id: rec.id.clone(),
+        email: rec.email.clone(),
+        label: rec.label.clone(),
+        tags: rec.tags.clone(),
+        color: rec.color.clone(),
+        chrome_profile_dir: rec.chrome_profile_dir.clone(),
+        chrome_profile_name: rec.chrome_profile_name.clone(),
+        avatar_data_url: rec.avatar_data_url.clone(),
+        recovery_email: rec.recovery_email.clone(),
+        subscription_note: rec.subscription_note.clone(),
+        notes: rec.notes.clone(),
+        custom_links: rec.custom_links.clone(),
+        has_totp: secret.and_then(|s| s.totp_secret.as_ref()).is_some(),
+        has_imap_password: secret.and_then(|s| s.imap_app_password.as_ref()).is_some(),
+        has_calendar_ics: secret.and_then(|s| s.calendar_ics_url.as_ref()).is_some(),
+        drive_local_path: find_drive_mount_for_email(&rec.email),
+        created_at: rec.created_at.clone(),
+        updated_at: rec.updated_at.clone(),
+    }
+}
+
+pub fn list_google_accounts_impl() -> Result<Vec<GoogleAccountView>, String> {
+    let accounts = load_accounts()?;
+    let secrets = if secrets_path().exists() {
+        load_secrets()?
+    } else {
+        HashMap::new()
+    };
+    Ok(accounts
+        .iter()
+        .map(|rec| to_account_view(rec, secrets.get(&rec.id)))
+        .collect())
+}
+
+pub fn sync_google_accounts_from_chrome_impl() -> Result<Vec<GoogleAccountView>, String> {
+    let chrome_profiles = scan_chrome_profiles_impl()?;
+    let mut accounts = load_accounts()?;
+    let now = Utc::now().to_rfc3339();
+    let mut any_changed = false;
+
+    for rec in &mut accounts {
+        let matched = chrome_profiles
+            .iter()
+            .find(|cp| {
+                cp.email
+                    .as_deref()
+                    .map(|e| e.eq_ignore_ascii_case(&rec.email))
+                    .unwrap_or(false)
+            })
+            .or_else(|| {
+                let dir = rec.chrome_profile_dir.as_deref()?;
+                chrome_profiles.iter().find(|cp| {
+                    cp.profile_dir == dir
+                        && cp
+                            .email
+                            .as_deref()
+                            .map(|e| e.eq_ignore_ascii_case(&rec.email))
+                            .unwrap_or(true)
+                })
+            });
+
+        let Some(cp) = matched else {
+            continue;
+        };
+
+        let old_profile_name = rec.chrome_profile_name.clone();
+        let mut changed = false;
+
+        if rec.chrome_profile_dir.as_deref() != Some(cp.profile_dir.as_str()) {
+            rec.chrome_profile_dir = Some(cp.profile_dir.clone());
+            changed = true;
+        }
+        if rec.chrome_profile_name.as_deref() != Some(cp.name.as_str()) {
+            rec.chrome_profile_name = Some(cp.name.clone());
+            changed = true;
+        }
+        if rec.avatar_data_url != cp.avatar_data_url {
+            rec.avatar_data_url = cp.avatar_data_url.clone();
+            changed = true;
+        }
+
+        if old_profile_name.as_deref() == Some(rec.label.as_str()) && rec.label != cp.name {
+            rec.label = cp.name.clone();
+            changed = true;
+        } else if let Some(ref g) = cp.gaia_name {
+            let email_prefix = rec.email.split('@').next().unwrap_or("");
+            if (rec.label.trim().is_empty() || rec.label.eq_ignore_ascii_case(email_prefix))
+                && rec.label != *g
+            {
+                rec.label = g.clone();
+                changed = true;
+            }
+        }
+
+        if changed {
+            rec.updated_at = now.clone();
+            any_changed = true;
+        }
+    }
+
+    if any_changed {
+        save_accounts(&accounts)?;
+    }
+
+    let secrets = if secrets_path().exists() {
+        load_secrets()?
+    } else {
+        HashMap::new()
+    };
+    Ok(accounts
+        .iter()
+        .map(|rec| to_account_view(rec, secrets.get(&rec.id)))
+        .collect())
+}
+
+fn normalize_opt_string(v: Option<String>) -> Option<String> {
+    v.and_then(|s| {
+        let trimmed = s.trim().to_string();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        }
+    })
+}
+
+pub fn save_google_account_impl(input: SaveGoogleAccountInput) -> Result<GoogleAccountView, String> {
+    let email = input.email.trim().to_lowercase();
+    if email.is_empty() || !email.contains('@') {
+        return Err("请输入有效的 Google 邮箱地址".to_string());
+    }
+    let label = {
+        let l = input.label.trim();
+        if l.is_empty() {
+            email.split('@').next().unwrap_or(&email).to_string()
+        } else {
+            l.to_string()
+        }
+    };
+
+    let now = Utc::now().to_rfc3339();
+    let mut accounts = load_accounts()?;
+
+    let target_id = input
+        .id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+
+    let (record_id, existing_idx) = if let Some(ref id) = target_id {
+        let idx = accounts.iter().position(|a| &a.id == id);
+        (id.clone(), idx)
+    } else {
+        (Uuid::new_v4().to_string(), None)
+    };
+
+    // Prevent duplicate email across different account entries
+    if accounts
+        .iter()
+        .any(|a| a.email.eq_ignore_ascii_case(&email) && a.id != record_id)
+    {
+        return Err(format!("邮箱 {email} 已存在，请直接编辑对应账号"));
+    }
+
+    let tags: Vec<String> = input
+        .tags
+        .into_iter()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    let custom_links: Vec<QuickLink> = input
+        .custom_links
+        .into_iter()
+        .filter_map(|link| {
+            let lbl = link.label.trim().to_string();
+            let u = link.url.trim().to_string();
+            if lbl.is_empty() || u.is_empty() {
+                None
+            } else {
+                Some(QuickLink {
+                    id: if link.id.trim().is_empty() {
+                        Uuid::new_v4().to_string()
+                    } else {
+                        link.id
+                    },
+                    label: lbl,
+                    url: u,
+                })
+            }
+        })
+        .collect();
+
+    let created_at = existing_idx
+        .map(|i| accounts[i].created_at.clone())
+        .unwrap_or_else(|| now.clone());
+
+    let record = GoogleAccountRecord {
+        id: record_id.clone(),
+        email,
+        label,
+        tags,
+        color: if input.color.trim().is_empty() {
+            "#2563eb".to_string()
+        } else {
+            input.color.trim().to_string()
+        },
+        chrome_profile_dir: normalize_opt_string(input.chrome_profile_dir),
+        chrome_profile_name: normalize_opt_string(input.chrome_profile_name),
+        avatar_data_url: normalize_opt_string(input.avatar_data_url),
+        recovery_email: normalize_opt_string(input.recovery_email),
+        subscription_note: normalize_opt_string(input.subscription_note),
+        notes: normalize_opt_string(input.notes),
+        custom_links,
+        created_at,
+        updated_at: now,
+    };
+
+    // Check if any secret mutation is requested before potentially triggering Keychain
+    let has_secret_mutation = input.clear_totp.unwrap_or(false)
+        || input.clear_imap_app_password.unwrap_or(false)
+        || input.clear_calendar_ics_url.unwrap_or(false)
+        || normalize_opt_string(input.totp_input.clone()).is_some()
+        || normalize_opt_string(input.imap_app_password.clone()).is_some()
+        || normalize_opt_string(input.calendar_ics_url.clone()).is_some();
+
+    let mut secrets = if secrets_path().exists() || has_secret_mutation {
+        load_secrets()?
+    } else {
+        HashMap::new()
+    };
+
+    if has_secret_mutation {
+        let mut sec = secrets.get(&record_id).cloned().unwrap_or_default();
+
+        if input.clear_totp.unwrap_or(false) {
+            sec.totp_secret = None;
+            sec.totp_digits = None;
+            sec.totp_period = None;
+            sec.totp_algorithm = None;
+        } else if let Some(raw_totp) = normalize_opt_string(input.totp_input) {
+            let parsed = parse_totp_input(&raw_totp)?;
+            sec.totp_secret = Some(parsed.secret_base32);
+            sec.totp_digits = Some(parsed.digits);
+            sec.totp_period = Some(parsed.period);
+            sec.totp_algorithm = Some(parsed.algorithm);
+        }
+
+        if input.clear_imap_app_password.unwrap_or(false) {
+            sec.imap_app_password = None;
+        } else if let Some(raw_pw) = normalize_opt_string(input.imap_app_password) {
+            let cleaned: String = raw_pw.chars().filter(|c| !c.is_whitespace()).collect();
+            if cleaned.is_empty() {
+                return Err("Gmail 应用专用密码不能为空".to_string());
+            }
+            sec.imap_app_password = Some(cleaned);
+        }
+
+        if input.clear_calendar_ics_url.unwrap_or(false) {
+            sec.calendar_ics_url = None;
+        } else if let Some(raw_ics) = normalize_opt_string(input.calendar_ics_url) {
+            if !raw_ics.starts_with("https://") && !raw_ics.starts_with("http://") {
+                return Err("日历 .ics 地址必须以 https:// 或 http:// 开头".to_string());
+            }
+            sec.calendar_ics_url = Some(raw_ics);
+        }
+
+        if secret_is_empty(&sec) {
+            secrets.remove(&record_id);
+        } else {
+            secrets.insert(record_id.clone(), sec);
+        }
+        save_secrets(&secrets)?;
+    }
+
+    if let Some(idx) = existing_idx {
+        accounts[idx] = record.clone();
+    } else {
+        accounts.push(record.clone());
+    }
+    save_accounts(&accounts)?;
+
+    Ok(to_account_view(&record, secrets.get(&record_id)))
+}
+
+pub fn delete_google_account_impl(id: &str) -> Result<(), String> {
+    let mut accounts = load_accounts()?;
+    let before = accounts.len();
+    accounts.retain(|a| a.id != id);
+    if accounts.len() == before {
+        return Err("未找到指定账号".to_string());
+    }
+    save_accounts(&accounts)?;
+
+    if secrets_path().exists() {
+        let mut secrets = load_secrets()?;
+        if secrets.remove(id).is_some() {
+            save_secrets(&secrets)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn reorder_google_accounts_impl(
+    ordered_ids: Vec<String>,
+) -> Result<Vec<GoogleAccountView>, String> {
+    let accounts = load_accounts()?;
+    let mut by_id: HashMap<String, GoogleAccountRecord> =
+        accounts.iter().cloned().map(|a| (a.id.clone(), a)).collect();
+
+    let mut reordered = Vec::with_capacity(accounts.len());
+    for id in ordered_ids {
+        if let Some(rec) = by_id.remove(&id) {
+            reordered.push(rec);
+        }
+    }
+    for acc in accounts {
+        if let Some(rec) = by_id.remove(&acc.id) {
+            reordered.push(rec);
+        }
+    }
+
+    save_accounts(&reordered)?;
+
+    let secrets = if secrets_path().exists() {
+        load_secrets()?
+    } else {
+        HashMap::new()
+    };
+    Ok(reordered
+        .iter()
+        .map(|rec| to_account_view(rec, secrets.get(&rec.id)))
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_aes_gcm_roundtrip_and_tamper_detection() {
+        let key = [0x42u8; 32];
+        let msg = b"totp_secret=JBSWY3DPEHPK3PXP&imap=abcdefghijklmnop";
+        let encrypted = encrypt_bytes(&key, msg).expect("encrypt should succeed");
+        assert_ne!(encrypted, msg);
+
+        let decrypted = decrypt_bytes(&key, &encrypted).expect("decrypt should succeed");
+        assert_eq!(decrypted, msg);
+
+        // Tamper one byte in ciphertext
+        let mut tampered = encrypted.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0xff;
+        assert!(decrypt_bytes(&key, &tampered).is_err());
+
+        // Wrong key should fail
+        let wrong_key = [0x24u8; 32];
+        assert!(decrypt_bytes(&wrong_key, &encrypted).is_err());
+    }
+}

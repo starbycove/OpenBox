@@ -1,0 +1,246 @@
+import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import type {
+  AppItem,
+  CatalogEntry,
+  DockApplyResult,
+  DockBackup,
+  EnvStatus,
+  GitHubReleaseInfo,
+  InstalledInfo,
+  StarBoxProfile,
+} from "./types";
+
+export const api = {
+  getEnvStatus: () => invoke<EnvStatus>("get_env_status"),
+  setBrewMirror: (preset: string) => invoke<string>("set_brew_mirror", { preset }),
+  installHomebrew: (mirrorPreset: string) =>
+    invoke<void>("install_homebrew", { mirrorPreset }),
+  cancelHomebrewInstall: () => invoke<void>("cancel_homebrew_install"),
+  getAutostartEnabled: () => invoke<boolean>("get_autostart_enabled"),
+  setAutostartEnabled: (enabled: boolean) =>
+    invoke<boolean>("set_autostart_enabled", { enabled }),
+  checkAppUpdate: () =>
+    invoke<import("./types").UpdateCheckResult>("check_app_update"),
+  installAppUpdate: (downloadUrl: string) =>
+    invoke<void>("install_app_update", { downloadUrl }),
+  initWorkspaceFolders: (folders: string[]) =>
+    invoke<import("./types").InitFoldersResult>("init_workspace_folders", {
+      folders,
+    }),
+
+  searchBrewCatalog: (
+    query: string,
+    kind: string = "all",
+    limit: number = 40,
+    forceRefresh: boolean = false
+  ) =>
+    invoke<CatalogEntry[]>("search_brew_catalog", {
+      query,
+      kind,
+      limit,
+      forceRefresh,
+    }),
+
+  inspectGithubRepo: (repoInput: string) =>
+    invoke<GitHubReleaseInfo>("inspect_github_repo", { repoInput }),
+
+  fetchFeaturedCatalog: (forceRefresh: boolean = false) =>
+    invoke<import("./types").FeaturedCatalog>("fetch_featured_catalog", {
+      forceRefresh,
+    }),
+
+  scanInstalledApps: (apps: AppItem[]) =>
+    invoke<InstalledInfo[]>("scan_installed_apps", { apps }),
+
+  installApp: (taskId: string, item: AppItem, mirrorPreset: string) =>
+    invoke<void>("install_app", { taskId, item, mirrorPreset }),
+
+  upgradeApp: (taskId: string, item: AppItem, mirrorPreset: string) =>
+    invoke<void>("upgrade_app", { taskId, item, mirrorPreset }),
+
+  uninstallApp: (taskId: string, item: AppItem) =>
+    invoke<void>("uninstall_app", { taskId, item }),
+
+  cancelInstallTask: (taskId: string) =>
+    invoke<void>("cancel_install_task", { taskId }),
+
+  openInstalledApp: (appPath: string) =>
+    invoke<void>("open_installed_app", { appPath }),
+
+  discoverLocalApps: () =>
+    invoke<import("./types").LocalAppCandidate[]>("discover_local_apps"),
+
+  listDockBackups: () => invoke<DockBackup[]>("list_dock_backups"),
+
+  applyDockLayout: (
+    groups: string[],
+    apps: AppItem[],
+    systemApps: string[]
+  ) =>
+    invoke<DockApplyResult>("apply_dock_layout", {
+      groups,
+      apps,
+      systemApps,
+    }),
+
+  restoreDockBackup: (backupPath: string) =>
+    invoke<void>("restore_dock_backup", { backupPath }),
+
+  loadProfile: () => invoke<StarBoxProfile>("load_profile"),
+  saveProfile: (profile: StarBoxProfile) =>
+    invoke<StarBoxProfile>("save_profile", { profile }),
+  resetDefaultProfile: () => invoke<StarBoxProfile>("reset_default_profile"),
+
+  exportProfileDialog: async (profile: StarBoxProfile): Promise<string | null> => {
+    const path = await saveDialog({
+      title: "导出 Star Box 配置文件",
+      defaultPath: "starbox-profile.json",
+      filters: [{ name: "Star Box 配置", extensions: ["json"] }],
+    });
+    if (!path) return null;
+    await invoke<void>("export_profile_to_path", { path, profile });
+    return path;
+  },
+
+  importProfileDialog: async (): Promise<StarBoxProfile | null> => {
+    const selected = await openDialog({
+      title: "导入 Star Box 配置文件",
+      multiple: false,
+      filters: [{ name: "Star Box 配置", extensions: ["json"] }],
+    });
+    if (!selected || Array.isArray(selected)) return null;
+    return invoke<StarBoxProfile>("import_profile_from_path", { path: selected });
+  },
+
+  syncProfileIcloud: (direction: "push" | "pull", profile?: StarBoxProfile) =>
+    invoke<StarBoxProfile>("sync_profile_icloud", {
+      direction,
+      profile: profile ?? null,
+    }),
+
+  getProxyConfig: () =>
+    invoke<import("./types").ProxyConfig>("get_proxy_config"),
+  setProxyConfig: (enabled: boolean, url: string | null) =>
+    invoke<import("./types").ProxyConfig>("set_proxy_config", { enabled, url }),
+  testProxy: (url: string) =>
+    invoke<import("./types").ProxyTestResult>("test_proxy", { url }),
+  discoverLanProxies: () =>
+    invoke<import("./types").DiscoveredProxy[]>("discover_lan_proxies"),
+
+  getLanServerStatus: () =>
+    invoke<import("./types").LanServerStatus>("get_lan_server_status"),
+  startLanServer: (params: {
+    rootDir: string;
+    port: number;
+    showHidden: boolean;
+    serveIndex: boolean;
+    allowUpload: boolean;
+  }) => invoke<import("./types").LanServerStatus>("start_lan_server", params),
+  stopLanServer: () =>
+    invoke<import("./types").LanServerStatus>("stop_lan_server"),
+  updateLanServerConfig: (params: {
+    rootDir: string | null;
+    port: number;
+    showHidden: boolean;
+    serveIndex: boolean;
+    allowUpload: boolean;
+  }) =>
+    invoke<import("./types").LanServerStatus>("update_lan_server_config", params),
+  clearLanServerLogs: () =>
+    invoke<import("./types").LanServerStatus>("clear_lan_server_logs"),
+  addLanNote: (text: string) =>
+    invoke<import("./types").LanServerStatus>("add_lan_note", { text }),
+  clearLanNotes: () =>
+    invoke<import("./types").LanServerStatus>("clear_lan_notes"),
+  openFolderInFinder: (path: string) =>
+    invoke<void>("open_folder_in_finder", { path }),
+  pickDirectoryDialog: async (defaultPath?: string): Promise<string | null> => {
+    const selected = await openDialog({
+      title: "选择局域网共享目录",
+      directory: true,
+      multiple: false,
+      defaultPath: defaultPath || undefined,
+    });
+    if (!selected || Array.isArray(selected)) return null;
+    return selected;
+  },
+
+  getMacTweaks: () =>
+    invoke<import("./types").MacTweaksStatus>("get_mac_tweaks"),
+  setMacTweak: (key: import("./types").MacTweakKey, enabled: boolean) =>
+    invoke<import("./types").MacTweaksStatus>("set_mac_tweak", {
+      key,
+      enabled,
+    }),
+  openSystemPane: (pane: string) =>
+    invoke<void>("open_system_pane", { pane }),
+
+  listGoogleAccounts: () =>
+    invoke<import("./types").GoogleAccountView[]>("list_google_accounts"),
+  syncGoogleAccountsFromChrome: () =>
+    invoke<import("./types").GoogleAccountView[]>(
+      "sync_google_accounts_from_chrome"
+    ),
+  reorderGoogleAccounts: (orderedIds: string[]) =>
+    invoke<import("./types").GoogleAccountView[]>("reorder_google_accounts", {
+      orderedIds,
+    }),
+  saveGoogleAccount: (input: import("./types").SaveGoogleAccountInput) =>
+    invoke<import("./types").GoogleAccountView>("save_google_account", { input }),
+  deleteGoogleAccount: (id: string) =>
+    invoke<void>("delete_google_account", { id }),
+  scanChromeProfiles: () =>
+    invoke<import("./types").ChromeProfileInfo[]>("scan_chrome_profiles"),
+  openInChromeProfile: (profileDir: string, url: string) =>
+    invoke<void>("open_in_chrome_profile", { profileDir, url }),
+  getTotpCodes: () =>
+    invoke<import("./types").TotpCodeView[]>("get_totp_codes"),
+  testGmailImap: (params: {
+    accountId?: string | null;
+    email?: string | null;
+    appPassword?: string | null;
+  }) =>
+    invoke<import("./types").ImapTestResult>("test_gmail_imap", {
+      accountId: params.accountId ?? null,
+      email: params.email ?? null,
+      appPassword: params.appPassword ?? null,
+    }),
+  fetchGmailInbox: (limitPerAccount?: number) =>
+    invoke<import("./types").GmailFetchResult>("fetch_gmail_inbox", {
+      limitPerAccount: limitPerAccount ?? null,
+    }),
+  testCalendarIcs: (params: {
+    accountId?: string | null;
+    icsUrl?: string | null;
+  }) =>
+    invoke<import("./types").CalendarTestResult>("test_calendar_ics", {
+      accountId: params.accountId ?? null,
+      icsUrl: params.icsUrl ?? null,
+    }),
+  fetchGoogleCalendars: (daysAhead?: number) =>
+    invoke<import("./types").CalendarFetchResult>("fetch_google_calendars", {
+      daysAhead: daysAhead ?? null,
+    }),
+  scanGoogleDrives: () =>
+    invoke<import("./types").LocalGoogleDrive[]>("scan_google_drives"),
+  syncProfileGoogleDrive: (
+    myDrivePath: string,
+    direction: "push" | "pull",
+    profile?: StarBoxProfile
+  ) =>
+    invoke<StarBoxProfile>("sync_profile_google_drive", {
+      myDrivePath,
+      direction,
+      profile: profile ?? null,
+    }),
+
+  openExternal: async (url: string) => {
+    try {
+      await openUrl(url);
+    } catch {
+      window.open(url, "_blank");
+    }
+  },
+};

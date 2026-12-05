@@ -1,0 +1,290 @@
+<div align="center">
+  <img src="src-tauri/icons/128x128@2x.png" width="96" height="96" alt="Star Box Logo" />
+
+  <h1>Star Box</h1>
+
+  <p>
+    <strong>面向 Mac 用户的零命令行门槛软件中心、新机开荒助手、局域网快传与系统调优工具</strong>
+  </p>
+
+  <p>
+    <a href="https://github.com/starandget/star-box/releases/latest">
+      <img src="https://img.shields.io/github/v/release/starandget/star-box?style=flat-square&logo=github&color=2563eb" alt="Latest Release" />
+    </a>
+    <a href="https://github.com/starandget/star-box/actions/workflows/release.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/starandget/star-box/release.yml?style=flat-square&logo=githubactions&label=Release%20CI" alt="Release CI" />
+    </a>
+    <a href="https://github.com/starandget/star-box/releases/latest">
+      <img src="https://img.shields.io/badge/platform-macOS%2012%2B%20(arm64%20%26%20x64)-111827?style=flat-square&logo=apple" alt="Platform" />
+    </a>
+    <a href="https://v2.tauri.app/">
+      <img src="https://img.shields.io/badge/Tauri-v2-24c8db?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
+    </a>
+    <a href="https://www.rust-lang.org/">
+      <img src="https://img.shields.io/badge/Rust-2021-f97316?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
+    </a>
+    <a href="https://github.com/starandget/star-box/blob/main/LICENSE">
+      <img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="License" />
+    </a>
+  </p>
+
+  <p>
+    <a href="#-为什么选择-star-box">设计初衷</a> ·
+    <a href="#-核心功能矩阵">核心功能</a> ·
+    <a href="#-下载与安装">下载安装</a> ·
+    <a href="#-系统架构">系统架构</a> ·
+    <a href="#-本地开发与构建">源码构建</a> ·
+    <a href="#-常见问题-faq">常见问题</a> ·
+    <a href="https://starandget.github.io/star-box/">官方网站</a>
+  </p>
+</div>
+
+---
+
+## 💡 为什么选择 Star Box？
+
+换新 Mac 或日常维护软件时，往往要在终端脚本、Homebrew 报错、海外慢速下载、跨设备传文件、多账号切换、杂乱的 Dock 栏和系统设置开关之间反复来回。**Star Box** 将这些高频场景收敛进一个轻量原生桌面应用中（Tauri v2 + Rust）：
+
+| 传统 Mac 装机与日常维护痛点 | Star Box 解决方案 |
+| :--- | :--- |
+| **Homebrew 安装门槛高**：需手动装 Xcode CLT、配环境变量、找国内镜像源 | **一键静默引导**：自动通过 `softwareupdate` 装好 CLT，一键切换清华 / 中科大 / 阿里 / 官方源并写入 `~/.zprofile` & `~/.zshrc` |
+| **开源软件下载慢**：GitHub Release 或 Cask 官方源直连较慢甚至中断 | **局域网下载加速**：自动发现同 Wi-Fi / 局域网可用代理节点并测速，**仅作用于应用内下载、自更新与账号拉取，不改系统全局网络** |
+| **Mac 与手机/平板互传麻烦**：装第三方传文件工具或开云盘太重 | **零依赖局域网文件共享**：选任意目录一键起服并生成离线二维码，同 Wi-Fi 浏览器扫码即可浏览相册、在线预览音视频/PDF、流式下载、双向文字快传与可选上传 |
+| **软件来源分散**：有的在 Brew，有的在 GitHub Releases，有的在 Steam | **新机启航 + 四大发现源**：内置 20 款「新机启航」装机清单、121 款精选应用（银河系 42 + 河外星系 79，10 大统一分类）、Homebrew 全量索引与 GitHub Releases 架构直装；支持最多 5 路并发与原生命令行实时进度 |
+| **多 Google 账号管理零散**：Chrome 窗口、2FA 验证码、收件箱与日程分散在各处 | **本地加密 Google 账号中心**：自动扫描导入 Chrome 个人资料并隔离直达；macOS 钥匙串 + AES-256-GCM 托管 2FA 动态码；只读 Gmail IMAP 聚合收件箱并自动提取验证码；聚合多账号 `.ics` 日程 |
+| **Dock 整理与鼠标滚轮繁琐**：拖几十个图标累、外接鼠标滚轮方向总要进设置翻 | **拖拽 Dock 分组 + 0 延迟滚轮反转**：锁定首组 9 大系统应用（消除 Safari 替身箭头），拖拽调整分组并自动保留 5 条 `.plist` 备份；CoreGraphics FFI 一键 0 延迟反转滚轮方向 |
+
+---
+
+## ✨ 核心功能矩阵
+
+Star Box 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备实时任务抽屉，底部状态栏实时汇总本机环境与网络状态，顶部菜单栏托盘左键点击即可直达主界面：
+
+| 分组 | 模块 | 核心能力 | 技术亮点 |
+| :---: | :---: | :--- | :--- |
+| **装机准备** | **本机环境** | 芯片架构 / Xcode CLT / Homebrew 检测与静默安装、国内镜像源切换、`~/Documents/<目录>/default` 工作目录初始化 | 进程组级（`process_group` + `killpg`）随时安全终止安装任务 |
+| **局域网** | **下载加速** | 自动发现同 Wi-Fi 活跃网卡、ARP 存活设备与常见代理端口（`1082`/`7890`/`7897`/`6152`/`8888`/`8889`/`10809`），支持手动填写 `HTTP` / `SOCKS5` | 单 Socket UDP ARP 预热 + 并发端口探测 + 真实 204 毫秒级测速，应用内隔离不改系统全局网络 |
+| **局域网** | **文件共享** | 一键共享任意本地目录并生成离线 SVG 二维码；网页端支持列表/相册视图、站内预览灯箱（图/音视频/PDF/代码文本）、双向文字快传及可选上传/新建文件夹 | 零外部依赖内置服务；支持 `Range 206` 流式拖动播放、热切换选项（静态站点/上传/隐藏文件）、默认只读且拦截路径穿越与软链接越权 |
+| **软件中心** | **新机启航** | 6 组共 **20 款**装机必备清单，自动扫描本机已装状态并默认勾选缺失项，一键批量安装 | 由 `catalog/featured.json` 的 `starter_pack` 驱动，且与 Dock 默认分组排序对齐 |
+| **软件中心** | **发现应用** | `银河系 (42)` 国区常用 · `河外星系 (79)` 外区常用（共 **121 款**精选，**10 大统一分类**）· `Homebrew` 全量检索 · `GitHub` Releases 自动选包直装 | 统一按「Homebrew → GitHub Releases → 官网链接」回退；GitHub 资产自动匹配 `arm64` / `x86_64` 并自动移除 `com.apple.quarantine` |
+| **软件中心** | **已装应用** | 自动扫描 `/Applications` 与 `~/Applications`，管理已安装应用与待安装清单 | `sips` 提取原生 `.icns` 高清图标（带哈希缓存）；自动穿透 Steam `run.sh` 壳子识别真实 `.app` 本体；卸载带严格路径白名单校验 |
+| **软件中心** | **任务队列** | 安装 / 更新 / 卸载任务流式日志查看、单任务终止、全部终止、失败重试与官网直达 | macOS 原生 PTY 实时输出原始命令行进度条；默认 5 路并发（1~5 路可调）；内置 `SUDO_ASKPASS` 授权兼容 `.pkg` 类 Cask；原子暂存替换与失败回滚 |
+| **桌面** | **Dock 整理** | 首组锁定 9 大系统应用；本机应用按无名紧凑横条分组，支持图标拖拽排序、跨组移动、移入「暂不放入 Dock」与空组自动清理 | 默认分组对齐「新机启航」；写入前解析软链接消除替身小箭头；自动导出最近 5 条 `.plist` 备份一键回滚 |
+| **账号** | **Google 账号** | 扫描导入 Chrome 个人资料并按隔离窗口直达 Gmail/Drive/Calendar/Gemini/AI Studio/Cloud；本地 2FA 验证码（TOTP）；Gmail 只读聚合收件箱与验证码自动提取；Google Calendar 私有 `.ics` 多账号日程汇总 | 敏感凭据（2FA 密钥、IMAP 应用专用密码、`.ics` 链接）采用 **AES-256-GCM** 本地加密，主密钥托管于 **macOS 钥匙串**；全链路自动复用「下载加速」代理 |
+| **系统** | **快捷调优** | **鼠标与键盘**（滚轮正逆向、长按连续输入）、**访达与文件**（隐藏文件、扩展名、路径栏、禁 `.DS_Store`）、**Dock 与截图**（零延迟自动隐藏、去窗口阴影）、**系统直达**（7 大面板） | Rust FFI 直接调用 `ApplicationServices` 的 `CGSSetSwipeScrollDirection` 实现 0 延迟滚轮反转 |
+| **系统** | **偏好设置** | 登录自启（`LaunchAgents`）、安装并发数（1~5 路）、**原生应用内一键自更新**、**浅色 / 深色 / 暖白**三套主题、JSON 导入导出，以及 **iCloud Drive / Google Drive** 双云盘配置同步 | 应用内自更新自动匹配架构下载 `.dmg`、校验 Bundle ID 与 `codesign` 签名、原子替换并自动重启；云端同步仅含软件清单，不含敏感账号密钥 |
+
+> [!TIP]
+> **窗口与托盘体验**：Star Box 启动时自动按当前屏幕可用工作区（扣除顶部菜单栏与底部 Dock）撑满垂直高度并水平居中；点击窗口关闭按钮会隐藏至后台常驻，点击顶部菜单栏托盘图标或 macOS Dock 图标均可立即重新唤起主窗口。
+
+---
+
+## 📦 下载与安装
+
+### 1. 下载安装包
+
+前往 [**GitHub Releases**](https://github.com/starandget/star-box/releases/latest) 下载对应你 Mac 芯片架构的安装包：
+
+| Mac 芯片类型 | 适用机型 | 推荐下载文件 |
+| :--- | :--- | :--- |
+| **Apple Silicon (`arm64`)** | M1 / M2 / M3 / M4 全系列 Mac | `Star.Box_x.x.x_aarch64.dmg` |
+| **Intel (`x86_64`)** | 2020 年及更早的 Intel 芯片 Mac | `Star.Box_x.x.x_x64.dmg` |
+
+双击打开 `.dmg` 后，将 **Star Box.app** 拖入 `Applications`（应用程序）文件夹即可。
+
+> [!NOTE]
+> **后续升级无需手动重新下载**：自 `v0.0.6` 起，检测到新版本后可直接在侧边栏底部或「偏好设置」中点击 **「一键更新」**，应用会自动下载对应架构的 `.dmg`、校验签名、解除隔离属性并原子替换后自动重启。
+
+### 2. 首次打开绕过 macOS Gatekeeper 提示
+
+> [!IMPORTANT]
+> 由于开源版本暂未使用付费 Apple Developer ID 签名公证，首次打开若弹出 **「“Star Box”已损坏，无法打开」** 或 **「无法验证开发者」**，请在「终端（Terminal）」执行以下一行命令移除隔离属性，之后即可正常打开：
+
+```bash
+xattr -cr "/Applications/Star Box.app"
+```
+
+---
+
+## 🏗️ 系统架构
+
+```mermaid
+flowchart LR
+  subgraph UI["React 19 + TypeScript + Tailwind v4 + shadcn/ui"]
+    Sidebar["6 分组卡片侧边栏"]
+    Pages["11 个核心模块页面"]
+    Rail["右侧实时任务轨 + 底栏状态遥测"]
+  end
+
+  subgraph Rust["Tauri v2 Rust Core (src-tauri)"]
+    Env["env.rs · 环境/镜像/目录/一键自更新"]
+    Proxy["proxy.rs · 局域网加速探测与测速"]
+    Lan["lan_server.rs · 局域网文件服务与快传"]
+    Catalog["catalog.rs · Brew/GitHub 索引"]
+    Installer["installer.rs · 并发安装/PTY/安全卸载"]
+    Dock["dock.rs · Dock 布局与 5 条备份"]
+    Google["google/* · Chrome/TOTP/IMAP/ICS/Drive"]
+    Tweaks["tweaks.rs · CoreGraphics FFI 调优"]
+    Profile["profile.rs · JSON / iCloud 同步"]
+  end
+
+  subgraph macOS["macOS System & Network"]
+    Brew["Homebrew & GitHub Releases"]
+    LAN["同 Wi-Fi 局域网节点 / 手机平板浏览器"]
+    GoogleSvc["Chrome Profiles / Gmail IMAP / Calendar ICS"]
+    System["defaults / CoreGraphics FFI / Keychain / scutil"]
+    Cloud["iCloud Drive / Google Drive / LaunchAgents"]
+  end
+
+  UI <-->|"Tauri IPC / Event Stream"| Rust
+  Proxy -->|"代理注入"| Installer
+  Proxy -->|"代理注入"| Env
+  Proxy -->|"代理注入"| Google
+  Proxy -->|"并发探测 & 204 测速"| LAN
+  Lan <-->|"HTTP / Range 206 / 二维码"| LAN
+  Installer -->|"PTY & 进程组管控"| Brew
+  Catalog -->|"索引与 Release 解析"| Brew
+  Google <-->|"TLS IMAP / HTTPS / Profile 启动"| GoogleSvc
+  Google -->|"AES-256-GCM 主密钥"| System
+  Google -->|"本机挂载目录同步"| Cloud
+  Dock --> System
+  Tweaks --> System
+  Env --> System
+  Profile --> Cloud
+```
+
+---
+
+## 🛠️ 本地开发与构建
+
+### 环境要求
+
+- **操作系统**：macOS 12.0 Monterey 及以上
+- **Node.js**：`>= 20`（推荐使用 `pnpm` 包管理器）
+- **Rust**：`stable` 工具链（通过 `rustup` 安装）及 Xcode Command Line Tools
+
+### 快速启动
+
+```bash
+# 1. 克隆仓库
+git clone https://github.com/starandget/star-box.git
+cd star-box
+
+# 2. 安装前端依赖
+pnpm install
+
+# 3. 启动 Tauri 桌面开发模式（支持前端 Vite HMR 与 Rust 自动重编）
+pnpm tauri dev
+```
+
+### 生产构建
+
+```bash
+# 检查前端 TypeScript 类型与 Vite 打包
+pnpm build
+
+# 检查 Rust 后端代码
+cargo check --manifest-path src-tauri/Cargo.toml
+
+# 打包 macOS 正式版 .app 与 .dmg 安装包（输出至 src-tauri/target/release/bundle/）
+pnpm tauri build
+```
+
+### 目录结构
+
+```text
+star-box/
+├── .github/workflows/
+│   ├── release.yml                # Tag 触发的双架构 (arm64 + x64) macOS 自动打包与发版流水线
+│   └── pages.yml                  # GitHub Pages 官网自动部署流水线
+├── catalog/
+│   └── featured.json              # 121 款精选 Mac 软件目录（银河系 42 + 河外星系 79，10 大分类 + 20 款新机启航）
+├── docs/
+│   └── index.html                 # GitHub Pages 在线展示主页与版本更新日志
+├── src/                           # React 19 + TypeScript + Tailwind CSS v4 前端
+│   ├── components/
+│   │   ├── ui/                    # shadcn/ui 基础组件与分组 Sidebar 原语
+│   │   ├── AppIcon.tsx            # 应用图标渲染与降级组件
+│   │   ├── SourceBadge.tsx        # 软件来源标识徽章
+│   │   ├── Sidebar.tsx            # 6 分组内嵌卡片槽左侧导航栏（含自更新与主题切换）
+│   │   ├── RightToolRail.tsx      # 右侧实时任务抽屉轨
+│   │   └── StatusBar.tsx          # 底部全宽环境与服务状态栏
+│   ├── lib/
+│   │   ├── appGroups.ts           # 统一软件分类、新机启航排序对齐与本地应用归类
+│   │   ├── appMatch.ts            # 本地已装应用与清单匹配逻辑
+│   │   ├── qrcode.ts              # 离线 SVG 二维码生成器（供局域网共享使用）
+│   │   └── starVault.ts           # 「新机启航」20 款装机清单解析
+│   └── pages/                     # 11 个核心模块页面
+│       ├── EnvPrepPage.tsx        # 本机环境（检测、Homebrew 安装、镜像源、工作目录）
+│       ├── ProxyPage.tsx          # 下载加速（局域网节点自动发现、测速、独立代理通道）
+│       ├── LanServerPage.tsx      # 文件共享（目录共享、二维码、文字快传、实时日志）
+│       ├── StarterPackPage.tsx    # 新机启航（20 款装机必备勾选与一键批量安装）
+│       ├── DiscoverPage.tsx       # 发现应用（银河系/河外星系/Homebrew/GitHub）
+│       ├── MyAppsPage.tsx         # 已装应用（本机扫描 + 待安装清单）
+│       ├── QueuePage.tsx          # 任务队列（原生 PTY 进度条 + 并发控制与取消）
+│       ├── DockPage.tsx           # Dock 整理（固定首组、横条拖拽、5 条备份回滚）
+│       ├── GoogleAccountsPage.tsx # Google 账号（Chrome 隔离、2FA、Gmail IMAP、日历与 Drive 同步）
+│       ├── QuickTweaksPage.tsx    # 快捷调优（0 延迟滚轮切换、Finder/Dock 调优、系统面板直达）
+│       └── SettingsPage.tsx       # 偏好设置（开机自启、并发数、一键更新、三主题、云盘同步）
+└── src-tauri/                     # Tauri v2 + Rust 后端
+    └── src/
+        ├── commands/
+        │   ├── env.rs             # 本机环境、镜像源、工作目录、应用内一键自更新
+        │   ├── proxy.rs           # 局域网代理扫描、测速与统一代理构建
+        │   ├── lan_server.rs      # 零依赖局域网 HTTP 文件服务与文字快传
+        │   ├── lan_web_ui.html    # 局域网网页端（列表/相册、灯箱预览、上传与快传）
+        │   ├── catalog.rs         # Homebrew 索引检索与 GitHub Releases 解析
+        │   ├── installer.rs       # 并发安装、PTY 输出、安全卸载与 Steam 本体解析
+        │   ├── dock.rs            # Dock 布局写入与 5 条 .plist 备份回滚
+        │   ├── tweaks.rs          # CoreGraphics FFI 滚轮反转与系统偏好调优
+        │   ├── profile.rs         # JSON 导入导出与 iCloud Drive 同步
+        │   └── google/            # Google 账号模块（chrome / storage / totp / imap / calendar / drive）
+        ├── models.rs              # 前后端共享数据结构
+        └── lib.rs                 # 窗口自适应高度、菜单栏托盘、Dock Reopen 与命令注册
+```
+
+---
+
+## ❓ 常见问题 (FAQ)
+
+<details>
+<summary><strong>Q1：启用「下载加速」后，会影响我 Mac 上浏览器或其他软件的网络吗？</strong></summary>
+<br/>
+不会。Star Box 的加速通道是<strong>应用内隔离</strong>的——它只作用于 Star Box 自身发起的 <code>brew</code>、GitHub 下载、应用内自更新以及 Google 账号中心请求，不会修改 macOS 的全局系统网络设置。
+</details>
+
+<details>
+<summary><strong>Q2：局域网设备已开启代理共享，为什么「自动发现」没扫出来？</strong></summary>
+<br/>
+请确认两点：<br/>
+1. 共享设备与 Mac 连接在<strong>同一个 Wi-Fi / 局域网</strong>下（且路由器未开启 AP 隔离）；<br/>
+2. 对应工具内已打开<strong>「允许局域网连接」</strong>（默认扫描常见端口：<code>1082</code> / <code>7890</code> / <code>7897</code> / <code>6152</code> / <code>8888</code> / <code>8889</code> / <code>10809</code>）。若使用了自定义端口，可在页面下方手动输入 <code>IP:端口</code> 测试并启用。
+</details>
+
+<details>
+<summary><strong>Q3：「Dock 整理」点击一键应用后，如果不喜欢怎么恢复原来的 Dock？</strong></summary>
+<br/>
+每次点击「一键应用」前，Star Box 都会自动将你当前的 Dock 完整导出为 <code>.plist</code> 备份（保存在 <code>~/Library/Application Support/com.starandget.starbox/dock-backups/</code>，最多保留最近 5 条）。在「Dock 整理」页面底部点击任意一条备份右侧的<strong>「恢复此备份」</strong>即可还原。
+</details>
+
+<details>
+<summary><strong>Q4：「Google 账号」里的 2FA 密钥、Gmail 应用专用密码存在哪里？会同步到云端吗？</strong></summary>
+<br/>
+所有敏感凭据（2FA 密钥、IMAP 应用专用密码、日历私有 <code>.ics</code> 链接）均使用 <strong>AES-256-GCM</strong> 加密保存在本机 <code>~/Library/Application Support/com.starandget.starbox/google_secrets.enc</code>，加密主密钥托管于 <strong>macOS 系统钥匙串（Keychain）</strong>。无论是 iCloud Drive、Google Drive 同步还是 JSON 导出，都<strong>只同步软件清单与普通配置，不会上传或导出任何账号密钥</strong>。
+</details>
+
+---
+
+## 🤝 参与贡献
+
+欢迎通过 [Issues](https://github.com/starandget/star-box/issues) 反馈 Bug 或提出新软件收录建议，也欢迎提交 Pull Request：
+
+1. Fork 本仓库并创建特性分支（`git checkout -b feat/your-feature`）
+2. 确保前端与 Rust 均无编译警告（`pnpm build && cargo check --manifest-path src-tauri/Cargo.toml`）
+3. 提交遵循 Conventional Commits 规范的 Commit 并发起 PR
+
+---
+
+## 📄 开源协议
+
+本项目基于 [**MIT License**](https://github.com/starandget/star-box/blob/main/LICENSE) 开源，免费供个人与商业使用。
