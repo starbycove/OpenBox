@@ -149,7 +149,7 @@ fn default_install_concurrency() -> u8 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StarBoxProfile {
+pub struct OpenBoxProfile {
     pub version: u32,
     pub updated_at: String,
     pub mirror_preset: String,

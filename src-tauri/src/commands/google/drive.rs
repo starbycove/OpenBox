@@ -1,6 +1,6 @@
 use crate::commands::env::home_dir;
 use crate::commands::profile::save_profile;
-use crate::models::StarBoxProfile;
+use crate::models::OpenBoxProfile;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -9,8 +9,8 @@ pub struct LocalGoogleDrive {
     pub email: String,
     pub mount_path: String,
     pub my_drive_path: String,
-    pub starbox_profile_exists: bool,
-    pub starbox_profile_updated_at: Option<String>,
+    pub openbox_profile_exists: bool,
+    pub openbox_profile_updated_at: Option<String>,
 }
 
 fn cloud_storage_root() -> PathBuf {
@@ -61,11 +61,11 @@ pub fn scan_google_drives_impl() -> Vec<LocalGoogleDrive> {
             continue;
         };
         let my_drive = resolve_my_drive_dir(&path);
-        let profile_file = my_drive.join("StarBox").join("profile.json");
+        let profile_file = my_drive.join("OpenBox").join("profile.json");
         let (exists, updated_at) = if profile_file.exists() {
             let ts = std::fs::read_to_string(&profile_file)
                 .ok()
-                .and_then(|raw| serde_json::from_str::<StarBoxProfile>(&raw).ok())
+                .and_then(|raw| serde_json::from_str::<OpenBoxProfile>(&raw).ok())
                 .map(|p| p.updated_at);
             (true, ts)
         } else {
@@ -75,8 +75,8 @@ pub fn scan_google_drives_impl() -> Vec<LocalGoogleDrive> {
             email: email.to_string(),
             mount_path: path.to_string_lossy().to_string(),
             my_drive_path: my_drive.to_string_lossy().to_string(),
-            starbox_profile_exists: exists,
-            starbox_profile_updated_at: updated_at,
+            openbox_profile_exists: exists,
+            openbox_profile_updated_at: updated_at,
         });
     }
     drives.sort_by(|a, b| a.email.cmp(&b.email));
@@ -113,10 +113,10 @@ fn validate_drive_path(my_drive_path: &str) -> Result<PathBuf, String> {
 pub async fn sync_profile_google_drive_impl(
     my_drive_path: String,
     direction: String,
-    profile: Option<StarBoxProfile>,
-) -> Result<StarBoxProfile, String> {
+    profile: Option<OpenBoxProfile>,
+) -> Result<OpenBoxProfile, String> {
     let base = validate_drive_path(&my_drive_path)?;
-    let dir = base.join("StarBox");
+    let dir = base.join("OpenBox");
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建 Google Drive 同步目录失败: {e}"))?;
     let file = dir.join("profile.json");
 
@@ -132,11 +132,11 @@ pub async fn sync_profile_google_drive_impl(
         }
         "pull" => {
             if !file.exists() {
-                return Err("该 Google Drive 中还没有 Star Box 配置文件，请先上传".to_string());
+                return Err("该 Google Drive 中还没有 Open Box 配置文件，请先上传".to_string());
             }
             let content = std::fs::read_to_string(&file)
                 .map_err(|e| format!("读取 Google Drive 配置失败: {e}"))?;
-            let imported: StarBoxProfile = serde_json::from_str(&content)
+            let imported: OpenBoxProfile = serde_json::from_str(&content)
                 .map_err(|e| format!("Google Drive 配置解析失败: {e}"))?;
             save_profile(imported).await
         }

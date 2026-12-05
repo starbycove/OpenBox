@@ -39,7 +39,7 @@ static PROXY_STATE: OnceLock<RwLock<ProxyConfig>> = OnceLock::new();
 
 fn proxy_config_path() -> PathBuf {
     home_dir()
-        .join("Library/Application Support/com.starandget.starbox")
+        .join("Library/Application Support/com.starbycove.openbox")
         .join("proxy.json")
 }
 
@@ -85,10 +85,10 @@ pub fn active_proxy_url() -> Option<String> {
     guard.url.as_deref().and_then(normalize_proxy_url)
 }
 
-/// Classifies the currently configured Star Box proxy for display in install logs.
+/// Classifies the currently configured Open Box proxy for display in install logs.
 pub fn describe_active_proxy() -> String {
     let Some(url) = active_proxy_url() else {
-        return "直连（未启用 Star Box 代理）".to_string();
+        return "直连（未启用 Open Box 代理）".to_string();
     };
     let host_port = url
         .split("://")
@@ -138,11 +138,11 @@ pub fn apply_proxy_env(cmd: &mut Command) {
     }
 }
 
-/// Builds a reqwest::Client that automatically uses the configured Star Box proxy when enabled.
+/// Builds a reqwest::Client that automatically uses the configured Open Box proxy when enabled.
 pub fn build_http_client(timeout: Duration) -> Result<reqwest::Client, reqwest::Error> {
     let mut builder = reqwest::Client::builder()
         .timeout(timeout)
-        .user_agent("StarBox/1.0");
+        .user_agent("OpenBox/1.0");
     if let Some(url) = active_proxy_url() {
         if let Ok(proxy) = reqwest::Proxy::all(&url) {
             builder = builder.proxy(proxy);
@@ -167,7 +167,7 @@ async fn verify_proxy_url(url: &str, timeout_ms: u64) -> Result<u64, String> {
     let client = reqwest::Client::builder()
         .proxy(proxy)
         .timeout(Duration::from_millis(timeout_ms))
-        .user_agent("StarBox/1.0")
+        .user_agent("OpenBox/1.0")
         .build()
         .map_err(|e| e.to_string())?;
 

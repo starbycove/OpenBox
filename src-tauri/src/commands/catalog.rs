@@ -12,7 +12,7 @@ fn cache_lock() -> &'static RwLock<Option<Vec<CatalogEntry>>> {
 }
 
 fn cache_dir() -> PathBuf {
-    home_dir().join("Library/Caches/com.starandget.starbox")
+    home_dir().join("Library/Caches/com.starbycove.openbox")
 }
 
 #[derive(Deserialize)]
@@ -440,8 +440,8 @@ pub async fn fetch_featured_catalog(force_refresh: Option<bool>) -> Result<serde
     let text = fetch_json_with_fallback(
         &client,
         &[
-            "https://cdn.jsdelivr.net/gh/starandget/star-box@main/catalog/featured.json",
-            "https://raw.githubusercontent.com/starandget/star-box/main/catalog/featured.json",
+            "https://cdn.jsdelivr.net/gh/starbycove/open-box@main/catalog/featured.json",
+            "https://raw.githubusercontent.com/starbycove/open-box/main/catalog/featured.json",
         ],
         &cache_file,
         force_refresh.unwrap_or(false),

@@ -9,7 +9,7 @@ import type {
   EnvStatus,
   GitHubReleaseInfo,
   InstalledInfo,
-  StarBoxProfile,
+  OpenBoxProfile,
 } from "./types";
 
 export const api = {
@@ -88,34 +88,34 @@ export const api = {
   restoreDockBackup: (backupPath: string) =>
     invoke<void>("restore_dock_backup", { backupPath }),
 
-  loadProfile: () => invoke<StarBoxProfile>("load_profile"),
-  saveProfile: (profile: StarBoxProfile) =>
-    invoke<StarBoxProfile>("save_profile", { profile }),
-  resetDefaultProfile: () => invoke<StarBoxProfile>("reset_default_profile"),
+  loadProfile: () => invoke<OpenBoxProfile>("load_profile"),
+  saveProfile: (profile: OpenBoxProfile) =>
+    invoke<OpenBoxProfile>("save_profile", { profile }),
+  resetDefaultProfile: () => invoke<OpenBoxProfile>("reset_default_profile"),
 
-  exportProfileDialog: async (profile: StarBoxProfile): Promise<string | null> => {
+  exportProfileDialog: async (profile: OpenBoxProfile): Promise<string | null> => {
     const path = await saveDialog({
-      title: "导出 Star Box 配置文件",
-      defaultPath: "starbox-profile.json",
-      filters: [{ name: "Star Box 配置", extensions: ["json"] }],
+      title: "导出 Open Box 配置文件",
+      defaultPath: "openbox-profile.json",
+      filters: [{ name: "Open Box 配置", extensions: ["json"] }],
     });
     if (!path) return null;
     await invoke<void>("export_profile_to_path", { path, profile });
     return path;
   },
 
-  importProfileDialog: async (): Promise<StarBoxProfile | null> => {
+  importProfileDialog: async (): Promise<OpenBoxProfile | null> => {
     const selected = await openDialog({
-      title: "导入 Star Box 配置文件",
+      title: "导入 Open Box 配置文件",
       multiple: false,
-      filters: [{ name: "Star Box 配置", extensions: ["json"] }],
+      filters: [{ name: "Open Box 配置", extensions: ["json"] }],
     });
     if (!selected || Array.isArray(selected)) return null;
-    return invoke<StarBoxProfile>("import_profile_from_path", { path: selected });
+    return invoke<OpenBoxProfile>("import_profile_from_path", { path: selected });
   },
 
-  syncProfileIcloud: (direction: "push" | "pull", profile?: StarBoxProfile) =>
-    invoke<StarBoxProfile>("sync_profile_icloud", {
+  syncProfileIcloud: (direction: "push" | "pull", profile?: OpenBoxProfile) =>
+    invoke<OpenBoxProfile>("sync_profile_icloud", {
       direction,
       profile: profile ?? null,
     }),
@@ -228,9 +228,9 @@ export const api = {
   syncProfileGoogleDrive: (
     myDrivePath: string,
     direction: "push" | "pull",
-    profile?: StarBoxProfile
+    profile?: OpenBoxProfile
   ) =>
-    invoke<StarBoxProfile>("sync_profile_google_drive", {
+    invoke<OpenBoxProfile>("sync_profile_google_drive", {
       myDrivePath,
       direction,
       profile: profile ?? null,

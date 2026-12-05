@@ -22,11 +22,11 @@ import {
 } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import type { EnvStatus, InitFoldersResult, StarBoxProfile } from "@/types";
+import type { EnvStatus, InitFoldersResult, OpenBoxProfile } from "@/types";
 
 interface EnvPrepPageProps {
   env: EnvStatus | null;
-  profile: StarBoxProfile | null;
+  profile: OpenBoxProfile | null;
   envLogs: string[];
   installingBrew: boolean;
   onRefreshEnv: () => void;

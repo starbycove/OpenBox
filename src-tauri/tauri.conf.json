@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Star Box",
+  "productName": "Open Box",
   "version": "0.0.13",
-  "identifier": "com.starandget.starbox",
+  "identifier": "com.starbycove.openbox",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Star Box",
+        "title": "Open Box",
         "width": 1200,
         "height": 800,
         "minWidth": 960,

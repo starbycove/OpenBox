@@ -156,7 +156,7 @@ export interface ToastNotice {
   onAction?: () => void;
 }
 
-export interface StarBoxProfile {
+export interface OpenBoxProfile {
   version: number;
   updated_at: string;
   mirror_preset: string;
@@ -405,6 +405,6 @@ export interface LocalGoogleDrive {
   email: string;
   mount_path: string;
   my_drive_path: string;
-  starbox_profile_exists: boolean;
-  starbox_profile_updated_at: string | null;
+  openbox_profile_exists: boolean;
+  openbox_profile_updated_at: string | null;
 }

@@ -5,7 +5,7 @@ pub mod imap;
 pub mod storage;
 pub mod totp;
 
-use crate::models::StarBoxProfile;
+use crate::models::OpenBoxProfile;
 use calendar::{
     fetch_google_calendars_impl, test_calendar_ics_impl, CalendarFetchResult, CalendarTestResult,
 };
@@ -99,7 +99,7 @@ pub async fn scan_google_drives() -> Result<Vec<LocalGoogleDrive>, String> {
 pub async fn sync_profile_google_drive(
     my_drive_path: String,
     direction: String,
-    profile: Option<StarBoxProfile>,
-) -> Result<StarBoxProfile, String> {
+    profile: Option<OpenBoxProfile>,
+) -> Result<OpenBoxProfile, String> {
     sync_profile_google_drive_impl(my_drive_path, direction, profile).await
 }

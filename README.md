@@ -1,20 +1,20 @@
 <div align="center">
-  <img src="src-tauri/icons/128x128@2x.png" width="96" height="96" alt="Star Box Logo" />
+  <img src="src-tauri/icons/128x128@2x.png" width="96" height="96" alt="Open Box Logo" />
 
-  <h1>Star Box</h1>
+  <h1>Open Box</h1>
 
   <p>
     <strong>面向 Mac 用户的零命令行门槛软件中心、新机开荒助手、局域网快传与系统调优工具</strong>
   </p>
 
   <p>
-    <a href="https://github.com/starandget/star-box/releases/latest">
-      <img src="https://img.shields.io/github/v/release/starandget/star-box?style=flat-square&logo=github&color=2563eb" alt="Latest Release" />
+    <a href="https://github.com/starbycove/open-box/releases/latest">
+      <img src="https://img.shields.io/github/v/release/starbycove/open-box?style=flat-square&logo=github&color=2563eb" alt="Latest Release" />
     </a>
-    <a href="https://github.com/starandget/star-box/actions/workflows/release.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/starandget/star-box/release.yml?style=flat-square&logo=githubactions&label=Release%20CI" alt="Release CI" />
+    <a href="https://github.com/starbycove/open-box/actions/workflows/release.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/starbycove/open-box/release.yml?style=flat-square&logo=githubactions&label=Release%20CI" alt="Release CI" />
     </a>
-    <a href="https://github.com/starandget/star-box/releases/latest">
+    <a href="https://github.com/starbycove/open-box/releases/latest">
       <img src="https://img.shields.io/badge/platform-macOS%2012%2B%20(arm64%20%26%20x64)-111827?style=flat-square&logo=apple" alt="Platform" />
     </a>
     <a href="https://v2.tauri.app/">
@@ -23,29 +23,29 @@
     <a href="https://www.rust-lang.org/">
       <img src="https://img.shields.io/badge/Rust-2021-f97316?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
     </a>
-    <a href="https://github.com/starandget/star-box/blob/main/LICENSE">
+    <a href="https://github.com/starbycove/open-box/blob/main/LICENSE">
       <img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="License" />
     </a>
   </p>
 
   <p>
-    <a href="#-为什么选择-star-box">设计初衷</a> ·
+    <a href="#-为什么选择-open-box">设计初衷</a> ·
     <a href="#-核心功能矩阵">核心功能</a> ·
     <a href="#-下载与安装">下载安装</a> ·
     <a href="#-系统架构">系统架构</a> ·
     <a href="#-本地开发与构建">源码构建</a> ·
     <a href="#-常见问题-faq">常见问题</a> ·
-    <a href="https://starandget.github.io/star-box/">官方网站</a>
+    <a href="https://starbycove.github.io/open-box/">官方网站</a>
   </p>
 </div>
 
 ---
 
-## 💡 为什么选择 Star Box？
+## 💡 为什么选择 Open Box？
 
-换新 Mac 或日常维护软件时，往往要在终端脚本、Homebrew 报错、海外慢速下载、跨设备传文件、多账号切换、杂乱的 Dock 栏和系统设置开关之间反复来回。**Star Box** 将这些高频场景收敛进一个轻量原生桌面应用中（Tauri v2 + Rust）：
+换新 Mac 或日常维护软件时，往往要在终端脚本、Homebrew 报错、海外慢速下载、跨设备传文件、多账号切换、杂乱的 Dock 栏和系统设置开关之间反复来回。**Open Box** 将这些高频场景收敛进一个轻量原生桌面应用中（Tauri v2 + Rust）：
 
-| 传统 Mac 装机与日常维护痛点 | Star Box 解决方案 |
+| 传统 Mac 装机与日常维护痛点 | Open Box 解决方案 |
 | :--- | :--- |
 | **Homebrew 安装门槛高**：需手动装 Xcode CLT、配环境变量、找国内镜像源 | **一键静默引导**：自动通过 `softwareupdate` 装好 CLT，一键切换清华 / 中科大 / 阿里 / 官方源并写入 `~/.zprofile` & `~/.zshrc` |
 | **开源软件下载慢**：GitHub Release 或 Cask 官方源直连较慢甚至中断 | **局域网下载加速**：自动发现同 Wi-Fi / 局域网可用代理节点并测速，**仅作用于应用内下载、自更新与账号拉取，不改系统全局网络** |
@@ -58,7 +58,7 @@
 
 ## ✨ 核心功能矩阵
 
-Star Box 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备实时任务抽屉，底部状态栏实时汇总本机环境与网络状态，顶部菜单栏托盘左键点击即可直达主界面：
+Open Box 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备实时任务抽屉，底部状态栏实时汇总本机环境与网络状态，顶部菜单栏托盘左键点击即可直达主界面：
 
 | 分组 | 模块 | 核心能力 | 技术亮点 |
 | :---: | :---: | :--- | :--- |
@@ -75,7 +75,7 @@ Star Box 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备
 | **系统** | **偏好设置** | 登录自启（`LaunchAgents`）、安装并发数（1~5 路）、**原生应用内一键自更新**、**浅色 / 深色 / 暖白**三套主题、JSON 导入导出，以及 **iCloud Drive / Google Drive** 双云盘配置同步 | 应用内自更新自动匹配架构下载 `.dmg`、校验 Bundle ID 与 `codesign` 签名、原子替换并自动重启；云端同步仅含软件清单，不含敏感账号密钥 |
 
 > [!TIP]
-> **窗口与托盘体验**：Star Box 启动时自动按当前屏幕可用工作区（扣除顶部菜单栏与底部 Dock）撑满垂直高度并水平居中；点击窗口关闭按钮会隐藏至后台常驻，点击顶部菜单栏托盘图标或 macOS Dock 图标均可立即重新唤起主窗口。
+> **窗口与托盘体验**：Open Box 启动时自动按当前屏幕可用工作区（扣除顶部菜单栏与底部 Dock）撑满垂直高度并水平居中；点击窗口关闭按钮会隐藏至后台常驻，点击顶部菜单栏托盘图标或 macOS Dock 图标均可立即重新唤起主窗口。
 
 ---
 
@@ -83,14 +83,14 @@ Star Box 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备
 
 ### 1. 下载安装包
 
-前往 [**GitHub Releases**](https://github.com/starandget/star-box/releases/latest) 下载对应你 Mac 芯片架构的安装包：
+前往 [**GitHub Releases**](https://github.com/starbycove/open-box/releases/latest) 下载对应你 Mac 芯片架构的安装包：
 
 | Mac 芯片类型 | 适用机型 | 推荐下载文件 |
 | :--- | :--- | :--- |
-| **Apple Silicon (`arm64`)** | M1 / M2 / M3 / M4 全系列 Mac | `Star.Box_x.x.x_aarch64.dmg` |
-| **Intel (`x86_64`)** | 2020 年及更早的 Intel 芯片 Mac | `Star.Box_x.x.x_x64.dmg` |
+| **Apple Silicon (`arm64`)** | M1 / M2 / M3 / M4 全系列 Mac | `Open.Box_x.x.x_aarch64.dmg` |
+| **Intel (`x86_64`)** | 2020 年及更早的 Intel 芯片 Mac | `Open.Box_x.x.x_x64.dmg` |
 
-双击打开 `.dmg` 后，将 **Star Box.app** 拖入 `Applications`（应用程序）文件夹即可。
+双击打开 `.dmg` 后，将 **Open Box.app** 拖入 `Applications`（应用程序）文件夹即可。
 
 > [!NOTE]
 > **后续升级无需手动重新下载**：自 `v0.0.6` 起，检测到新版本后可直接在侧边栏底部或「偏好设置」中点击 **「一键更新」**，应用会自动下载对应架构的 `.dmg`、校验签名、解除隔离属性并原子替换后自动重启。
@@ -98,10 +98,10 @@ Star Box 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备
 ### 2. 首次打开绕过 macOS Gatekeeper 提示
 
 > [!IMPORTANT]
-> 由于开源版本暂未使用付费 Apple Developer ID 签名公证，首次打开若弹出 **「“Star Box”已损坏，无法打开」** 或 **「无法验证开发者」**，请在「终端（Terminal）」执行以下一行命令移除隔离属性，之后即可正常打开：
+> 由于开源版本暂未使用付费 Apple Developer ID 签名公证，首次打开若弹出 **「“Open Box”已损坏，无法打开」** 或 **「无法验证开发者」**，请在「终端（Terminal）」执行以下一行命令移除隔离属性，之后即可正常打开：
 
 ```bash
-xattr -cr "/Applications/Star Box.app"
+xattr -cr "/Applications/Open Box.app"
 ```
 
 ---
@@ -167,8 +167,8 @@ flowchart LR
 
 ```bash
 # 1. 克隆仓库
-git clone https://github.com/starandget/star-box.git
-cd star-box
+git clone https://github.com/starbycove/open-box.git
+cd open-box
 
 # 2. 安装前端依赖
 pnpm install
@@ -193,7 +193,7 @@ pnpm tauri build
 ### 目录结构
 
 ```text
-star-box/
+open-box/
 ├── .github/workflows/
 │   ├── release.yml                # Tag 触发的双架构 (arm64 + x64) macOS 自动打包与发版流水线
 │   └── pages.yml                  # GitHub Pages 官网自动部署流水线
@@ -250,7 +250,7 @@ star-box/
 <details>
 <summary><strong>Q1：启用「下载加速」后，会影响我 Mac 上浏览器或其他软件的网络吗？</strong></summary>
 <br/>
-不会。Star Box 的加速通道是<strong>应用内隔离</strong>的——它只作用于 Star Box 自身发起的 <code>brew</code>、GitHub 下载、应用内自更新以及 Google 账号中心请求，不会修改 macOS 的全局系统网络设置。
+不会。Open Box 的加速通道是<strong>应用内隔离</strong>的——它只作用于 Open Box 自身发起的 <code>brew</code>、GitHub 下载、应用内自更新以及 Google 账号中心请求，不会修改 macOS 的全局系统网络设置。
 </details>
 
 <details>
@@ -264,20 +264,20 @@ star-box/
 <details>
 <summary><strong>Q3：「Dock 整理」点击一键应用后，如果不喜欢怎么恢复原来的 Dock？</strong></summary>
 <br/>
-每次点击「一键应用」前，Star Box 都会自动将你当前的 Dock 完整导出为 <code>.plist</code> 备份（保存在 <code>~/Library/Application Support/com.starandget.starbox/dock-backups/</code>，最多保留最近 5 条）。在「Dock 整理」页面底部点击任意一条备份右侧的<strong>「恢复此备份」</strong>即可还原。
+每次点击「一键应用」前，Open Box 都会自动将你当前的 Dock 完整导出为 <code>.plist</code> 备份（保存在 <code>~/Library/Application Support/com.starbycove.openbox/dock-backups/</code>，最多保留最近 5 条）。在「Dock 整理」页面底部点击任意一条备份右侧的<strong>「恢复此备份」</strong>即可还原。
 </details>
 
 <details>
 <summary><strong>Q4：「Google 账号」里的 2FA 密钥、Gmail 应用专用密码存在哪里？会同步到云端吗？</strong></summary>
 <br/>
-所有敏感凭据（2FA 密钥、IMAP 应用专用密码、日历私有 <code>.ics</code> 链接）均使用 <strong>AES-256-GCM</strong> 加密保存在本机 <code>~/Library/Application Support/com.starandget.starbox/google_secrets.enc</code>，加密主密钥托管于 <strong>macOS 系统钥匙串（Keychain）</strong>。无论是 iCloud Drive、Google Drive 同步还是 JSON 导出，都<strong>只同步软件清单与普通配置，不会上传或导出任何账号密钥</strong>。
+所有敏感凭据（2FA 密钥、IMAP 应用专用密码、日历私有 <code>.ics</code> 链接）均使用 <strong>AES-256-GCM</strong> 加密保存在本机 <code>~/Library/Application Support/com.starbycove.openbox/google_secrets.enc</code>，加密主密钥托管于 <strong>macOS 系统钥匙串（Keychain）</strong>。无论是 iCloud Drive、Google Drive 同步还是 JSON 导出，都<strong>只同步软件清单与普通配置，不会上传或导出任何账号密钥</strong>。
 </details>
 
 ---
 
 ## 🤝 参与贡献
 
-欢迎通过 [Issues](https://github.com/starandget/star-box/issues) 反馈 Bug 或提出新软件收录建议，也欢迎提交 Pull Request：
+欢迎通过 [Issues](https://github.com/starbycove/open-box/issues) 反馈 Bug 或提出新软件收录建议，也欢迎提交 Pull Request：
 
 1. Fork 本仓库并创建特性分支（`git checkout -b feat/your-feature`）
 2. 确保前端与 Rust 均无编译警告（`pnpm build && cargo check --manifest-path src-tauri/Cargo.toml`）
@@ -287,4 +287,4 @@ star-box/
 
 ## 📄 开源协议
 
-本项目基于 [**MIT License**](https://github.com/starandget/star-box/blob/main/LICENSE) 开源，免费供个人与商业使用。
+本项目基于 [**MIT License**](https://github.com/starbycove/open-box/blob/main/LICENSE) 开源，免费供个人与商业使用。

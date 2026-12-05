@@ -66,13 +66,13 @@ pub fn run() {
             }
 
             // Right-click context menu on tray icon
-            let open_item = MenuItem::with_id(app, "open", "打开 Star Box", true, None::<&str>)?;
+            let open_item = MenuItem::with_id(app, "open", "打开 Open Box", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let quit_item = MenuItem::with_id(app, "quit", "退出 Star Box", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出 Open Box", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open_item, &sep, &quit_item])?;
 
-            let mut builder = TrayIconBuilder::with_id("starbox-tray")
-                .tooltip("Star Box — 点击打开主界面")
+            let mut builder = TrayIconBuilder::with_id("openbox-tray")
+                .tooltip("Open Box — 点击打开主界面")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -171,7 +171,7 @@ pub fn run() {
             google::sync_profile_google_drive,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Star Box");
+        .expect("error while building Open Box");
 
     app.run(|app_handle, event| {
         #[cfg(target_os = "macos")]

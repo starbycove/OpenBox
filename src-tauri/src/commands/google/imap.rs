@@ -272,7 +272,7 @@ async fn connect_imap_tls(
 ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, String> {
     let tcp = if let Some(raw_proxy) = active_proxy_url() {
         let parsed = Url::parse(&raw_proxy)
-            .map_err(|e| format!("Star Box 代理地址无效 ({raw_proxy}): {e}"))?;
+            .map_err(|e| format!("Open Box 代理地址无效 ({raw_proxy}): {e}"))?;
         match parsed.scheme().to_ascii_lowercase().as_str() {
             "socks5" | "socks5h" | "socks" => {
                 connect_via_socks5_proxy(&parsed, GMAIL_IMAP_HOST, GMAIL_IMAP_PORT).await?

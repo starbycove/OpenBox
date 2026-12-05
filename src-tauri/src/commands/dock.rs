@@ -9,7 +9,7 @@ const MAX_DOCK_BACKUPS: usize = 5;
 
 fn backup_dir() -> PathBuf {
     home_dir()
-        .join("Library/Application Support/com.starandget.starbox")
+        .join("Library/Application Support/com.starbycove.openbox")
         .join("dock-backups")
 }
 

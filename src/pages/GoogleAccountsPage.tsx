@@ -667,9 +667,9 @@ export function GoogleAccountsPage({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
                 <div>
-                  <AlertTitle>需要授予 Star Box「完全磁盘访问权限」</AlertTitle>
+                  <AlertTitle>需要授予 Open Box「完全磁盘访问权限」</AlertTitle>
                   <AlertDescription>
-                    macOS 拦截了读取 Chrome 资料目录（更新签名后需重新勾选）。请前往「系统设置 → 隐私与安全性 → 完全磁盘访问权限」，移除旧条目并重新添加 Star Box 后重启应用。
+                    macOS 拦截了读取 Chrome 资料目录（更新签名后需重新勾选）。请前往「系统设置 → 隐私与安全性 → 完全磁盘访问权限」，移除旧条目并重新添加 Open Box 后重启应用。
                   </AlertDescription>
                 </div>
                 <Button

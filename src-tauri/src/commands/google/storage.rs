@@ -14,7 +14,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use uuid::Uuid;
 
-const KEYCHAIN_SERVICE: &str = "com.starandget.starbox.google";
+const KEYCHAIN_SERVICE: &str = "com.starbycove.openbox.google";
 const KEYCHAIN_ACCOUNT: &str = "vault-master-key";
 
 static MASTER_KEY_CACHE: OnceLock<Mutex<Option<[u8; 32]>>> = OnceLock::new();
@@ -103,7 +103,7 @@ pub struct SaveGoogleAccountInput {
 }
 
 fn app_support_dir() -> PathBuf {
-    home_dir().join("Library/Application Support/com.starandget.starbox")
+    home_dir().join("Library/Application Support/com.starbycove.openbox")
 }
 
 fn accounts_path() -> PathBuf {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Star Box 文件共享 · __STARBOX_TITLE__</title>
+<title>Open Box 文件共享 · __OPENBOX_TITLE__</title>
 <style>
   :root {
     --bg: #f5f6f8;
@@ -749,7 +749,7 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <span class="brand-pill"><span class="brand-dot"></span>Star Box 文件共享</span>
+        <span class="brand-pill"><span class="brand-dot"></span>Open Box 文件共享</span>
         <span class="summary" id="summaryText"></span>
       </div>
       <div class="top-actions">
@@ -877,7 +877,7 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const DATA = __STARBOX_DATA_JSON__;
+    const DATA = __OPENBOX_DATA_JSON__;
 
     const ICONS = {
       dir: "📁",
@@ -904,9 +904,9 @@
     const state = {
       query: "",
       kind: "all",
-      sort: localStorage.getItem("starbox_lan_sort") || "name-asc",
-      view: localStorage.getItem("starbox_lan_view") || "list",
-      theme: localStorage.getItem("starbox_lan_theme") || "auto",
+      sort: localStorage.getItem("openbox_lan_sort") || "name-asc",
+      view: localStorage.getItem("openbox_lan_view") || "list",
+      theme: localStorage.getItem("openbox_lan_theme") || "auto",
       previewList: [],
       previewIndex: -1,
       previewCodeText: null,
@@ -978,7 +978,7 @@
     $("themeToggle").addEventListener("click", () => {
       const order = ["auto", "light", "dark"];
       state.theme = order[(order.indexOf(state.theme) + 1) % order.length];
-      localStorage.setItem("starbox_lan_theme", state.theme);
+      localStorage.setItem("openbox_lan_theme", state.theme);
       applyTheme();
     });
     if (window.matchMedia) {
@@ -1222,7 +1222,7 @@
           const [curField, curDir] = state.sort.split("-");
           const nextDir = curField === col && curDir === "asc" ? "desc" : "asc";
           state.sort = `${col}-${nextDir}`;
-          localStorage.setItem("starbox_lan_sort", state.sort);
+          localStorage.setItem("openbox_lan_sort", state.sort);
           $("sortSelect").value = state.sort;
           renderItems();
         });
@@ -1482,12 +1482,12 @@
     $("sortSelect").value = state.sort;
     $("sortSelect").addEventListener("change", () => {
       state.sort = $("sortSelect").value;
-      localStorage.setItem("starbox_lan_sort", state.sort);
+      localStorage.setItem("openbox_lan_sort", state.sort);
       renderItems();
     });
     $("viewToggle").addEventListener("click", () => {
       state.view = state.view === "grid" ? "list" : "grid";
-      localStorage.setItem("starbox_lan_view", state.view);
+      localStorage.setItem("openbox_lan_view", state.view);
       renderItems();
     });
 
@@ -1515,7 +1515,7 @@
 
     async function fetchNotes() {
       try {
-        const res = await fetch("/__starbox_notes");
+        const res = await fetch("/__openbox_notes");
         if (!res.ok) return;
         const json = await res.json();
         const notes = json.notes || [];
@@ -1580,7 +1580,7 @@
       const text = $("noteInput").value.trim();
       if (!text) return;
       try {
-        const res = await fetch("/__starbox_notes", {
+        const res = await fetch("/__openbox_notes", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text }),
@@ -1633,7 +1633,7 @@
             await new Promise((resolve, reject) => {
               const xhr = new XMLHttpRequest();
               const url =
-                "/__starbox_upload?dir=" +
+                "/__openbox_upload?dir=" +
                 encodeURIComponent(DATA.path) +
                 "&name=" +
                 encodeURIComponent(f.name);
@@ -1719,7 +1719,7 @@
         if (!raw || !raw.trim()) return;
         try {
           const url =
-            "/__starbox_mkdir?dir=" +
+            "/__openbox_mkdir?dir=" +
             encodeURIComponent(DATA.path) +
             "&name=" +
             encodeURIComponent(raw.trim());

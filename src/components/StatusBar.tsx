@@ -67,7 +67,7 @@ export function StatusBar({
     <footer className="flex h-8 shrink-0 items-center justify-between gap-3 border-t border-sidebar-border/90 bg-sidebar/95 px-3.5 text-[11px] text-muted-foreground backdrop-blur-md select-none">
       {/* Left: Breadcrumb */}
       <div className="flex shrink-0 items-center gap-1">
-        <span className="font-medium text-foreground/85">Star Box</span>
+        <span className="font-medium text-foreground/85">Open Box</span>
         <ChevronRight className="h-3 w-3 opacity-50" />
         <span className="text-foreground/75">{TAB_LABELS[activeTab]}</span>
       </div>

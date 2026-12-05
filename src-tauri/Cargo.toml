@@ -1,12 +1,12 @@
 [package]
-name = "star-box"
+name = "open-box"
 version = "0.0.13"
-description = "Star Box — macOS 软件中心与装机助手"
-authors = ["starandget"]
+description = "Open Box — macOS 软件中心与装机助手"
+authors = ["starbycove"]
 edition = "2021"
 
 [lib]
-name = "star_box_lib"
+name = "open_box_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

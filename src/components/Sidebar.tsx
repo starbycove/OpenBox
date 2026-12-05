@@ -118,13 +118,13 @@ export function Sidebar({
       <div className="flex items-center gap-2.5 px-4 pt-4 pb-2.5">
         <img
           src="/app-icon.png"
-          alt="Star Box"
+          alt="Open Box"
           draggable={false}
           className="h-9 w-9 shrink-0 rounded-xl object-contain shadow-2xs"
         />
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-sm font-semibold tracking-tight">
-            Star Box
+            Open Box
           </h1>
           <p className="truncate text-[11px] text-muted-foreground">
             macOS 软件中心

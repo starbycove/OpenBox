@@ -59,7 +59,7 @@ interface SavedDockState {
   hiddenAppIds: string[];
 }
 
-const STORAGE_KEY = "starbox-dock-layout-v3";
+const STORAGE_KEY = "openbox-dock-layout-v3";
 
 // Fixed Group 1 (always locked at the front of the Dock)
 const FIXED_FIRST_GROUP_LABELS = [

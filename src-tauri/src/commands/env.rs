@@ -139,10 +139,10 @@ fn detect_current_mirror() -> String {
     "official".to_string()
 }
 
-pub fn icloud_starbox_dir() -> Option<PathBuf> {
+pub fn icloud_openbox_dir() -> Option<PathBuf> {
     let base = home_dir().join("Library/Mobile Documents/com~apple~CloudDocs");
     if base.exists() {
-        Some(base.join("StarBox"))
+        Some(base.join("OpenBox"))
     } else {
         None
     }
@@ -182,7 +182,7 @@ pub async fn get_env_status() -> Result<EnvStatus, String> {
         None
     };
 
-    let icloud_dir = icloud_starbox_dir();
+    let icloud_dir = icloud_openbox_dir();
 
     Ok(EnvStatus {
         arch,
@@ -199,8 +199,8 @@ pub async fn get_env_status() -> Result<EnvStatus, String> {
 
 #[tauri::command]
 pub async fn set_brew_mirror(preset: String) -> Result<String, String> {
-    let start_marker = "# >>> Star Box Homebrew Mirror >>>";
-    let end_marker = "# <<< Star Box Homebrew Mirror <<<";
+    let start_marker = "# >>> Open Box Homebrew Mirror >>>";
+    let end_marker = "# <<< Open Box Homebrew Mirror <<<";
 
     let vars = mirror_env_vars(&preset);
     let block = if vars.is_empty() {
@@ -310,9 +310,9 @@ pub async fn install_homebrew(app: AppHandle, mirror_preset: String) -> Result<(
 
     // 2. Create a temporary SUDO_ASKPASS helper that uses macOS native password dialog,
     //    so sudo works seamlessly without a TTY and auto-installs Xcode CLT via softwareupdate!
-    let askpass_path = format!("/tmp/starbox-askpass-{}.sh", uuid::Uuid::new_v4());
+    let askpass_path = format!("/tmp/openbox-askpass-{}.sh", uuid::Uuid::new_v4());
     let askpass_script = r#"#!/bin/bash
-osascript -e 'text returned of (display dialog "Star Box 一键安装 Homebrew 需要管理员密码：" default answer "" with hidden answer with title "Star Box 管理员授权")' 2>/dev/null
+osascript -e 'text returned of (display dialog "Open Box 一键安装 Homebrew 需要管理员密码：" default answer "" with hidden answer with title "Open Box 管理员授权")' 2>/dev/null
 "#;
     std::fs::write(&askpass_path, askpass_script)
         .map_err(|e| format!("创建授权辅助脚本失败: {e}"))?;
@@ -469,7 +469,7 @@ fi
 }
 
 fn launch_agent_path() -> PathBuf {
-    home_dir().join("Library/LaunchAgents/com.starandget.starbox.plist")
+    home_dir().join("Library/LaunchAgents/com.starbycove.openbox.plist")
 }
 
 #[tauri::command]
@@ -493,7 +493,7 @@ pub async fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
             .map_err(|e| format!("创建 LaunchAgents 目录失败: {e}"))?;
     }
 
-    let app_bundle_exe = PathBuf::from("/Applications/Star Box.app/Contents/MacOS/star-box");
+    let app_bundle_exe = PathBuf::from("/Applications/Open Box.app/Contents/MacOS/open-box");
     let exe_path = if app_bundle_exe.exists() {
         app_bundle_exe
     } else {
@@ -506,7 +506,7 @@ pub async fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.starandget.starbox</string>
+    <string>com.starbycove.openbox</string>
     <key>ProgramArguments</key>
     <array>
         <string>{}</string>
@@ -561,7 +561,7 @@ fn select_matching_dmg_asset<'a>(
 
 fn validate_update_download_url(url: &str) -> Result<(), String> {
     let trimmed = url.trim();
-    let allowed = trimmed.starts_with("https://github.com/starandget/star-box/releases/download/")
+    let allowed = trimmed.starts_with("https://github.com/starbycove/open-box/releases/download/")
         || trimmed.starts_with("https://objects.githubusercontent.com/");
     if !allowed || !trimmed.to_ascii_lowercase().contains(".dmg") {
         return Err("更新包下载地址不在官方白名单内，已拒绝下载".to_string());
@@ -579,7 +579,7 @@ fn resolve_target_app_bundle() -> (PathBuf, bool) {
             }
         }
     }
-    (PathBuf::from("/Applications/Star Box.app"), false)
+    (PathBuf::from("/Applications/Open Box.app"), false)
 }
 
 fn emit_self_update(
@@ -619,7 +619,7 @@ pub async fn check_app_update() -> Result<UpdateCheckResult, String> {
         .map_err(|e| e.to_string())?;
 
     let resp = client
-        .get("https://api.github.com/repos/starandget/star-box/releases/latest")
+        .get("https://api.github.com/repos/starbycove/open-box/releases/latest")
         .send()
         .await
         .map_err(|e| format!("检查更新失败: {e}"))?;
@@ -654,7 +654,7 @@ fn shell_quote(s: &str) -> String {
 }
 
 fn is_dir_writable(dir: &Path) -> bool {
-    let probe = dir.join(format!(".starbox-write-probe-{}", uuid::Uuid::new_v4()));
+    let probe = dir.join(format!(".openbox-write-probe-{}", uuid::Uuid::new_v4()));
     match std::fs::File::create(&probe) {
         Ok(_) => {
             let _ = std::fs::remove_file(&probe);
@@ -668,16 +668,16 @@ async fn run_self_update_inner(app: &AppHandle, download_url: &str) -> Result<()
     validate_update_download_url(download_url)?;
 
     let run_id = uuid::Uuid::new_v4().to_string();
-    let work_dir = std::env::temp_dir().join(format!("starbox-self-update-{run_id}"));
-    let dmg_path = work_dir.join("StarBox-update.dmg");
+    let work_dir = std::env::temp_dir().join(format!("openbox-self-update-{run_id}"));
+    let dmg_path = work_dir.join("OpenBox-update.dmg");
     let mount_dir = work_dir.join("mnt");
-    let staged_app = work_dir.join("Star Box.app");
+    let staged_app = work_dir.join("Open Box.app");
 
     tokio::fs::create_dir_all(&mount_dir)
         .await
         .map_err(|e| format!("创建临时更新目录失败: {e}"))?;
 
-    // 1. Stream download DMG (using Star Box proxy if enabled)
+    // 1. Stream download DMG (using Open Box proxy if enabled)
     emit_self_update(app, "downloading", "正在连接下载服务器...", 4, false, false);
     let client = crate::commands::proxy::build_http_client(Duration::from_secs(300))
         .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
@@ -793,12 +793,12 @@ async fn run_self_update_inner(app: &AppHandle, download_url: &str) -> Result<()
 
     // Extract & verify bundle from mounted DMG, always detaching afterwards
     let stage_result: Result<(), String> = async {
-        let src_app = mount_dir.join("Star Box.app");
+        let src_app = mount_dir.join("Open Box.app");
         let meta = tokio::fs::symlink_metadata(&src_app)
             .await
-            .map_err(|_| "更新镜像中未找到 Star Box.app".to_string())?;
+            .map_err(|_| "更新镜像中未找到 Open Box.app".to_string())?;
         if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err("更新镜像中的 Star Box.app 结构异常".to_string());
+            return Err("更新镜像中的 Open Box.app 结构异常".to_string());
         }
 
         let plist_path = src_app.join("Contents/Info.plist");
@@ -806,10 +806,10 @@ async fn run_self_update_inner(app: &AppHandle, download_url: &str) -> Result<()
             .await
             .map_err(|_| "更新镜像缺少 Info.plist".to_string())?;
         let plist_text = String::from_utf8_lossy(&plist_bytes);
-        if !plist_text.contains("com.starandget.starbox") {
+        if !plist_text.contains("com.starbycove.openbox") {
             return Err("安装包标识符校验不匹配，已中止更新".to_string());
         }
-        if !src_app.join("Contents/MacOS/star-box").is_file() {
+        if !src_app.join("Contents/MacOS/open-box").is_file() {
             return Err("更新包缺少主程序二进制文件".to_string());
         }
 
@@ -833,7 +833,7 @@ async fn run_self_update_inner(app: &AppHandle, download_url: &str) -> Result<()
             .await
             .map_err(|e| format!("复制新版本失败: {e}"))?;
         if !ditto_status.success() {
-            return Err("解压新版本 Star Box.app 失败".to_string());
+            return Err("解压新版本 Open Box.app 失败".to_string());
         }
 
         // Remove Gatekeeper quarantine attribute on the newly extracted app
@@ -866,13 +866,13 @@ async fn run_self_update_inner(app: &AppHandle, download_url: &str) -> Result<()
         .unwrap_or_else(|| Path::new("/Applications"));
     let writable = is_dir_writable(target_parent);
     let current_pid = if is_bundled { std::process::id() } else { 0 };
-    let backup_app = work_dir.join("Star Box.backup.app");
+    let backup_app = work_dir.join("Open Box.backup.app");
 
     emit_self_update(
         app,
         "restarting",
         if is_bundled {
-            "更新包已就绪，正在替换并重启 Star Box..."
+            "更新包已就绪，正在替换并重启 Open Box..."
         } else {
             "更新包已就绪，正在安装到 /Applications 并启动..."
         },
@@ -950,7 +950,7 @@ rm -rf {work}
             work = shell_quote(&work_dir.to_string_lossy()),
             target = shell_quote(&target_app.to_string_lossy()),
         );
-        let helper_path = std::env::temp_dir().join(format!("starbox-relaunch-{run_id}.sh"));
+        let helper_path = std::env::temp_dir().join(format!("openbox-relaunch-{run_id}.sh"));
         tokio::fs::write(&helper_path, &relaunch_script)
             .await
             .map_err(|e| format!("写入重启脚本失败: {e}"))?;
@@ -998,7 +998,7 @@ rm -rf {work}
             work = shell_quote(&work_dir.to_string_lossy()),
             target = shell_quote(&target_app.to_string_lossy()),
         );
-        let helper_path = std::env::temp_dir().join(format!("starbox-apply-{run_id}.sh"));
+        let helper_path = std::env::temp_dir().join(format!("openbox-apply-{run_id}.sh"));
         tokio::fs::write(&helper_path, &helper_script)
             .await
             .map_err(|e| format!("写入自动更新脚本失败: {e}"))?;
@@ -1034,7 +1034,7 @@ rm -rf {work}
         if is_bundled {
             "更新完成，正在自动重启..."
         } else {
-            "已安装新版本到 /Applications/Star Box.app 并启动"
+            "已安装新版本到 /Applications/Open Box.app 并启动"
         },
         100,
         true,
@@ -1104,7 +1104,7 @@ pub async fn init_workspace_folders(folders: Vec<String>) -> Result<InitFoldersR
         if let Some(old) = found_actual {
             if old != name {
                 let old_path = base.join(&old);
-                let tmp_path = base.join(format!("{old}.__starbox_tmp__"));
+                let tmp_path = base.join(format!("{old}.__openbox_tmp__"));
                 let new_path = base.join(name);
                 if std::fs::rename(&old_path, &tmp_path).is_ok()
                     && std::fs::rename(&tmp_path, &new_path).is_ok()
@@ -1140,35 +1140,35 @@ mod tests {
     fn test_select_matching_dmg_asset() {
         let assets = vec![
             ReleaseAssetResp {
-                name: "Star.Box_0.0.5_aarch64.dmg".to_string(),
-                browser_download_url: "https://github.com/starandget/star-box/releases/download/v0.0.5/Star.Box_0.0.5_aarch64.dmg".to_string(),
+                name: "Open.Box_0.0.5_aarch64.dmg".to_string(),
+                browser_download_url: "https://github.com/starbycove/open-box/releases/download/v0.0.5/Open.Box_0.0.5_aarch64.dmg".to_string(),
                 size: 5_200_000,
             },
             ReleaseAssetResp {
-                name: "Star.Box_0.0.5_x64.dmg".to_string(),
-                browser_download_url: "https://github.com/starandget/star-box/releases/download/v0.0.5/Star.Box_0.0.5_x64.dmg".to_string(),
+                name: "Open.Box_0.0.5_x64.dmg".to_string(),
+                browser_download_url: "https://github.com/starbycove/open-box/releases/download/v0.0.5/Open.Box_0.0.5_x64.dmg".to_string(),
                 size: 5_400_000,
             },
         ];
         assert_eq!(
             select_matching_dmg_asset(&assets, "aarch64").map(|a| a.name.as_str()),
-            Some("Star.Box_0.0.5_aarch64.dmg")
+            Some("Open.Box_0.0.5_aarch64.dmg")
         );
         assert_eq!(
             select_matching_dmg_asset(&assets, "x86_64").map(|a| a.name.as_str()),
-            Some("Star.Box_0.0.5_x64.dmg")
+            Some("Open.Box_0.0.5_x64.dmg")
         );
     }
 
     #[test]
     fn test_validate_update_download_url() {
         assert!(validate_update_download_url(
-            "https://github.com/starandget/star-box/releases/download/v0.0.5/Star.Box_0.0.5_aarch64.dmg"
+            "https://github.com/starbycove/open-box/releases/download/v0.0.5/Open.Box_0.0.5_aarch64.dmg"
         )
         .is_ok());
-        assert!(validate_update_download_url("https://evil.example.com/Star.Box.dmg").is_err());
+        assert!(validate_update_download_url("https://evil.example.com/Open.Box.dmg").is_err());
         assert!(validate_update_download_url(
-            "https://github.com/starandget/star-box/releases/download/v0.0.5/script.sh"
+            "https://github.com/starbycove/open-box/releases/download/v0.0.5/script.sh"
         )
         .is_err());
     }

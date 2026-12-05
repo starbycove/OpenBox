@@ -36,14 +36,14 @@ import type {
   EnvStatus,
   LocalGoogleDrive,
   SelfUpdateProgressEvent,
-  StarBoxProfile,
+  OpenBoxProfile,
   ThemeMode,
   UpdateCheckResult,
 } from "@/types";
 
 interface SettingsPageProps {
   env: EnvStatus | null;
-  profile: StarBoxProfile | null;
+  profile: OpenBoxProfile | null;
   updateInfo: UpdateCheckResult | null;
   selfUpdateState?: SelfUpdateProgressEvent | null;
   selfUpdating?: boolean;
@@ -59,7 +59,7 @@ interface SettingsPageProps {
   onInstallHomebrew?: (mirror: string) => void;
   onCancelHomebrew?: () => void;
   onChangeMirror?: (mirror: string) => Promise<void>;
-  onProfileUpdated: (next: StarBoxProfile) => void;
+  onProfileUpdated: (next: OpenBoxProfile) => void;
 }
 
 type SettingsTab = "general" | "theme" | "sync";
@@ -336,7 +336,7 @@ export function SettingsPage({
               <CardHeader>
                 <CardTitle>应用偏好与版本更新</CardTitle>
                 <CardDescription>
-                  管理开机自启动常驻菜单栏，以及检查 Star Box 最新版本
+                  管理开机自启动常驻菜单栏，以及检查 Open Box 最新版本
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -396,7 +396,7 @@ export function SettingsPage({
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                        <span>Star Box 当前版本</span>
+                        <span>Open Box 当前版本</span>
                         <Badge variant="secondary" className="font-mono">
                           v{updateInfo?.current_version || "0.0.8"}
                         </Badge>
@@ -712,16 +712,16 @@ export function SettingsPage({
                           {drive.email}
                         </div>
                         <div className="truncate text-[11px] text-muted-foreground">
-                          {drive.starbox_profile_exists
-                            ? "云端已有 StarBox/profile.json"
-                            : "尚无 StarBox 备份"}
+                          {drive.openbox_profile_exists
+                            ? "云端已有 OpenBox/profile.json"
+                            : "尚无 OpenBox 备份"}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={!drive.starbox_profile_exists || syncBusy}
+                          disabled={!drive.openbox_profile_exists || syncBusy}
                           onClick={() => handleGoogleDriveSync(drive, "pull")}
                         >
                           <CloudDownload className="h-3.5 w-3.5" />

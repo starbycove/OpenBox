@@ -134,7 +134,7 @@ static SERVER_STATE: OnceLock<Arc<RwLock<ServerRuntime>>> = OnceLock::new();
 
 fn config_path() -> PathBuf {
     home_dir()
-        .join("Library/Application Support/com.starandget.starbox")
+        .join("Library/Application Support/com.starbycove.openbox")
         .join("lan_server.json")
 }
 
@@ -596,7 +596,7 @@ async fn handle_connection(
     }
 
     // Handle file upload endpoint
-    if req.method == "POST" && decoded_path == "/__starbox_upload" {
+    if req.method == "POST" && decoded_path == "/__openbox_upload" {
         handle_upload(
             &mut stream,
             &req,
@@ -611,7 +611,7 @@ async fn handle_connection(
     }
 
     // Handle mkdir endpoint
-    if req.method == "POST" && decoded_path == "/__starbox_mkdir" {
+    if req.method == "POST" && decoded_path == "/__openbox_mkdir" {
         handle_mkdir(
             &mut stream,
             &req,
@@ -626,7 +626,7 @@ async fn handle_connection(
     }
 
     // Handle LAN quick-transfer notes endpoint
-    if decoded_path == "/__starbox_notes" {
+    if decoded_path == "/__openbox_notes" {
         if req.method == "GET" {
             let notes = runtime_state()
                 .read()
@@ -776,7 +776,7 @@ async fn handle_upload(
 ) {
     if !allow_upload {
         let _ = write_json_response(stream, 403, r#"{"ok":false,"error":"当前服务器为只读模式，未开启上传"}"#).await;
-        record_log(app, client_ip, "POST", "/__starbox_upload", 403, Some("只读拒绝".to_string()));
+        record_log(app, client_ip, "POST", "/__openbox_upload", 403, Some("只读拒绝".to_string()));
         return;
     }
 
@@ -784,7 +784,7 @@ async fn handle_upload(
         Some(n) if n <= MAX_UPLOAD_BYTES => n,
         Some(_) => {
             let _ = write_json_response(stream, 413, r#"{"ok":false,"error":"文件大小超过单文件上限 (10 GB)"}"#).await;
-            record_log(app, client_ip, "POST", "/__starbox_upload", 413, Some("文件过大".to_string()));
+            record_log(app, client_ip, "POST", "/__openbox_upload", 413, Some("文件过大".to_string()));
             return;
         }
         None => {
@@ -912,7 +912,7 @@ async fn handle_mkdir(
 ) {
     if !allow_upload {
         let _ = write_json_response(stream, 403, r#"{"ok":false,"error":"当前服务器为只读模式，未开启写入"}"#).await;
-        record_log(app, client_ip, "MKDIR", "/__starbox_mkdir", 403, Some("只读拒绝".to_string()));
+        record_log(app, client_ip, "MKDIR", "/__openbox_mkdir", 403, Some("只读拒绝".to_string()));
         return;
     }
 
@@ -1023,7 +1023,7 @@ async fn handle_post_note(
                 app,
                 client_ip,
                 "NOTE",
-                "/__starbox_notes",
+                "/__openbox_notes",
                 200,
                 Some(format!("{} 字符", note.text.chars().count())),
             );
@@ -1577,8 +1577,8 @@ async fn render_directory_html(
     let title_path = html_escape(url_path);
 
     Ok(WEB_UI_TEMPLATE
-        .replace("__STARBOX_TITLE__", &title_path)
-        .replace("__STARBOX_DATA_JSON__", &safe_json))
+        .replace("__OPENBOX_TITLE__", &title_path)
+        .replace("__OPENBOX_DATA_JSON__", &safe_json))
 }
 
 #[cfg(test)]
@@ -1616,7 +1616,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_resolve_safe_path_blocks_traversal_and_hidden() {
-        let tmp = std::env::temp_dir().join(format!("starbox_lan_test_{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("openbox_lan_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp).await;
         fs::create_dir_all(tmp.join("sub")).await.unwrap();
         fs::write(tmp.join("sub/hello.txt"), b"hi").await.unwrap();

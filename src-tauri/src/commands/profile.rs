@@ -1,16 +1,16 @@
-use crate::commands::env::{home_dir, icloud_starbox_dir};
-use crate::models::{AppItem, StarBoxProfile};
+use crate::commands::env::{home_dir, icloud_openbox_dir};
+use crate::models::{AppItem, OpenBoxProfile};
 use chrono::Utc;
 use std::path::PathBuf;
 
 fn profile_path() -> PathBuf {
     home_dir()
-        .join("Library/Application Support/com.starandget.starbox")
+        .join("Library/Application Support/com.starbycove.openbox")
         .join("profile.json")
 }
 
-pub fn default_profile() -> StarBoxProfile {
-    StarBoxProfile {
+pub fn default_profile() -> OpenBoxProfile {
+    OpenBoxProfile {
         version: 1,
         updated_at: Utc::now().to_rfc3339(),
         mirror_preset: "tsinghua".to_string(),
@@ -286,12 +286,12 @@ pub fn default_profile() -> StarBoxProfile {
 }
 
 #[tauri::command]
-pub async fn load_profile() -> Result<StarBoxProfile, String> {
+pub async fn load_profile() -> Result<OpenBoxProfile, String> {
     let path = profile_path();
     if path.exists() {
         let content =
             std::fs::read_to_string(&path).map_err(|e| format!("读取配置失败: {e}"))?;
-        let mut profile: StarBoxProfile =
+        let mut profile: OpenBoxProfile =
             serde_json::from_str(&content).map_err(|e| format!("解析配置失败: {e}"))?;
         profile.install_concurrency = profile.install_concurrency.clamp(1, 5);
         Ok(profile)
@@ -303,7 +303,7 @@ pub async fn load_profile() -> Result<StarBoxProfile, String> {
 }
 
 #[tauri::command]
-pub async fn save_profile(mut profile: StarBoxProfile) -> Result<StarBoxProfile, String> {
+pub async fn save_profile(mut profile: OpenBoxProfile) -> Result<OpenBoxProfile, String> {
     profile.install_concurrency = profile.install_concurrency.clamp(1, 5);
     profile.updated_at = Utc::now().to_rfc3339();
     let path = profile_path();
@@ -317,13 +317,13 @@ pub async fn save_profile(mut profile: StarBoxProfile) -> Result<StarBoxProfile,
 }
 
 #[tauri::command]
-pub async fn reset_default_profile() -> Result<StarBoxProfile, String> {
+pub async fn reset_default_profile() -> Result<OpenBoxProfile, String> {
     let def = default_profile();
     save_profile(def).await
 }
 
 #[tauri::command]
-pub async fn export_profile_to_path(path: String, profile: StarBoxProfile) -> Result<(), String> {
+pub async fn export_profile_to_path(path: String, profile: OpenBoxProfile) -> Result<(), String> {
     let json = serde_json::to_string_pretty(&profile)
         .map_err(|e| format!("序列化失败: {e}"))?;
     std::fs::write(&path, json).map_err(|e| format!("导出文件失败: {e}"))?;
@@ -331,9 +331,9 @@ pub async fn export_profile_to_path(path: String, profile: StarBoxProfile) -> Re
 }
 
 #[tauri::command]
-pub async fn import_profile_from_path(path: String) -> Result<StarBoxProfile, String> {
+pub async fn import_profile_from_path(path: String) -> Result<OpenBoxProfile, String> {
     let content = std::fs::read_to_string(&path).map_err(|e| format!("读取文件失败: {e}"))?;
-    let profile: StarBoxProfile =
+    let profile: OpenBoxProfile =
         serde_json::from_str(&content).map_err(|e| format!("配置文件格式无效: {e}"))?;
     save_profile(profile).await
 }
@@ -341,9 +341,9 @@ pub async fn import_profile_from_path(path: String) -> Result<StarBoxProfile, St
 #[tauri::command]
 pub async fn sync_profile_icloud(
     direction: String,
-    profile: Option<StarBoxProfile>,
-) -> Result<StarBoxProfile, String> {
-    let dir = icloud_starbox_dir().ok_or_else(|| "未检测到本机 iCloud Drive 目录".to_string())?;
+    profile: Option<OpenBoxProfile>,
+) -> Result<OpenBoxProfile, String> {
+    let dir = icloud_openbox_dir().ok_or_else(|| "未检测到本机 iCloud Drive 目录".to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建 iCloud 目录失败: {e}"))?;
     let file = dir.join("profile.json");
 
@@ -358,11 +358,11 @@ pub async fn sync_profile_icloud(
         }
         "pull" => {
             if !file.exists() {
-                return Err("iCloud 中还没有 Star Box 配置文件，请先上传".to_string());
+                return Err("iCloud 中还没有 Open Box 配置文件，请先上传".to_string());
             }
             let content =
                 std::fs::read_to_string(&file).map_err(|e| format!("读取 iCloud 配置失败: {e}"))?;
-            let imported: StarBoxProfile =
+            let imported: OpenBoxProfile =
                 serde_json::from_str(&content).map_err(|e| format!("iCloud 配置解析失败: {e}"))?;
             save_profile(imported).await
         }

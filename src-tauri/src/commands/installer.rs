@@ -302,7 +302,7 @@ async fn get_brew_cask_app_map() -> HashMap<String, String> {
 }
 
 fn icon_cache_dir() -> PathBuf {
-    home_dir().join("Library/Caches/com.starandget.starbox/icons")
+    home_dir().join("Library/Caches/com.starbycove.openbox/icons")
 }
 
 fn find_icns_in_app(app_path: &Path) -> Option<PathBuf> {
@@ -809,9 +809,9 @@ impl Drop for TempFileGuard {
 }
 
 fn create_brew_askpass_helper() -> Option<TempFileGuard> {
-    let path = std::env::temp_dir().join(format!("starbox-brew-askpass-{}.sh", uuid::Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("openbox-brew-askpass-{}.sh", uuid::Uuid::new_v4()));
     let script = r#"#!/bin/bash
-LOCK_DIR="/tmp/starbox-sudo-askpass.lock"
+LOCK_DIR="/tmp/openbox-sudo-askpass.lock"
 LOCKED=0
 cleanup() { [ "$LOCKED" = "1" ] && rm -rf "$LOCK_DIR" 2>/dev/null || true; }
 trap cleanup EXIT
@@ -831,7 +831,7 @@ for _ in $(seq 1 240); do
   fi
   sleep 0.25
 done
-osascript -e 'text returned of (display dialog "Star Box 安装或卸载软件需要管理员密码：" default answer "" with hidden answer with title "Star Box 管理员授权")' 2>/dev/null
+osascript -e 'text returned of (display dialog "Open Box 安装或卸载软件需要管理员密码：" default answer "" with hidden answer with title "Open Box 管理员授权")' 2>/dev/null
 "#;
     std::fs::write(&path, script).ok()?;
     #[cfg(unix)]
@@ -1075,7 +1075,7 @@ fn validate_uninstall_app_path_with_roots(
         .ok_or_else(|| "安全校验失败：无效的 .app 卸载目标".to_string())?;
 
     let lower = name.to_lowercase();
-    if lower == "star box.app" || lower == "safari.app" {
+    if lower == "open box.app" || lower == "safari.app" {
         return Err(format!("安全校验失败：不允许卸载受保护应用 ({name})"));
     }
 
@@ -1229,8 +1229,8 @@ async fn copy_app_to_dir(
     let dest = target_dir.join(&name);
 
     let uid = uuid::Uuid::new_v4().simple().to_string();
-    let stage = target_dir.join(format!(".{name}.starbox-stage-{uid}"));
-    let backup = target_dir.join(format!(".{name}.starbox-backup-{uid}"));
+    let stage = target_dir.join(format!(".{name}.openbox-stage-{uid}"));
+    let backup = target_dir.join(format!(".{name}.openbox-backup-{uid}"));
 
     let src_s = app_bundle.to_string_lossy();
     let dst_s = dest.to_string_lossy();
@@ -1613,7 +1613,7 @@ async fn install_via_github(
         .ok_or_else(|| format!("仓库 {repo} 最新版本没有可用的 macOS 安装包"))?;
     let asset_name = sanitize_release_asset_name(rel.asset_name.as_deref());
 
-    let work_dir = std::env::temp_dir().join(format!("starbox-{}", uuid::Uuid::new_v4()));
+    let work_dir = std::env::temp_dir().join(format!("openbox-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&work_dir).map_err(|e| e.to_string())?;
     let file_path = work_dir.join(&asset_name);
 
@@ -2175,14 +2175,14 @@ mod tests {
 
     #[test]
     fn dmg_applications_symlink_is_never_followed() {
-        let tmp = std::env::temp_dir().join(format!("starbox-test-{}", uuid::Uuid::new_v4()));
+        let tmp = std::env::temp_dir().join(format!("openbox-test-{}", uuid::Uuid::new_v4()));
         let fake_apps = tmp.join("fake_applications");
         let mnt = tmp.join("mnt");
         std::fs::create_dir_all(&fake_apps).unwrap();
         std::fs::create_dir_all(&mnt).unwrap();
 
-        // Populate fake /Applications with Star Box.app
-        make_fake_app(&fake_apps, "Star Box.app");
+        // Populate fake /Applications with Open Box.app
+        make_fake_app(&fake_apps, "Open Box.app");
         // Create DMG-style `Applications -> fake_applications` symlink (alphabetically before Clash Verge.app)
         symlink(&fake_apps, mnt.join("Applications")).unwrap();
         // Actual app in DMG
@@ -2196,13 +2196,13 @@ mod tests {
 
     #[test]
     fn dmg_with_only_applications_symlink_returns_none() {
-        let tmp = std::env::temp_dir().join(format!("starbox-test-{}", uuid::Uuid::new_v4()));
+        let tmp = std::env::temp_dir().join(format!("openbox-test-{}", uuid::Uuid::new_v4()));
         let fake_apps = tmp.join("fake_applications");
         let mnt = tmp.join("mnt");
         std::fs::create_dir_all(&fake_apps).unwrap();
         std::fs::create_dir_all(&mnt).unwrap();
 
-        make_fake_app(&fake_apps, "Star Box.app");
+        make_fake_app(&fake_apps, "Open Box.app");
         symlink(&fake_apps, mnt.join("Applications")).unwrap();
 
         let found = find_first_with_ext(&mnt, ".app", 2);
@@ -2213,7 +2213,7 @@ mod tests {
 
     #[test]
     fn zip_skips_macosx_and_prefers_shallow_app() {
-        let tmp = std::env::temp_dir().join(format!("starbox-test-{}", uuid::Uuid::new_v4()));
+        let tmp = std::env::temp_dir().join(format!("openbox-test-{}", uuid::Uuid::new_v4()));
         let unzip = tmp.join("unzip");
         std::fs::create_dir_all(unzip.join("__MACOSX")).unwrap();
         make_fake_app(&unzip.join("__MACOSX"), "._Clash Verge.app");
@@ -2231,24 +2231,24 @@ mod tests {
 
     #[test]
     fn validate_app_bundle_rejects_escaped_symlink_source() {
-        let tmp = std::env::temp_dir().join(format!("starbox-test-{}", uuid::Uuid::new_v4()));
+        let tmp = std::env::temp_dir().join(format!("openbox-test-{}", uuid::Uuid::new_v4()));
         let fake_apps = tmp.join("fake_applications");
         let mnt = tmp.join("mnt");
         std::fs::create_dir_all(&fake_apps).unwrap();
         std::fs::create_dir_all(&mnt).unwrap();
 
-        let star_box = make_fake_app(&fake_apps, "Star Box.app");
+        let open_box = make_fake_app(&fake_apps, "Open Box.app");
         symlink(&fake_apps, mnt.join("Applications")).unwrap();
-        let escaped = mnt.join("Applications").join("Star Box.app");
+        let escaped = mnt.join("Applications").join("Open Box.app");
 
         // Even though `escaped` itself is not a symlink (its parent is), canonicalize catches escape!
-        let err = validate_app_bundle_source(&escaped, &mnt, &star_box).unwrap_err();
+        let err = validate_app_bundle_source(&escaped, &mnt, &open_box).unwrap_err();
         assert!(err.contains("越界"), "unexpected error: {err}");
 
         // Direct symlink to .app is also rejected
-        let direct_link = mnt.join("Star Box.app");
-        symlink(&star_box, &direct_link).unwrap();
-        let err2 = validate_app_bundle_source(&direct_link, &mnt, &star_box).unwrap_err();
+        let direct_link = mnt.join("Open Box.app");
+        symlink(&open_box, &direct_link).unwrap();
+        let err2 = validate_app_bundle_source(&direct_link, &mnt, &open_box).unwrap_err();
         assert!(err2.contains("符号链接"), "unexpected error: {err2}");
 
         // Real app inside mnt passes
@@ -2265,7 +2265,7 @@ mod tests {
 
     #[tokio::test]
     async fn real_dmg_with_applications_symlink_installs_app_and_preserves_existing() {
-        let tmp = std::env::temp_dir().join(format!("starbox-dmg-test-{}", uuid::Uuid::new_v4()));
+        let tmp = std::env::temp_dir().join(format!("openbox-dmg-test-{}", uuid::Uuid::new_v4()));
         let dmg_src = tmp.join("dmg_src");
         let dmg_file = tmp.join("ClashVergeTest.dmg");
         let mnt = tmp.join("mnt");
@@ -2274,9 +2274,9 @@ mod tests {
         std::fs::create_dir_all(&mnt).unwrap();
         std::fs::create_dir_all(&target_apps).unwrap();
 
-        // Pre-existing Star Box.app in target dir (must remain untouched!)
-        let star_box = make_fake_app(&target_apps, "Star Box.app");
-        std::fs::write(star_box.join("Contents/marker.txt"), "star-box-intact").unwrap();
+        // Pre-existing Open Box.app in target dir (must remain untouched!)
+        let open_box = make_fake_app(&target_apps, "Open Box.app");
+        std::fs::write(open_box.join("Contents/marker.txt"), "open-box-intact").unwrap();
 
         // Pre-existing old Clash Verge.app to also verify atomic upgrade
         let old_clash = make_fake_app(&target_apps, "Clash Verge.app");
@@ -2335,15 +2335,15 @@ mod tests {
         let ver = std::fs::read_to_string(target_apps.join("Clash Verge.app/Contents/version.txt")).unwrap();
         assert_eq!(ver, "v2");
 
-        // Verify Star Box.app is completely untouched
-        let marker = std::fs::read_to_string(target_apps.join("Star Box.app/Contents/marker.txt")).unwrap();
-        assert_eq!(marker, "star-box-intact");
+        // Verify Open Box.app is completely untouched
+        let marker = std::fs::read_to_string(target_apps.join("Open Box.app/Contents/marker.txt")).unwrap();
+        assert_eq!(marker, "open-box-intact");
 
         // Verify no leftover staging/backup dirs in target_apps
         let leftovers: Vec<_> = std::fs::read_dir(&target_apps)
             .unwrap()
             .flatten()
-            .filter(|e| e.file_name().to_string_lossy().contains("starbox-"))
+            .filter(|e| e.file_name().to_string_lossy().contains("openbox-"))
             .collect();
         assert!(leftovers.is_empty(), "unexpected leftover staging/backup dirs: {leftovers:?}");
 
@@ -2413,7 +2413,7 @@ mod tests {
 
     #[test]
     fn uninstall_path_validator_blocks_unsafe_targets_and_allows_real_apps() {
-        let tmp = std::env::temp_dir().join(format!("starbox-uninstall-test-{}", uuid::Uuid::new_v4()));
+        let tmp = std::env::temp_dir().join(format!("openbox-uninstall-test-{}", uuid::Uuid::new_v4()));
         let fake_apps = tmp.join("Applications");
         let outside = tmp.join("Outside");
         std::fs::create_dir_all(&fake_apps).unwrap();
@@ -2428,8 +2428,8 @@ mod tests {
         assert!(!is_sym);
 
         // Protected apps are rejected
-        let star_box = make_fake_app(&fake_apps, "Star Box.app");
-        assert!(validate_uninstall_app_path_with_roots(&star_box, &roots).is_err());
+        let open_box = make_fake_app(&fake_apps, "Open Box.app");
+        assert!(validate_uninstall_app_path_with_roots(&open_box, &roots).is_err());
 
         // Non-.app directory or root directory itself is rejected
         assert!(validate_uninstall_app_path_with_roots(&fake_apps, &roots).is_err());
@@ -2452,7 +2452,7 @@ mod tests {
 
     #[test]
     fn pkg_validator_and_release_asset_sanitizer_block_escape() {
-        let tmp = std::env::temp_dir().join(format!("starbox-pkg-test-{}", uuid::Uuid::new_v4()));
+        let tmp = std::env::temp_dir().join(format!("openbox-pkg-test-{}", uuid::Uuid::new_v4()));
         let root = tmp.join("work");
         let outside = tmp.join("outside");
         std::fs::create_dir_all(&root).unwrap();

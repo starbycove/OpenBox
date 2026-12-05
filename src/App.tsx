@@ -34,13 +34,13 @@ import type {
   NavTab,
   ProxyConfig,
   SelfUpdateProgressEvent,
-  StarBoxProfile,
+  OpenBoxProfile,
   ThemeMode,
   ToastNotice,
   UpdateCheckResult,
 } from "./types";
 
-const THEME_STORAGE_KEY = "starbox-theme-mode-v1";
+const THEME_STORAGE_KEY = "openbox-theme-mode-v1";
 
 const pageLoaders = {
   env: () => import("./pages/EnvPrepPage").then((m) => ({ default: m.EnvPrepPage })),
@@ -128,7 +128,7 @@ export default function App() {
   const [selfUpdating, setSelfUpdating] = useState(false);
   const [selfUpdateState, setSelfUpdateState] =
     useState<SelfUpdateProgressEvent | null>(null);
-  const [profile, setProfile] = useState<StarBoxProfile | null>(null);
+  const [profile, setProfile] = useState<OpenBoxProfile | null>(null);
   const [localApps, setLocalApps] = useState<LocalAppCandidate[]>([]);
   const [localScanning, setLocalScanning] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -148,7 +148,7 @@ export default function App() {
   const [googleAccountCount, setGoogleAccountCount] = useState(0);
   const [googleUnreadCount, setGoogleUnreadCount] = useState(0);
 
-  const profileRef = useRef<StarBoxProfile | null>(null);
+  const profileRef = useRef<OpenBoxProfile | null>(null);
   profileRef.current = profile;
   const tasksRef = useRef<InstallTask[]>([]);
   tasksRef.current = tasks;
@@ -340,7 +340,7 @@ export default function App() {
     };
   }, [refreshEnv]);
 
-  const persistProfile = useCallback(async (next: StarBoxProfile) => {
+  const persistProfile = useCallback(async (next: OpenBoxProfile) => {
     setProfile(next);
     try {
       const saved = await api.saveProfile(next);
@@ -535,7 +535,7 @@ export default function App() {
         if (!nextGroups.includes(item.group)) nextGroups.push(item.group);
       }
 
-      const next: StarBoxProfile = {
+      const next: OpenBoxProfile = {
         ...current,
         groups: nextGroups,
         apps: [...current.apps, ...toAdd],
@@ -624,7 +624,7 @@ export default function App() {
       const clamped = clampConcurrency(value);
       const current = profileRef.current;
       if (!current) return;
-      const next: StarBoxProfile = {
+      const next: OpenBoxProfile = {
         ...current,
         install_concurrency: clamped,
       };
@@ -739,7 +739,7 @@ export default function App() {
   const installConcurrency = clampConcurrency(profile?.install_concurrency);
 
   const manageableLocalApps = useMemo(
-    () => localApps.filter((a) => a.app_name !== "Star Box.app"),
+    () => localApps.filter((a) => a.app_name !== "Open Box.app"),
     [localApps]
   );
   const installedCount = manageableLocalApps.length;
