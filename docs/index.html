@@ -616,7 +616,7 @@
       <section class="hero">
         <div class="glow"></div>
         <div class="container">
-          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.2 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
+          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.3 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
           <h1>
             不用敲一行命令，<br />
             <span class="gradient-text">优雅掌控你的 Mac 软件、Dock 与系统设置</span>
@@ -692,7 +692,7 @@
                       9 大统一分类 · 局域网加速中 (192.168.1.105:1082 · 42 ms)
                     </div>
                   </div>
-                  <span class="pill blue">Brew 就绪 · arm64 · v0.0.2</span>
+                  <span class="pill blue">Brew 就绪 · arm64 · v0.0.3</span>
                 </div>
                 <div class="mock-grid">
                   <div class="mock-card">
@@ -797,11 +797,11 @@
                   原生适配搭载 Apple M 系列芯片的 MacBook Air、MacBook Pro、Mac mini、iMac 与 Mac Studio。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-arm64">版本：v0.0.2</span>
+                  <span id="card-ver-arm64">版本：v0.0.3</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-arm64">OpenBox_0.0.2_aarch64.dmg</span>
+                  <span id="card-size-arm64">OpenBox_0.0.3_aarch64.dmg</span>
                 </div>
               </div>
               <a
@@ -826,11 +826,11 @@
                   适配 2020 年及更早搭载 Intel 处理器的 Mac 设备。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-x64">版本：v0.0.2</span>
+                  <span id="card-ver-x64">版本：v0.0.3</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-x64">OpenBox_0.0.2_x64.dmg</span>
+                  <span id="card-size-x64">OpenBox_0.0.3_x64.dmg</span>
                 </div>
               </div>
               <a
@@ -868,8 +868,35 @@
             <div class="release-card">
               <div class="release-head">
                 <div class="release-tag">
+                  <span>v0.0.3</span>
+                  <span class="pill blue">最新正式版 · 侧栏导航重构</span>
+                </div>
+                <span class="release-date">2026-12-05 · <a href="https://github.com/starbycove/OpenBox/releases/tag/v0.0.3" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
+              </div>
+              <div class="release-cols">
+                <div class="release-group">
+                  <h4>🧭 侧栏导航重构</h4>
+                  <ul>
+                    <li>侧栏菜单重构为 3×3 场景分组与单一导航数据源，顶部新增轻量 OpenBox 品牌标识。</li>
+                    <li>「新机启航」升级为独立一级入口，「偏好设置」沉底，并收口「实时任务」入口。</li>
+                    <li>修复悬停徽标闪烁跳动与收起态分组分隔线问题。</li>
+                  </ul>
+                </div>
+                <div class="release-group">
+                  <h4>✨ 命名与标签统一</h4>
+                  <ul>
+                    <li>全应用菜单与页头命名统一为：我的应用 / 代理加速 / 局域网快传 / Google 账号 / 系统调优 / 安装队列。</li>
+                    <li>发现页来源标签升级为「银河系 · 国内」与「河外星系 · 海外」。</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div class="release-card">
+              <div class="release-head">
+                <div class="release-tag">
                   <span>v0.0.2</span>
-                  <span class="pill blue">最新正式版 · 更名 OpenBox</span>
+                  <span class="pill">更名 OpenBox</span>
                 </div>
                 <span class="release-date">2026-12-05 · <a href="https://github.com/starbycove/OpenBox/releases/tag/v0.0.2" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
               </div>
@@ -997,7 +1024,7 @@
           const res = await fetch("https://api.github.com/repos/starbycove/OpenBox/releases/latest");
           if (!res.ok) return;
           const data = await res.json();
-          const tag = data.tag_name || "v0.0.2";
+          const tag = data.tag_name || "v0.0.3";
           const badge = document.getElementById("hero-badge");
           if (badge) {
             badge.textContent = `✦ 最新正式版 ${tag} · Tauri v2 + React 19 + shadcn/ui + Rust`;
