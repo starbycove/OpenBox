@@ -616,7 +616,7 @@
       <section class="hero">
         <div class="glow"></div>
         <div class="container">
-          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.5 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
+          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.6 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
           <h1>
             不用敲一行命令，<br />
             <span class="gradient-text">优雅掌控你的 Mac 软件、Dock 与系统设置</span>
@@ -692,7 +692,7 @@
                       9 大统一分类 · 局域网加速中 (192.168.1.105:1082 · 42 ms)
                     </div>
                   </div>
-                  <span class="pill blue">Brew 就绪 · arm64 · v0.0.5</span>
+                  <span class="pill blue">Brew 就绪 · arm64 · v0.0.6</span>
                 </div>
                 <div class="mock-grid">
                   <div class="mock-card">
@@ -797,11 +797,11 @@
                   原生适配搭载 Apple M 系列芯片的 MacBook Air、MacBook Pro、Mac mini、iMac 与 Mac Studio。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-arm64">版本：v0.0.5</span>
+                  <span id="card-ver-arm64">版本：v0.0.6</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-arm64">OpenBox_0.0.5_aarch64.dmg</span>
+                  <span id="card-size-arm64">OpenBox_0.0.6_aarch64.dmg</span>
                 </div>
               </div>
               <a
@@ -826,11 +826,11 @@
                   适配 2020 年及更早搭载 Intel 处理器的 Mac 设备。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-x64">版本：v0.0.5</span>
+                  <span id="card-ver-x64">版本：v0.0.6</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-x64">OpenBox_0.0.5_x64.dmg</span>
+                  <span id="card-size-x64">OpenBox_0.0.6_x64.dmg</span>
                 </div>
               </div>
               <a
@@ -868,8 +868,35 @@
             <div class="release-card">
               <div class="release-head">
                 <div class="release-tag">
+                  <span>v0.0.6</span>
+                  <span class="pill blue">最新正式版 · 菜单栏 Google 快捷直达</span>
+                </div>
+                <span class="release-date">2026-12-06 · <a href="https://github.com/starbycove/OpenBox/releases/tag/v0.0.6" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
+              </div>
+              <div class="release-cols">
+                <div class="release-group">
+                  <h4>⚡ 菜单栏快捷面板升级为 Google 账号快捷图标直达</h4>
+                  <ul>
+                    <li>移除浮窗下半部分的 2FA 动态码与 Gmail 验证码区块及后台轮询，减少多余后台开销并聚焦高频入口。</li>
+                    <li>直接展示已保存 Google 账号头像、Chrome Profile 标识与 6 个常用 Google 服务彩色快捷图标（Gmail / Drive / Calendar / Gemini / AI Studio / Cloud）。</li>
+                    <li>点击服务图标即可在对应隔离 Chrome Profile 中直达打开，并自动收起菜单栏浮窗。</li>
+                  </ul>
+                </div>
+                <div class="release-group">
+                  <h4>🧩 共享服务定义与多账号滚动适配</h4>
+                  <ul>
+                    <li>抽离公共 Google 服务定义模块，统一主界面与菜单栏浮窗的服务图标与 <code>authuser</code> 地址构建逻辑。</li>
+                    <li>优化多账号场景下的浮窗纵向滚动高度，并完善无已保存账号时的空状态引导。</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div class="release-card">
+              <div class="release-head">
+                <div class="release-tag">
                   <span>v0.0.5</span>
-                  <span class="pill blue">最新正式版 · 免 FDA 同步与权限加固</span>
+                  <span class="pill">免 FDA 同步与权限加固</span>
                 </div>
                 <span class="release-date">2026-12-06 · <a href="https://github.com/starbycove/OpenBox/releases/tag/v0.0.5" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
               </div>
@@ -1080,7 +1107,7 @@
           const res = await fetch("https://api.github.com/repos/starbycove/OpenBox/releases/latest");
           if (!res.ok) return;
           const data = await res.json();
-          const tag = data.tag_name || "v0.0.5";
+          const tag = data.tag_name || "v0.0.6";
           const badge = document.getElementById("hero-badge");
           if (badge) {
             badge.textContent = `✦ 最新正式版 ${tag} · Tauri v2 + React 19 + shadcn/ui + Rust`;
