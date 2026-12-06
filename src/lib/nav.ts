@@ -1,14 +1,13 @@
 import {
   Compass,
   Cpu,
-  Download,
   KeyRound,
-  LayoutGrid,
   Package,
-  Server,
-  Settings,
+  PanelBottom,
+  QrCode,
+  Rocket,
   SlidersHorizontal,
-  Wifi,
+  Zap,
 } from "lucide-react";
 import type { NavTab } from "@/types";
 
@@ -24,38 +23,55 @@ export interface NavGroup {
   items: NavItem[];
 }
 
+export const NAV_LABELS: Record<NavTab, string> = {
+  starter: "新机启航",
+  discover: "发现应用",
+  apps: "我的应用",
+  proxy: "代理加速",
+  lan_server: "局域网快传",
+  google_accounts: "Google 账号",
+  dock: "Dock 整理",
+  tweaks: "系统调优",
+  env: "本机环境",
+  settings: "偏好设置",
+  queue: "安装队列",
+};
+
+export function navLabel(tab: NavTab): string {
+  return NAV_LABELS[tab];
+}
+
 export const NAV_GROUPS: NavGroup[] = [
   {
-    id: "apps",
+    id: "software",
     label: "软件中心",
     items: [
-      { id: "discover", label: "发现应用", icon: Compass },
-      { id: "apps", label: "已装应用", icon: Package },
-      { id: "queue", label: "任务队列", icon: Download },
+      { id: "starter", label: NAV_LABELS.starter, icon: Rocket },
+      { id: "discover", label: NAV_LABELS.discover, icon: Compass },
+      { id: "apps", label: NAV_LABELS.apps, icon: Package },
     ],
   },
   {
-    id: "tools",
-    label: "效率工具",
+    id: "network",
+    label: "网络与账号",
     items: [
-      { id: "google_accounts", label: "Google 账号", icon: KeyRound },
-      { id: "dock", label: "Dock 整理", icon: LayoutGrid },
-      { id: "proxy", label: "下载加速", icon: Wifi },
-      { id: "lan_server", label: "文件共享", icon: Server },
+      { id: "proxy", label: NAV_LABELS.proxy, icon: Zap },
+      { id: "lan_server", label: NAV_LABELS.lan_server, icon: QrCode },
+      { id: "google_accounts", label: NAV_LABELS.google_accounts, icon: KeyRound },
     ],
   },
   {
     id: "system",
-    label: "系统与环境",
+    label: "桌面与系统",
     items: [
-      { id: "env", label: "本机环境", icon: Cpu },
-      { id: "tweaks", label: "快捷调优", icon: SlidersHorizontal },
-      { id: "settings", label: "偏好设置", icon: Settings },
+      { id: "dock", label: NAV_LABELS.dock, icon: PanelBottom },
+      { id: "tweaks", label: NAV_LABELS.tweaks, icon: SlidersHorizontal },
+      { id: "env", label: NAV_LABELS.env, icon: Cpu },
     ],
   },
 ];
 
-/** Flat nav order; the first nine get ⌘1…⌘9. */
+/** Flat nav order; the nine primary items map to ⌘1…⌘9. */
 export const NAV_ORDER: NavTab[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
 
 export function navShortcut(tab: NavTab): string | null {

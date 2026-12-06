@@ -164,7 +164,7 @@ export function RightToolRail({
                 className="h-8 w-full text-xs"
                 onClick={onGoQueue}
               >
-                打开完整任务队列
+                查看安装队列
               </Button>
             </div>
           </div>

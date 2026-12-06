@@ -18,7 +18,7 @@ import { StatusBar } from "./components/StatusBar";
 import { Button } from "./components/ui/button";
 import { Spinner } from "./components/ui/spinner";
 import { isAppInList } from "./lib/appMatch";
-import { NAV_ORDER } from "./lib/nav";
+import { NAV_ORDER, navLabel } from "./lib/nav";
 // The landing page ships in the main bundle; every other page is split into
 // its own chunk and prefetched once the app is idle (see `prefetchPages`).
 import { DiscoverPage, type DiscoverMode } from "./pages/DiscoverPage";
@@ -45,6 +45,10 @@ const THEME_STORAGE_KEY = "openbox-theme-mode-v1";
 const SIDEBAR_STORAGE_KEY = "openbox-sidebar-collapsed-v1";
 
 const pageLoaders = {
+  starter: () =>
+    import("./pages/StarterPackPage").then((m) => ({
+      default: m.StarterPackPage,
+    })),
   env: () => import("./pages/EnvPrepPage").then((m) => ({ default: m.EnvPrepPage })),
   proxy: () => import("./pages/ProxyPage").then((m) => ({ default: m.ProxyPage })),
   lan_server: () =>
@@ -62,6 +66,7 @@ const pageLoaders = {
     import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
 };
 
+const StarterPackPage = lazy(pageLoaders.starter);
 const EnvPrepPage = lazy(pageLoaders.env);
 const ProxyPage = lazy(pageLoaders.proxy);
 const LanServerPage = lazy(pageLoaders.lan_server);
@@ -76,19 +81,6 @@ const SettingsPage = lazy(pageLoaders.settings);
 function prefetchPages() {
   for (const load of Object.values(pageLoaders)) void load().catch(() => {});
 }
-
-const PAGE_LABELS: Partial<Record<NavTab, string>> = {
-  discover: "发现应用",
-  apps: "已装应用",
-  queue: "任务队列",
-  google_accounts: "Google 账号",
-  dock: "Dock 整理",
-  proxy: "下载加速",
-  lan_server: "文件共享",
-  env: "本机环境",
-  tweaks: "快捷调优",
-  settings: "偏好设置",
-};
 
 const ACTION_LABELS: Record<InstallTask["action"], string> = {
   install: "安装",
@@ -442,7 +434,7 @@ export default function App() {
               title: `${t.app.name} ${actionText}失败`,
               description: fallbackUrl
                 ? `可前往官网手动下载：${fallbackUrl}`
-                : "请展开任务队列查看完整命令行日志",
+                : "请展开安装队列查看完整命令行日志",
               actionLabel: fallbackUrl ? "打开官网" : "查看日志",
               onAction: () => {
                 if (fallbackUrl) {
@@ -488,7 +480,7 @@ export default function App() {
         }
       }
       if (freshItems.length === 0) {
-        showToast({ title: "所选软件已在任务队列中" });
+        showToast({ title: "所选软件已在安装队列中" });
         return;
       }
 
@@ -825,8 +817,19 @@ export default function App() {
         />
 
         <main className="@container min-w-0 flex-1 overflow-hidden bg-background">
-          <PageErrorBoundary key={activeTab} pageLabel={PAGE_LABELS[activeTab]}>
+          <PageErrorBoundary key={activeTab} pageLabel={navLabel(activeTab)}>
           <Suspense fallback={<PageFallback />}>
+          {activeTab === "starter" && (
+            <StarterPackPage
+              env={env}
+              tasks={tasks}
+              scanVersion={scanVersion}
+              onInstallApps={(items) => enqueueAndRun(items, "install")}
+              onAddAppsBatch={handleAddAppsBatch}
+              onGoEnv={() => setActiveTab("env")}
+            />
+          )}
+
           {activeTab === "env" && (
             <EnvPrepPage
               env={env}
@@ -861,16 +864,12 @@ export default function App() {
             groups={profile?.groups || []}
             existingApps={profile?.apps || []}
             scanVersion={scanVersion}
-            env={env}
             tasks={tasks}
             onAddToList={handleAddToList}
-            onAddAppsBatch={handleAddAppsBatch}
-            onInstallApps={(items) => enqueueAndRun(items, "install")}
             onDirectInstall={(item) => {
               handleAddToList(item);
               enqueueAndRun([item], "install");
             }}
-            onGoEnv={() => setActiveTab("env")}
           />
         )}
 
