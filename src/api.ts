@@ -95,9 +95,9 @@ export const api = {
 
   exportProfileDialog: async (profile: OpenBoxProfile): Promise<string | null> => {
     const path = await saveDialog({
-      title: "导出 Open Box 配置文件",
+      title: "导出 OpenBox 配置文件",
       defaultPath: "openbox-profile.json",
-      filters: [{ name: "Open Box 配置", extensions: ["json"] }],
+      filters: [{ name: "OpenBox 配置", extensions: ["json"] }],
     });
     if (!path) return null;
     await invoke<void>("export_profile_to_path", { path, profile });
@@ -106,9 +106,9 @@ export const api = {
 
   importProfileDialog: async (): Promise<OpenBoxProfile | null> => {
     const selected = await openDialog({
-      title: "导入 Open Box 配置文件",
+      title: "导入 OpenBox 配置文件",
       multiple: false,
-      filters: [{ name: "Open Box 配置", extensions: ["json"] }],
+      filters: [{ name: "OpenBox 配置", extensions: ["json"] }],
     });
     if (!selected || Array.isArray(selected)) return null;
     return invoke<OpenBoxProfile>("import_profile_from_path", { path: selected });

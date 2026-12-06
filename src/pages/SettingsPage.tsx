@@ -336,7 +336,7 @@ export function SettingsPage({
               <CardHeader>
                 <CardTitle>应用偏好与版本更新</CardTitle>
                 <CardDescription>
-                  管理开机自启动常驻菜单栏，以及检查 Open Box 最新版本
+                  管理开机自启动常驻菜单栏，以及检查 OpenBox 最新版本
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -396,7 +396,7 @@ export function SettingsPage({
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                        <span>Open Box 当前版本</span>
+                        <span>OpenBox 当前版本</span>
                         <Badge variant="secondary" className="font-mono">
                           v{updateInfo?.current_version || "0.0.8"}
                         </Badge>

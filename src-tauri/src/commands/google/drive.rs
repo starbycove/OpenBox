@@ -132,7 +132,7 @@ pub async fn sync_profile_google_drive_impl(
         }
         "pull" => {
             if !file.exists() {
-                return Err("该 Google Drive 中还没有 Open Box 配置文件，请先上传".to_string());
+                return Err("该 Google Drive 中还没有 OpenBox 配置文件，请先上传".to_string());
             }
             let content = std::fs::read_to_string(&file)
                 .map_err(|e| format!("读取 Google Drive 配置失败: {e}"))?;

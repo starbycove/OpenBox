@@ -61,8 +61,8 @@ jobs:
           mount_dir=$(mktemp -d)
           trap 'hdiutil detach "$mount_dir" -force >/dev/null 2>&1 || true; rmdir "$mount_dir" 2>/dev/null || true' EXIT
           hdiutil attach "${images[0]}" -readonly -nobrowse -noautoopen -mountpoint "$mount_dir"
-          codesign --verify --deep --strict --verbose=4 "$mount_dir/Open Box.app"
-          sig_info=$(codesign -dvv "$mount_dir/Open Box.app" 2>&1)
+          codesign --verify --deep --strict --verbose=4 "$mount_dir/OpenBox.app"
+          sig_info=$(codesign -dvv "$mount_dir/OpenBox.app" 2>&1)
           echo "$sig_info"
           if echo "$sig_info" | grep -q "linker-signed"; then
             echo "App is only linker-signed instead of bundle-signed!" >&2

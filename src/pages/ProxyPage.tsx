@@ -231,7 +231,7 @@ export function ProxyPage({ proxyConfig, onProxyChange }: ProxyPageProps) {
                 )}
               </div>
               <CardDescription>
-                启用后仅作用于 Open Box 内部的 Homebrew 安装/升级、GitHub Release 直装与目录搜索，不修改 macOS 全局系统网络设置。
+                启用后仅作用于 OpenBox 内部的 Homebrew 安装/升级、GitHub Release 直装与目录搜索，不修改 macOS 全局系统网络设置。
               </CardDescription>
             </CardHeader>
             <CardContent>

@@ -199,8 +199,8 @@ pub async fn get_env_status() -> Result<EnvStatus, String> {
 
 #[tauri::command]
 pub async fn set_brew_mirror(preset: String) -> Result<String, String> {
-    let start_marker = "# >>> Open Box Homebrew Mirror >>>";
-    let end_marker = "# <<< Open Box Homebrew Mirror <<<";
+    let start_marker = "# >>> OpenBox Homebrew Mirror >>>";
+    let end_marker = "# <<< OpenBox Homebrew Mirror <<<";
 
     let vars = mirror_env_vars(&preset);
     let block = if vars.is_empty() {
@@ -312,7 +312,7 @@ pub async fn install_homebrew(app: AppHandle, mirror_preset: String) -> Result<(
     //    so sudo works seamlessly without a TTY and auto-installs Xcode CLT via softwareupdate!
     let askpass_path = format!("/tmp/openbox-askpass-{}.sh", uuid::Uuid::new_v4());
     let askpass_script = r#"#!/bin/bash
-osascript -e 'text returned of (display dialog "Open Box 一键安装 Homebrew 需要管理员密码：" default answer "" with hidden answer with title "Open Box 管理员授权")' 2>/dev/null
+osascript -e 'text returned of (display dialog "OpenBox 一键安装 Homebrew 需要管理员密码：" default answer "" with hidden answer with title "OpenBox 管理员授权")' 2>/dev/null
 "#;
     std::fs::write(&askpass_path, askpass_script)
         .map_err(|e| format!("创建授权辅助脚本失败: {e}"))?;
@@ -493,7 +493,7 @@ pub async fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
             .map_err(|e| format!("创建 LaunchAgents 目录失败: {e}"))?;
     }
 
-    let app_bundle_exe = PathBuf::from("/Applications/Open Box.app/Contents/MacOS/open-box");
+    let app_bundle_exe = PathBuf::from("/Applications/OpenBox.app/Contents/MacOS/open-box");
     let exe_path = if app_bundle_exe.exists() {
         app_bundle_exe
     } else {
@@ -579,7 +579,7 @@ fn resolve_target_app_bundle() -> (PathBuf, bool) {
             }
         }
     }
-    (PathBuf::from("/Applications/Open Box.app"), false)
+    (PathBuf::from("/Applications/OpenBox.app"), false)
 }
 
 fn emit_self_update(
@@ -671,13 +671,13 @@ async fn run_self_update_inner(app: &AppHandle, download_url: &str) -> Result<()
     let work_dir = std::env::temp_dir().join(format!("openbox-self-update-{run_id}"));
     let dmg_path = work_dir.join("OpenBox-update.dmg");
     let mount_dir = work_dir.join("mnt");
-    let staged_app = work_dir.join("Open Box.app");
+    let staged_app = work_dir.join("OpenBox.app");
 
     tokio::fs::create_dir_all(&mount_dir)
         .await
         .map_err(|e| format!("创建临时更新目录失败: {e}"))?;
 
-    // 1. Stream download DMG (using Open Box proxy if enabled)
+    // 1. Stream download DMG (using OpenBox proxy if enabled)
     emit_self_update(app, "downloading", "正在连接下载服务器...", 4, false, false);
     let client = crate::commands::proxy::build_http_client(Duration::from_secs(300))
         .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
@@ -793,12 +793,17 @@ async fn run_self_update_inner(app: &AppHandle, download_url: &str) -> Result<()
 
     // Extract & verify bundle from mounted DMG, always detaching afterwards
     let stage_result: Result<(), String> = async {
-        let src_app = mount_dir.join("Open Box.app");
+        // Releases up to v0.0.1 shipped the bundle as "Open Box.app".
+        let src_app = ["OpenBox.app", "Open Box.app"]
+            .iter()
+            .map(|n| mount_dir.join(n))
+            .find(|p| p.exists())
+            .unwrap_or_else(|| mount_dir.join("OpenBox.app"));
         let meta = tokio::fs::symlink_metadata(&src_app)
             .await
-            .map_err(|_| "更新镜像中未找到 Open Box.app".to_string())?;
+            .map_err(|_| "更新镜像中未找到 OpenBox.app".to_string())?;
         if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err("更新镜像中的 Open Box.app 结构异常".to_string());
+            return Err("更新镜像中的 OpenBox.app 结构异常".to_string());
         }
 
         let plist_path = src_app.join("Contents/Info.plist");
@@ -833,7 +838,7 @@ async fn run_self_update_inner(app: &AppHandle, download_url: &str) -> Result<()
             .await
             .map_err(|e| format!("复制新版本失败: {e}"))?;
         if !ditto_status.success() {
-            return Err("解压新版本 Open Box.app 失败".to_string());
+            return Err("解压新版本 OpenBox.app 失败".to_string());
         }
 
         // Remove Gatekeeper quarantine attribute on the newly extracted app
@@ -866,13 +871,13 @@ async fn run_self_update_inner(app: &AppHandle, download_url: &str) -> Result<()
         .unwrap_or_else(|| Path::new("/Applications"));
     let writable = is_dir_writable(target_parent);
     let current_pid = if is_bundled { std::process::id() } else { 0 };
-    let backup_app = work_dir.join("Open Box.backup.app");
+    let backup_app = work_dir.join("OpenBox.backup.app");
 
     emit_self_update(
         app,
         "restarting",
         if is_bundled {
-            "更新包已就绪，正在替换并重启 Open Box..."
+            "更新包已就绪，正在替换并重启 OpenBox..."
         } else {
             "更新包已就绪，正在安装到 /Applications 并启动..."
         },
@@ -1034,7 +1039,7 @@ rm -rf {work}
         if is_bundled {
             "更新完成，正在自动重启..."
         } else {
-            "已安装新版本到 /Applications/Open Box.app 并启动"
+            "已安装新版本到 /Applications/OpenBox.app 并启动"
         },
         100,
         true,
@@ -1140,33 +1145,33 @@ mod tests {
     fn test_select_matching_dmg_asset() {
         let assets = vec![
             ReleaseAssetResp {
-                name: "Open.Box_0.0.5_aarch64.dmg".to_string(),
-                browser_download_url: "https://github.com/starbycove/open-box/releases/download/v0.0.5/Open.Box_0.0.5_aarch64.dmg".to_string(),
+                name: "OpenBox_0.0.5_aarch64.dmg".to_string(),
+                browser_download_url: "https://github.com/starbycove/open-box/releases/download/v0.0.5/OpenBox_0.0.5_aarch64.dmg".to_string(),
                 size: 5_200_000,
             },
             ReleaseAssetResp {
-                name: "Open.Box_0.0.5_x64.dmg".to_string(),
-                browser_download_url: "https://github.com/starbycove/open-box/releases/download/v0.0.5/Open.Box_0.0.5_x64.dmg".to_string(),
+                name: "OpenBox_0.0.5_x64.dmg".to_string(),
+                browser_download_url: "https://github.com/starbycove/open-box/releases/download/v0.0.5/OpenBox_0.0.5_x64.dmg".to_string(),
                 size: 5_400_000,
             },
         ];
         assert_eq!(
             select_matching_dmg_asset(&assets, "aarch64").map(|a| a.name.as_str()),
-            Some("Open.Box_0.0.5_aarch64.dmg")
+            Some("OpenBox_0.0.5_aarch64.dmg")
         );
         assert_eq!(
             select_matching_dmg_asset(&assets, "x86_64").map(|a| a.name.as_str()),
-            Some("Open.Box_0.0.5_x64.dmg")
+            Some("OpenBox_0.0.5_x64.dmg")
         );
     }
 
     #[test]
     fn test_validate_update_download_url() {
         assert!(validate_update_download_url(
-            "https://github.com/starbycove/open-box/releases/download/v0.0.5/Open.Box_0.0.5_aarch64.dmg"
+            "https://github.com/starbycove/open-box/releases/download/v0.0.5/OpenBox_0.0.5_aarch64.dmg"
         )
         .is_ok());
-        assert!(validate_update_download_url("https://evil.example.com/Open.Box.dmg").is_err());
+        assert!(validate_update_download_url("https://evil.example.com/OpenBox.dmg").is_err());
         assert!(validate_update_download_url(
             "https://github.com/starbycove/open-box/releases/download/v0.0.5/script.sh"
         )

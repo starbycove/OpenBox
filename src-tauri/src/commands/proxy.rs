@@ -85,10 +85,10 @@ pub fn active_proxy_url() -> Option<String> {
     guard.url.as_deref().and_then(normalize_proxy_url)
 }
 
-/// Classifies the currently configured Open Box proxy for display in install logs.
+/// Classifies the currently configured OpenBox proxy for display in install logs.
 pub fn describe_active_proxy() -> String {
     let Some(url) = active_proxy_url() else {
-        return "直连（未启用 Open Box 代理）".to_string();
+        return "直连（未启用 OpenBox 代理）".to_string();
     };
     let host_port = url
         .split("://")
@@ -138,7 +138,7 @@ pub fn apply_proxy_env(cmd: &mut Command) {
     }
 }
 
-/// Builds a reqwest::Client that automatically uses the configured Open Box proxy when enabled.
+/// Builds a reqwest::Client that automatically uses the configured OpenBox proxy when enabled.
 pub fn build_http_client(timeout: Duration) -> Result<reqwest::Client, reqwest::Error> {
     let mut builder = reqwest::Client::builder()
         .timeout(timeout)

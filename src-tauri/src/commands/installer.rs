@@ -831,7 +831,7 @@ for _ in $(seq 1 240); do
   fi
   sleep 0.25
 done
-osascript -e 'text returned of (display dialog "Open Box 安装或卸载软件需要管理员密码：" default answer "" with hidden answer with title "Open Box 管理员授权")' 2>/dev/null
+osascript -e 'text returned of (display dialog "OpenBox 安装或卸载软件需要管理员密码：" default answer "" with hidden answer with title "OpenBox 管理员授权")' 2>/dev/null
 "#;
     std::fs::write(&path, script).ok()?;
     #[cfg(unix)]
@@ -1075,7 +1075,7 @@ fn validate_uninstall_app_path_with_roots(
         .ok_or_else(|| "安全校验失败：无效的 .app 卸载目标".to_string())?;
 
     let lower = name.to_lowercase();
-    if lower == "open box.app" || lower == "safari.app" {
+    if lower == "openbox.app" || lower == "open box.app" || lower == "safari.app" {
         return Err(format!("安全校验失败：不允许卸载受保护应用 ({name})"));
     }
 
@@ -2181,8 +2181,8 @@ mod tests {
         std::fs::create_dir_all(&fake_apps).unwrap();
         std::fs::create_dir_all(&mnt).unwrap();
 
-        // Populate fake /Applications with Open Box.app
-        make_fake_app(&fake_apps, "Open Box.app");
+        // Populate fake /Applications with OpenBox.app
+        make_fake_app(&fake_apps, "OpenBox.app");
         // Create DMG-style `Applications -> fake_applications` symlink (alphabetically before Clash Verge.app)
         symlink(&fake_apps, mnt.join("Applications")).unwrap();
         // Actual app in DMG
@@ -2202,7 +2202,7 @@ mod tests {
         std::fs::create_dir_all(&fake_apps).unwrap();
         std::fs::create_dir_all(&mnt).unwrap();
 
-        make_fake_app(&fake_apps, "Open Box.app");
+        make_fake_app(&fake_apps, "OpenBox.app");
         symlink(&fake_apps, mnt.join("Applications")).unwrap();
 
         let found = find_first_with_ext(&mnt, ".app", 2);
@@ -2237,16 +2237,16 @@ mod tests {
         std::fs::create_dir_all(&fake_apps).unwrap();
         std::fs::create_dir_all(&mnt).unwrap();
 
-        let open_box = make_fake_app(&fake_apps, "Open Box.app");
+        let open_box = make_fake_app(&fake_apps, "OpenBox.app");
         symlink(&fake_apps, mnt.join("Applications")).unwrap();
-        let escaped = mnt.join("Applications").join("Open Box.app");
+        let escaped = mnt.join("Applications").join("OpenBox.app");
 
         // Even though `escaped` itself is not a symlink (its parent is), canonicalize catches escape!
         let err = validate_app_bundle_source(&escaped, &mnt, &open_box).unwrap_err();
         assert!(err.contains("越界"), "unexpected error: {err}");
 
         // Direct symlink to .app is also rejected
-        let direct_link = mnt.join("Open Box.app");
+        let direct_link = mnt.join("OpenBox.app");
         symlink(&open_box, &direct_link).unwrap();
         let err2 = validate_app_bundle_source(&direct_link, &mnt, &open_box).unwrap_err();
         assert!(err2.contains("符号链接"), "unexpected error: {err2}");
@@ -2274,8 +2274,8 @@ mod tests {
         std::fs::create_dir_all(&mnt).unwrap();
         std::fs::create_dir_all(&target_apps).unwrap();
 
-        // Pre-existing Open Box.app in target dir (must remain untouched!)
-        let open_box = make_fake_app(&target_apps, "Open Box.app");
+        // Pre-existing OpenBox.app in target dir (must remain untouched!)
+        let open_box = make_fake_app(&target_apps, "OpenBox.app");
         std::fs::write(open_box.join("Contents/marker.txt"), "open-box-intact").unwrap();
 
         // Pre-existing old Clash Verge.app to also verify atomic upgrade
@@ -2335,8 +2335,8 @@ mod tests {
         let ver = std::fs::read_to_string(target_apps.join("Clash Verge.app/Contents/version.txt")).unwrap();
         assert_eq!(ver, "v2");
 
-        // Verify Open Box.app is completely untouched
-        let marker = std::fs::read_to_string(target_apps.join("Open Box.app/Contents/marker.txt")).unwrap();
+        // Verify OpenBox.app is completely untouched
+        let marker = std::fs::read_to_string(target_apps.join("OpenBox.app/Contents/marker.txt")).unwrap();
         assert_eq!(marker, "open-box-intact");
 
         // Verify no leftover staging/backup dirs in target_apps
@@ -2428,7 +2428,7 @@ mod tests {
         assert!(!is_sym);
 
         // Protected apps are rejected
-        let open_box = make_fake_app(&fake_apps, "Open Box.app");
+        let open_box = make_fake_app(&fake_apps, "OpenBox.app");
         assert!(validate_uninstall_app_path_with_roots(&open_box, &roots).is_err());
 
         // Non-.app directory or root directory itself is rejected

@@ -358,7 +358,7 @@ pub async fn sync_profile_icloud(
         }
         "pull" => {
             if !file.exists() {
-                return Err("iCloud 中还没有 Open Box 配置文件，请先上传".to_string());
+                return Err("iCloud 中还没有 OpenBox 配置文件，请先上传".to_string());
             }
             let content =
                 std::fs::read_to_string(&file).map_err(|e| format!("读取 iCloud 配置失败: {e}"))?;

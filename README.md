@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="src-tauri/icons/128x128@2x.png" width="96" height="96" alt="Open Box Logo" />
+  <img src="src-tauri/icons/128x128@2x.png" width="96" height="96" alt="OpenBox Logo" />
 
-  <h1>Open Box</h1>
+  <h1>OpenBox</h1>
 
   <p>
     <strong>面向 Mac 用户的零命令行门槛软件中心、新机开荒助手、局域网快传与系统调优工具</strong>
@@ -41,11 +41,11 @@
 
 ---
 
-## 💡 为什么选择 Open Box？
+## 💡 为什么选择 OpenBox？
 
-换新 Mac 或日常维护软件时，往往要在终端脚本、Homebrew 报错、海外慢速下载、跨设备传文件、多账号切换、杂乱的 Dock 栏和系统设置开关之间反复来回。**Open Box** 将这些高频场景收敛进一个轻量原生桌面应用中（Tauri v2 + Rust）：
+换新 Mac 或日常维护软件时，往往要在终端脚本、Homebrew 报错、海外慢速下载、跨设备传文件、多账号切换、杂乱的 Dock 栏和系统设置开关之间反复来回。**OpenBox** 将这些高频场景收敛进一个轻量原生桌面应用中（Tauri v2 + Rust）：
 
-| 传统 Mac 装机与日常维护痛点 | Open Box 解决方案 |
+| 传统 Mac 装机与日常维护痛点 | OpenBox 解决方案 |
 | :--- | :--- |
 | **Homebrew 安装门槛高**：需手动装 Xcode CLT、配环境变量、找国内镜像源 | **一键静默引导**：自动通过 `softwareupdate` 装好 CLT，一键切换清华 / 中科大 / 阿里 / 官方源并写入 `~/.zprofile` & `~/.zshrc` |
 | **开源软件下载慢**：GitHub Release 或 Cask 官方源直连较慢甚至中断 | **局域网下载加速**：自动发现同 Wi-Fi / 局域网可用代理节点并测速，**仅作用于应用内下载、自更新与账号拉取，不改系统全局网络** |
@@ -58,7 +58,7 @@
 
 ## ✨ 核心功能矩阵
 
-Open Box 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备实时任务抽屉，底部状态栏实时汇总本机环境与网络状态，顶部菜单栏托盘左键点击即可直达主界面：
+OpenBox 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备实时任务抽屉，底部状态栏实时汇总本机环境与网络状态，顶部菜单栏托盘左键点击即可直达主界面：
 
 | 分组 | 模块 | 核心能力 | 技术亮点 |
 | :---: | :---: | :--- | :--- |
@@ -75,7 +75,7 @@ Open Box 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备
 | **系统** | **偏好设置** | 登录自启（`LaunchAgents`）、安装并发数（1~5 路）、**原生应用内一键自更新**、**浅色 / 深色 / 暖白**三套主题、JSON 导入导出，以及 **iCloud Drive / Google Drive** 双云盘配置同步 | 应用内自更新自动匹配架构下载 `.dmg`、校验 Bundle ID 与 `codesign` 签名、原子替换并自动重启；云端同步仅含软件清单，不含敏感账号密钥 |
 
 > [!TIP]
-> **窗口与托盘体验**：Open Box 启动时以默认尺寸（1200×800）在屏幕居中打开；点击窗口关闭按钮会隐藏至后台常驻，点击顶部菜单栏托盘图标或 macOS Dock 图标均可立即重新唤起主窗口。
+> **窗口与托盘体验**：OpenBox 启动时以默认尺寸（1200×800）在屏幕居中打开；点击窗口关闭按钮会隐藏至后台常驻，点击顶部菜单栏托盘图标或 macOS Dock 图标均可立即重新唤起主窗口。
 
 ---
 
@@ -87,10 +87,10 @@ Open Box 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备
 
 | Mac 芯片类型 | 适用机型 | 推荐下载文件 |
 | :--- | :--- | :--- |
-| **Apple Silicon (`arm64`)** | M1 / M2 / M3 / M4 全系列 Mac | `Open.Box_x.x.x_aarch64.dmg` |
-| **Intel (`x86_64`)** | 2020 年及更早的 Intel 芯片 Mac | `Open.Box_x.x.x_x64.dmg` |
+| **Apple Silicon (`arm64`)** | M1 / M2 / M3 / M4 全系列 Mac | `OpenBox_x.x.x_aarch64.dmg` |
+| **Intel (`x86_64`)** | 2020 年及更早的 Intel 芯片 Mac | `OpenBox_x.x.x_x64.dmg` |
 
-双击打开 `.dmg` 后，将 **Open Box.app** 拖入 `Applications`（应用程序）文件夹即可。
+双击打开 `.dmg` 后，将 **OpenBox.app** 拖入 `Applications`（应用程序）文件夹即可。
 
 > [!NOTE]
 > **后续升级无需手动重新下载**：自 `v0.0.6` 起，检测到新版本后可直接在侧边栏底部或「偏好设置」中点击 **「一键更新」**，应用会自动下载对应架构的 `.dmg`、校验签名、解除隔离属性并原子替换后自动重启。
@@ -98,10 +98,10 @@ Open Box 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备
 ### 2. 首次打开绕过 macOS Gatekeeper 提示
 
 > [!IMPORTANT]
-> 由于开源版本暂未使用付费 Apple Developer ID 签名公证，首次打开若弹出 **「“Open Box”已损坏，无法打开」** 或 **「无法验证开发者」**，请在「终端（Terminal）」执行以下一行命令移除隔离属性，之后即可正常打开：
+> 由于开源版本暂未使用付费 Apple Developer ID 签名公证，首次打开若弹出 **「“OpenBox”已损坏，无法打开」** 或 **「无法验证开发者」**，请在「终端（Terminal）」执行以下一行命令移除隔离属性，之后即可正常打开：
 
 ```bash
-xattr -cr "/Applications/Open Box.app"
+xattr -cr "/Applications/OpenBox.app"
 ```
 
 ---
@@ -250,7 +250,7 @@ open-box/
 <details>
 <summary><strong>Q1：启用「下载加速」后，会影响我 Mac 上浏览器或其他软件的网络吗？</strong></summary>
 <br/>
-不会。Open Box 的加速通道是<strong>应用内隔离</strong>的——它只作用于 Open Box 自身发起的 <code>brew</code>、GitHub 下载、应用内自更新以及 Google 账号中心请求，不会修改 macOS 的全局系统网络设置。
+不会。OpenBox 的加速通道是<strong>应用内隔离</strong>的——它只作用于 OpenBox 自身发起的 <code>brew</code>、GitHub 下载、应用内自更新以及 Google 账号中心请求，不会修改 macOS 的全局系统网络设置。
 </details>
 
 <details>
@@ -264,7 +264,7 @@ open-box/
 <details>
 <summary><strong>Q3：「Dock 整理」点击一键应用后，如果不喜欢怎么恢复原来的 Dock？</strong></summary>
 <br/>
-每次点击「一键应用」前，Open Box 都会自动将你当前的 Dock 完整导出为 <code>.plist</code> 备份（保存在 <code>~/Library/Application Support/com.starbycove.openbox/dock-backups/</code>，最多保留最近 5 条）。在「Dock 整理」页面底部点击任意一条备份右侧的<strong>「恢复此备份」</strong>即可还原。
+每次点击「一键应用」前，OpenBox 都会自动将你当前的 Dock 完整导出为 <code>.plist</code> 备份（保存在 <code>~/Library/Application Support/com.starbycove.openbox/dock-backups/</code>，最多保留最近 5 条）。在「Dock 整理」页面底部点击任意一条备份右侧的<strong>「恢复此备份」</strong>即可还原。
 </details>
 
 <details>

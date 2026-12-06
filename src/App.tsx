@@ -786,7 +786,10 @@ export default function App() {
   const installConcurrency = clampConcurrency(profile?.install_concurrency);
 
   const manageableLocalApps = useMemo(
-    () => localApps.filter((a) => a.app_name !== "Open Box.app"),
+    () =>
+      localApps.filter(
+        (a) => a.app_name !== "OpenBox.app" && a.app_name !== "Open Box.app"
+      ),
     [localApps]
   );
   const installedCount = manageableLocalApps.length;
