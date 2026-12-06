@@ -275,6 +275,14 @@ export const api = {
       profile: profile ?? null,
     }),
 
+  openMainWindow: () => invoke<void>("open_main_window"),
+  openMainWindowTab: (tab?: import("./types").NavTab | null) =>
+    invoke<void>("open_main_window_tab", { tab: tab ?? null }),
+  hideTrayPopover: () => invoke<void>("hide_tray_popover"),
+  resizeTrayPopover: (height: number) =>
+    invoke<void>("resize_tray_popover", { height }),
+  quitApp: () => invoke<void>("quit_app"),
+
   openExternal: async (url: string) => {
     try {
       await openUrl(url);

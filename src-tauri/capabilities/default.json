@@ -3,7 +3,8 @@
   "identifier": "default",
   "description": "Default capability for OpenBox",
   "windows": [
-    "main"
+    "main",
+    "tray"
   ],
   "permissions": [
     "core:default",

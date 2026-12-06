@@ -449,3 +449,20 @@ export interface LocalGoogleDrive {
   openbox_profile_exists: boolean;
   openbox_profile_updated_at: string | null;
 }
+
+export interface TrayTaskItem {
+  task_id: string;
+  app_name: string;
+  action: InstallTask["action"];
+  status: "queued" | "running";
+  progress: number;
+  stage: string;
+}
+
+export interface TrayTaskSummary {
+  active_count: number;
+  running_count: number;
+  queued_count: number;
+  average_progress: number;
+  items: TrayTaskItem[];
+}

@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { X } from "lucide-react";
 import { api } from "./api";
 import { CommandPalette } from "./components/CommandPalette";
@@ -18,7 +18,14 @@ import { StatusBar } from "./components/StatusBar";
 import { Button } from "./components/ui/button";
 import { Spinner } from "./components/ui/spinner";
 import { isAppInList } from "./lib/appMatch";
-import { NAV_ORDER, navLabel } from "./lib/nav";
+import { NAV_LABELS, NAV_ORDER, navLabel } from "./lib/nav";
+import {
+  THEME_CHANGED_EVENT,
+  THEME_STORAGE_KEY,
+  applyThemeToDom,
+  isThemeMode,
+  readStoredTheme,
+} from "./lib/theme";
 // The landing page ships in the main bundle; every other page is split into
 // its own chunk and prefetched once the app is idle (see `prefetchPages`).
 import { DiscoverPage, type DiscoverMode } from "./pages/DiscoverPage";
@@ -38,10 +45,10 @@ import type {
   OpenBoxProfile,
   ThemeMode,
   ToastNotice,
+  TrayTaskSummary,
   UpdateCheckResult,
 } from "./types";
 
-const THEME_STORAGE_KEY = "openbox-theme-mode-v1";
 const SIDEBAR_STORAGE_KEY = "openbox-sidebar-collapsed-v1";
 
 const pageLoaders = {
@@ -105,17 +112,7 @@ function PageFallback() {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>("discover");
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    try {
-      const saved = localStorage.getItem(THEME_STORAGE_KEY);
-      if (saved === "light" || saved === "warm" || saved === "dark") {
-        return saved;
-      }
-    } catch {
-      // ignore
-    }
-    return "light";
-  });
+  const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme());
 
   const [env, setEnv] = useState<EnvStatus | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
@@ -168,14 +165,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle("dark", theme === "dark");
-    root.classList.toggle("warm", theme === "warm");
+    applyThemeToDom(theme);
     try {
       localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {
       // ignore
     }
+    void emit(THEME_CHANGED_EVENT, theme).catch(() => {});
   }, [theme]);
 
   const refreshEnv = useCallback(async () => {
@@ -332,12 +328,45 @@ export default function App() {
       }
     );
 
+    const unlistenNavigate = listen<string>("navigate-to-tab", (event) => {
+      const next = event.payload;
+      if (next && next in NAV_LABELS) {
+        setActiveTab(next as NavTab);
+      }
+    });
+
+    const unlistenProxy = listen<ProxyConfig>("proxy-config-changed", (event) => {
+      setProxyConfig(event.payload);
+    });
+
+    const unlistenLanStatus = listen<LanServerStatus>(
+      "lan-server-status-changed",
+      (event) => {
+        setLanServerStatus(event.payload);
+      }
+    );
+
+    const unlistenTheme = listen<ThemeMode>(THEME_CHANGED_EVENT, (event) => {
+      if (isThemeMode(event.payload)) {
+        setTheme((prev) => (prev === event.payload ? prev : event.payload));
+      }
+    });
+
+    const unlistenTaskReq = listen("tray-request-task-summary", () => {
+      void emit("tray-task-summary", trayTaskSummaryRef.current).catch(() => {});
+    });
+
     return () => {
       unlistenProgress.then((fn) => fn());
       unlistenEnv.then((fn) => fn());
       unlistenLanLog.then((fn) => fn());
       unlistenLanNote.then((fn) => fn());
       unlistenSelfUpdate.then((fn) => fn());
+      unlistenNavigate.then((fn) => fn());
+      unlistenProxy.then((fn) => fn());
+      unlistenLanStatus.then((fn) => fn());
+      unlistenTheme.then((fn) => fn());
+      unlistenTaskReq.then((fn) => fn());
     };
   }, [refreshEnv]);
 
@@ -774,6 +803,37 @@ export default function App() {
     if (active.length === 0) return 0;
     return active.reduce((sum, t) => sum + t.progress, 0) / active.length;
   }, [tasks]);
+
+  const trayTaskSummary = useMemo<TrayTaskSummary>(() => {
+    const active = tasks.filter((t) => t.status === "queued" || t.status === "running");
+    const runningCount = active.filter((t) => t.status === "running").length;
+    const queuedCount = active.length - runningCount;
+    const averageProgress =
+      active.length === 0
+        ? 0
+        : Math.round(active.reduce((sum, t) => sum + t.progress, 0) / active.length);
+    return {
+      active_count: active.length,
+      running_count: runningCount,
+      queued_count: queuedCount,
+      average_progress: averageProgress,
+      items: active.slice(0, 3).map((t) => ({
+        task_id: t.task_id,
+        app_name: t.app.name,
+        action: t.action,
+        status: t.status === "running" ? "running" : "queued",
+        progress: t.progress,
+        stage: t.stage,
+      })),
+    };
+  }, [tasks]);
+
+  const trayTaskSummaryRef = useRef<TrayTaskSummary>(trayTaskSummary);
+  trayTaskSummaryRef.current = trayTaskSummary;
+
+  useEffect(() => {
+    void emit("tray-task-summary", trayTaskSummary).catch(() => {});
+  }, [trayTaskSummary]);
 
   const installConcurrency = clampConcurrency(profile?.install_concurrency);
 

@@ -260,6 +260,7 @@ pub async fn get_lan_server_status() -> Result<LanServerStatus, String> {
 
 #[tauri::command]
 pub async fn update_lan_server_config(
+    app: AppHandle,
     root_dir: Option<String>,
     port: u16,
     show_hidden: bool,
@@ -284,6 +285,7 @@ pub async fn update_lan_server_config(
         save_config_to_disk(&guard.config)?;
         guard.snapshot()
     };
+    let _ = app.emit("lan-server-status-changed", &snapshot);
     Ok(snapshot)
 }
 
@@ -379,16 +381,18 @@ pub async fn start_lan_server(
         guard.snapshot()
     };
 
+    let _ = app.emit("lan-server-status-changed", &snapshot);
     Ok(snapshot)
 }
 
 #[tauri::command]
-pub async fn stop_lan_server() -> Result<LanServerStatus, String> {
+pub async fn stop_lan_server(app: AppHandle) -> Result<LanServerStatus, String> {
     stop_running_server_internal().await;
     let snapshot = runtime_state()
         .read()
         .map_err(|e| e.to_string())?
         .snapshot();
+    let _ = app.emit("lan-server-status-changed", &snapshot);
     Ok(snapshot)
 }
 
