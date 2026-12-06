@@ -18,6 +18,7 @@ import { StatusBar } from "./components/StatusBar";
 import { Button } from "./components/ui/button";
 import { Spinner } from "./components/ui/spinner";
 import { isAppInList } from "./lib/appMatch";
+import { NAV_ORDER } from "./lib/nav";
 // The landing page ships in the main bundle; every other page is split into
 // its own chunk and prefetched once the app is idle (see `prefetchPages`).
 import { DiscoverPage, type DiscoverMode } from "./pages/DiscoverPage";
@@ -41,6 +42,7 @@ import type {
 } from "./types";
 
 const THEME_STORAGE_KEY = "openbox-theme-mode-v1";
+const SIDEBAR_STORAGE_KEY = "openbox-sidebar-collapsed-v1";
 
 const pageLoaders = {
   env: () => import("./pages/EnvPrepPage").then((m) => ({ default: m.EnvPrepPage })),
@@ -144,6 +146,13 @@ export default function App() {
   const [discoverMode, setDiscoverMode] = useState<DiscoverMode>("cn");
   const [rightPanel, setRightPanel] = useState<RightPanelId>(null);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [googleAccountCount, setGoogleAccountCount] = useState(0);
   const [googleUnreadCount, setGoogleUnreadCount] = useState(0);
@@ -720,10 +729,42 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed ? "1" : "0");
+    } catch {
+      // ignore
+    }
+  }, [sidebarCollapsed]);
+
+  // Global shortcuts: ⌘K palette · ⌘1…⌘9 pages · ⌘, settings · ⌘J tasks · ⌘B sidebar
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "k") {
         e.preventDefault();
         setCommandOpen((prev) => !prev);
+        return;
+      }
+      if (/^[1-9]$/.test(key)) {
+        const tab = NAV_ORDER[Number(key) - 1];
+        if (tab) {
+          e.preventDefault();
+          setCommandOpen(false);
+          setActiveTab(tab);
+        }
+        return;
+      }
+      if (key === ",") {
+        e.preventDefault();
+        setCommandOpen(false);
+        setActiveTab("settings");
+      } else if (key === "j") {
+        e.preventDefault();
+        setRightPanel((prev) => (prev === "activity" ? null : "activity"));
+      } else if (key === "b") {
+        e.preventDefault();
+        setSidebarCollapsed((prev) => !prev);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -735,6 +776,12 @@ export default function App() {
       tasks.filter((t) => t.status === "queued" || t.status === "running").length,
     [tasks]
   );
+
+  const activeTaskProgress = useMemo(() => {
+    const active = tasks.filter((t) => t.status === "queued" || t.status === "running");
+    if (active.length === 0) return 0;
+    return active.reduce((sum, t) => sum + t.progress, 0) / active.length;
+  }, [tasks]);
 
   const installConcurrency = clampConcurrency(profile?.install_concurrency);
 
@@ -759,6 +806,7 @@ export default function App() {
           selfUpdating={selfUpdating}
           onSelfUpdate={handleSelfUpdate}
           activeTaskCount={activeTaskCount}
+          activeTaskProgress={activeTaskProgress}
           installedCount={installedCount}
           totalAppsCount={installableCount}
           googleAccountCount={googleAccountCount}
@@ -766,6 +814,11 @@ export default function App() {
           theme={theme}
           onChangeTheme={setTheme}
           onOpenCommandPalette={() => setCommandOpen(true)}
+          onOpenActivity={() =>
+            setRightPanel((prev) => (prev === "activity" ? null : "activity"))
+          }
+          collapsed={sidebarCollapsed}
+          onToggleCollapsed={() => setSidebarCollapsed((prev) => !prev)}
         />
 
         <main className="@container min-w-0 flex-1 overflow-hidden bg-background">
@@ -948,13 +1001,14 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="animate-sb-fade-up fixed right-5 bottom-10 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-border/90 bg-card/95 px-4 py-3 shadow-xl backdrop-blur-md">
+          key={toast.id}
+          className="animate-sb-slide-in shadow-float fixed right-5 bottom-11 z-50 flex max-w-sm items-center gap-3 overflow-hidden rounded-xl bg-popover/95 py-2.5 pr-2 pl-3.5 backdrop-blur-xl">
           <div className="min-w-0 flex-1">
-            <div className="text-xs font-semibold text-foreground">
+            <div className="text-[13px] font-semibold text-foreground">
               {toast.title}
             </div>
             {toast.description && (
-              <div className="mt-0.5 text-[11px] text-muted-foreground">
+              <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
                 {toast.description}
               </div>
             )}

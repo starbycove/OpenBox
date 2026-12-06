@@ -1,32 +1,18 @@
 import {
+  Activity,
   ArrowUpRight,
   BookOpen,
-  Compass,
-  Cpu,
   Download,
-  KeyRound,
-  LayoutGrid,
   Moon,
-  Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
-  Server,
-  Settings,
-  SlidersHorizontal,
   Sun,
-  Wifi,
 } from "lucide-react";
 import { api } from "@/api";
-import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import {
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarMenu,
-  SidebarMenuBadge,
-  SidebarMenuButton,
-  SidebarMenuItem,
-} from "@/components/ui/sidebar";
+import { Spinner } from "@/components/ui/spinner";
+import { NAV_GROUPS, navShortcut } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import type {
   EnvStatus,
@@ -49,6 +35,7 @@ interface SidebarProps {
   selfUpdating?: boolean;
   onSelfUpdate?: () => void;
   activeTaskCount: number;
+  activeTaskProgress?: number;
   installedCount: number;
   totalAppsCount: number;
   googleAccountCount?: number;
@@ -56,44 +43,10 @@ interface SidebarProps {
   theme: ThemeMode;
   onChangeTheme: (theme: ThemeMode) => void;
   onOpenCommandPalette?: () => void;
+  onOpenActivity?: () => void;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
-
-interface NavGroupConfig {
-  id: string;
-  label: string;
-  items: { id: NavTab; label: string; icon: typeof Package }[];
-}
-
-const NAV_GROUPS: NavGroupConfig[] = [
-  {
-    id: "apps",
-    label: "软件中心",
-    items: [
-      { id: "discover", label: "发现应用", icon: Compass },
-      { id: "apps", label: "已装应用", icon: Package },
-      { id: "queue", label: "任务队列", icon: Download },
-    ],
-  },
-  {
-    id: "tools",
-    label: "效率工具",
-    items: [
-      { id: "google_accounts", label: "Google 账号", icon: KeyRound },
-      { id: "dock", label: "Dock 整理", icon: LayoutGrid },
-      { id: "proxy", label: "下载加速", icon: Wifi },
-      { id: "lan_server", label: "文件共享", icon: Server },
-    ],
-  },
-  {
-    id: "system",
-    label: "系统与环境",
-    items: [
-      { id: "env", label: "本机环境", icon: Cpu },
-      { id: "tweaks", label: "快捷调优", icon: SlidersHorizontal },
-      { id: "settings", label: "偏好设置", icon: Settings },
-    ],
-  },
-];
 
 export function Sidebar({
   activeTab,
@@ -105,184 +58,295 @@ export function Sidebar({
   selfUpdating = false,
   onSelfUpdate,
   activeTaskCount,
+  activeTaskProgress = 0,
   installedCount,
   googleAccountCount = 0,
   googleUnreadCount = 0,
   theme,
   onChangeTheme,
   onOpenCommandPalette,
+  onOpenActivity,
+  collapsed = false,
+  onToggleCollapsed,
 }: SidebarProps) {
-  return (
-    <aside className="flex h-full w-[228px] shrink-0 flex-col border-r border-sidebar-border/90 bg-sidebar text-sidebar-foreground select-none">
-      {/* Brand */}
-      <div className="flex items-center gap-2.5 px-4 pt-4 pb-2.5">
-        <img
-          src="/app-icon.png"
-          alt="Open Box"
-          draggable={false}
-          className="h-9 w-9 shrink-0 rounded-xl object-contain shadow-2xs"
-        />
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-sm font-semibold tracking-tight">
-            Open Box
-          </h1>
-          <p className="truncate text-[11px] text-muted-foreground">
-            macOS 软件中心
-          </p>
-        </div>
-        <ThemeCycleButton theme={theme} onChangeTheme={onChangeTheme} />
-      </div>
+  const badgeFor = (id: NavTab): { text?: string; tone: "muted" | "accent" | "live" } | null => {
+    if (id === "proxy" && proxyConfig?.enabled && proxyConfig.url) return { tone: "live" };
+    if (id === "lan_server" && lanServerStatus?.running) return { tone: "live" };
+    if (id === "apps" && installedCount > 0) return { text: String(installedCount), tone: "muted" };
+    if (id === "queue" && activeTaskCount > 0) return { text: String(activeTaskCount), tone: "accent" };
+    if (id === "google_accounts") {
+      if (googleUnreadCount > 0) return { text: String(googleUnreadCount), tone: "accent" };
+      if (googleAccountCount > 0) return { text: String(googleAccountCount), tone: "muted" };
+    }
+    return null;
+  };
 
-      {/* Global Command Palette Trigger */}
+  return (
+    <aside
+      className={cn(
+        "sidebar-vibrancy flex h-full shrink-0 flex-col border-r border-sidebar-border text-sidebar-foreground select-none transition-[width] duration-200 ease-out",
+        collapsed ? "w-[76px]" : "w-[236px]"
+      )}
+    >
+      {/* Title-bar strip: room for the macOS traffic lights, drags the window. */}
+      <div data-tauri-drag-region className="h-[52px] shrink-0" />
+
+      {/* Search / command palette */}
       {onOpenCommandPalette && (
-        <div className="px-3 pb-2">
+        <div className={cn("pb-3", collapsed ? "px-3" : "px-3")}>
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            className="flex w-full items-center justify-between rounded-xl border border-border/80 bg-muted/45 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-muted/80 hover:text-foreground cursor-pointer"
+            title="搜索与快速跳转 (⌘K)"
+            className={cn(
+              "group flex h-8 w-full items-center gap-2 rounded-lg border border-sidebar-border bg-card/70 text-[12.5px] text-muted-foreground shadow-soft transition-colors hover:bg-card hover:text-foreground cursor-pointer",
+              collapsed ? "justify-center px-0" : "px-2.5"
+            )}
           >
-            <span className="flex items-center gap-1.5">
-              <Search className="h-3.5 w-3.5" />
-              <span>快速跳转...</span>
-            </span>
-            <kbd className="rounded border border-border/80 bg-card px-1.5 py-0.2 font-mono text-[10px] text-muted-foreground">
-              ⌘K
-            </kbd>
+            <Search className="h-3.5 w-3.5 shrink-0" />
+            {!collapsed && (
+              <>
+                <span className="flex-1 text-left">搜索或跳转…</span>
+                <kbd className="rounded-[5px] border border-border bg-muted px-1.5 font-sans text-[10px] font-medium text-muted-foreground">
+                  ⌘K
+                </kbd>
+              </>
+            )}
           </button>
         </div>
       )}
 
-      {/* Flat macOS-style Navigation Groups */}
-      <nav className="flex-1 space-y-1.5 overflow-y-auto py-1.5">
+      {/* Navigation */}
+      <nav className="flex-1 space-y-4 overflow-x-hidden overflow-y-auto px-3 pb-3">
         {NAV_GROUPS.map((group) => (
-          <SidebarGroup key={group.id}>
-            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <SidebarMenuItem key={item.id}>
-                      <SidebarMenuButton
-                        isActive={active}
-                        onClick={() => onSelectTab(item.id)}
-                      >
-                        <Icon
+          <div key={group.id}>
+            {collapsed ? (
+              <div className="mx-auto mb-1.5 h-px w-6 bg-sidebar-border first:hidden" />
+            ) : (
+              <div className="mb-1 px-2.5 text-[11px] font-medium text-sidebar-foreground/45">
+                {group.label}
+              </div>
+            )}
+            <ul className="flex flex-col gap-0.5">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                const badge = badgeFor(item.id);
+                const shortcut = navShortcut(item.id);
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => onSelectTab(item.id)}
+                      aria-current={active ? "page" : undefined}
+                      title={collapsed ? `${item.label}${shortcut ? `  ${shortcut}` : ""}` : undefined}
+                      className={cn(
+                        "group/nav relative flex h-8 w-full items-center gap-2.5 rounded-lg text-[13px] font-medium transition-colors outline-none cursor-pointer",
+                        collapsed ? "justify-center px-0" : "px-2.5",
+                        active
+                          ? "bg-sidebar-active text-foreground shadow-soft"
+                          : "text-sidebar-foreground/70 hover:bg-foreground/[0.05] hover:text-sidebar-foreground"
+                      )}
+                    >
+                      <Icon
+                        className={cn(
+                          "h-[17px] w-[17px] shrink-0 transition-colors",
+                          active ? "text-primary" : "text-sidebar-foreground/55 group-hover/nav:text-sidebar-foreground/80"
+                        )}
+                        strokeWidth={active ? 2.2 : 1.9}
+                      />
+                      {!collapsed && <span className="flex-1 truncate text-left">{item.label}</span>}
+
+                      {/* Badge (hidden on hover in favour of the shortcut hint) */}
+                      {badge && !collapsed && (
+                        <span className={cn("ml-auto", shortcut && "group-hover/nav:hidden")}>
+                          <NavBadge {...badge} />
+                        </span>
+                      )}
+                      {badge && collapsed && (
+                        <span
                           className={cn(
-                            "h-4 w-4 shrink-0",
-                            active ? "text-primary" : "text-muted-foreground"
+                            "absolute top-1 right-2 h-2 w-2 rounded-full ring-2 ring-sidebar",
+                            badge.tone === "accent" ? "bg-primary" : badge.tone === "live" ? "bg-emerald-500" : "hidden"
                           )}
                         />
-                        <span className="flex-1 text-left">{item.label}</span>
-                        {item.id === "proxy" &&
-                          proxyConfig?.enabled &&
-                          proxyConfig.url && (
-                            <span
-                              title={`已启用局域网加速 ${proxyConfig.url}`}
-                              className="h-2 w-2 rounded-full bg-emerald-500"
-                            />
-                          )}
-                        {item.id === "lan_server" &&
-                          lanServerStatus?.running && (
-                            <span
-                              title={`局域网服务运行中 :${lanServerStatus.port}`}
-                              className="h-2 w-2 rounded-full bg-emerald-500"
-                            />
-                          )}
-                        {item.id === "apps" && installedCount > 0 && (
-                          <SidebarMenuBadge>{installedCount}</SidebarMenuBadge>
-                        )}
-                        {item.id === "google_accounts" &&
-                          (googleUnreadCount > 0 ? (
-                            <Badge variant="info">{googleUnreadCount}</Badge>
-                          ) : googleAccountCount > 0 ? (
-                            <SidebarMenuBadge>{googleAccountCount}</SidebarMenuBadge>
-                          ) : null)}
-                        {item.id === "queue" && activeTaskCount > 0 && (
-                          <Badge variant="info">{activeTaskCount}</Badge>
-                        )}
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+                      )}
+                      {shortcut && !collapsed && (
+                        <kbd className="ml-auto hidden font-sans text-[10.5px] font-medium text-muted-foreground/80 group-hover/nav:inline">
+                          {shortcut}
+                        </kbd>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         ))}
       </nav>
 
-      {/* Footer: only shown when a new version is available */}
+      {/* Update card */}
       {updateInfo?.has_update && (
-        <div className="border-t border-sidebar-border/90 p-3">
+        <div className="px-3 pb-2">
           {selfUpdating ? (
-            <div className="space-y-1.5 rounded-lg border border-primary/25 bg-primary/8 px-3 py-2 text-xs text-primary">
+            <div className="space-y-1.5 rounded-xl border border-primary/25 bg-primary/8 px-3 py-2 text-xs text-primary" title={selfUpdateState?.message}>
               <div className="flex items-center justify-between font-medium">
-                <span>正在更新 v{updateInfo.latest_version}</span>
-                <span className="tabular-nums">{selfUpdateState?.progress ?? 0}%</span>
+                <span>{collapsed ? "更新中" : `正在更新 v${updateInfo.latest_version}`}</span>
+                {!collapsed && <span className="tabular-nums">{selfUpdateState?.progress ?? 0}%</span>}
               </div>
               <Progress value={selfUpdateState?.progress ?? 0} className="h-1" />
-              <div className="truncate text-[10.5px] opacity-85">
-                {selfUpdateState?.message || "正在准备更新..."}
-              </div>
             </div>
           ) : (
             <button
               type="button"
+              title={`新版本 v${updateInfo.latest_version}`}
               onClick={() =>
                 updateInfo.download_url && onSelfUpdate
                   ? onSelfUpdate()
                   : api.openExternal(updateInfo.release_url)
               }
-              className="flex w-full items-center justify-between rounded-lg border border-primary/25 bg-primary/8 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/12 cursor-pointer"
-            >
-              <span>
-                {updateInfo.download_url
-                  ? `一键更新 v${updateInfo.latest_version}`
-                  : `发现新版 v${updateInfo.latest_version}`}
-              </span>
-              {updateInfo.download_url ? (
-                <Download className="h-3.5 w-3.5" />
-              ) : (
-                <ArrowUpRight className="h-3.5 w-3.5" />
+              className={cn(
+                "flex h-8 w-full items-center gap-2 rounded-lg bg-primary text-xs font-medium text-primary-foreground shadow-lift transition-colors hover:bg-primary/90 cursor-pointer",
+                collapsed ? "justify-center" : "justify-between px-3"
               )}
+            >
+              {!collapsed && (
+                <span>
+                  {updateInfo.download_url ? "更新到" : "新版"} v{updateInfo.latest_version}
+                </span>
+              )}
+              {updateInfo.download_url ? <Download className="h-3.5 w-3.5" /> : <ArrowUpRight className="h-3.5 w-3.5" />}
             </button>
           )}
         </div>
       )}
+
+      {/* Footer: live tasks · theme · collapse */}
+      <div className="space-y-2 border-t border-sidebar-border px-3 py-2.5">
+        {onOpenActivity && (
+          <button
+            type="button"
+            onClick={onOpenActivity}
+            title="实时任务 (⌘J)"
+            className={cn(
+              "relative flex h-8 w-full items-center gap-2 overflow-hidden rounded-lg text-[12.5px] font-medium transition-colors cursor-pointer",
+              collapsed ? "justify-center" : "px-2.5",
+              activeTaskCount > 0
+                ? "bg-primary/10 text-primary hover:bg-primary/15"
+                : "text-sidebar-foreground/65 hover:bg-foreground/[0.05] hover:text-sidebar-foreground"
+            )}
+          >
+            {activeTaskCount > 0 ? <Spinner className="h-3.5 w-3.5" /> : <Activity className="h-3.5 w-3.5" />}
+            {!collapsed && (
+              <>
+                <span className="flex-1 text-left">
+                  {activeTaskCount > 0 ? `${activeTaskCount} 个任务进行中` : "实时任务"}
+                </span>
+                <kbd className="font-sans text-[10.5px] opacity-70">⌘J</kbd>
+              </>
+            )}
+            {activeTaskCount > 0 && (
+              <span
+                className="absolute bottom-0 left-0 h-0.5 bg-primary transition-[width] duration-500"
+                style={{ width: `${Math.max(4, Math.min(100, activeTaskProgress))}%` }}
+              />
+            )}
+          </button>
+        )}
+
+        <div className={cn("flex items-center gap-1.5", collapsed && "flex-col")}>
+          <ThemeSwitch theme={theme} onChangeTheme={onChangeTheme} collapsed={collapsed} />
+          {onToggleCollapsed && (
+            <button
+              type="button"
+              onClick={onToggleCollapsed}
+              title={collapsed ? "展开侧栏 (⌘B)" : "收起侧栏 (⌘B)"}
+              aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground cursor-pointer"
+            >
+              {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+            </button>
+          )}
+        </div>
+      </div>
     </aside>
   );
 }
 
-const THEME_SEQUENCE: { mode: ThemeMode; label: string; icon: typeof Sun }[] = [
+function NavBadge({ text, tone }: { text?: string; tone: "muted" | "accent" | "live" }) {
+  if (tone === "live") {
+    return (
+      <span className="relative flex h-2 w-2">
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+      </span>
+    );
+  }
+  return (
+    <span
+      className={cn(
+        "flex h-[18px] min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10.5px] font-semibold tabular-nums",
+        tone === "accent" ? "bg-primary text-primary-foreground" : "bg-foreground/[0.07] text-muted-foreground"
+      )}
+    >
+      {text}
+    </span>
+  );
+}
+
+const THEMES: { mode: ThemeMode; label: string; icon: typeof Sun }[] = [
   { mode: "light", label: "浅色", icon: Sun },
   { mode: "dark", label: "深色", icon: Moon },
   { mode: "warm", label: "暖白", icon: BookOpen },
 ];
 
-function ThemeCycleButton({
+function ThemeSwitch({
   theme,
   onChangeTheme,
+  collapsed,
 }: {
   theme: ThemeMode;
   onChangeTheme: (theme: ThemeMode) => void;
+  collapsed: boolean;
 }) {
-  const idx = Math.max(
-    0,
-    THEME_SEQUENCE.findIndex((t) => t.mode === theme)
-  );
-  const current = THEME_SEQUENCE[idx];
-  const next = THEME_SEQUENCE[(idx + 1) % THEME_SEQUENCE.length];
-  const Icon = current.icon;
+  if (collapsed) {
+    const idx = Math.max(0, THEMES.findIndex((t) => t.mode === theme));
+    const current = THEMES[idx];
+    const next = THEMES[(idx + 1) % THEMES.length];
+    const Icon = current.icon;
+    return (
+      <button
+        type="button"
+        onClick={() => onChangeTheme(next.mode)}
+        title={`外观：${current.label}（点击切换为${next.label}）`}
+        className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground cursor-pointer"
+      >
+        <Icon className="h-3.5 w-3.5" />
+      </button>
+    );
+  }
   return (
-    <button
-      type="button"
-      onClick={() => onChangeTheme(next.mode)}
-      title={`外观：${current.label} · 点击切换为${next.label}`}
-      aria-label={`切换外观主题，当前${current.label}`}
-      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
-    >
-      <Icon className="h-3.5 w-3.5" />
-    </button>
+    <div role="radiogroup" aria-label="外观主题" className="flex flex-1 items-center rounded-lg bg-foreground/[0.05] p-0.5">
+      {THEMES.map((t) => {
+        const Icon = t.icon;
+        const active = theme === t.mode;
+        return (
+          <button
+            key={t.mode}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            title={t.label}
+            onClick={() => onChangeTheme(t.mode)}
+            className={cn(
+              "flex h-6 flex-1 items-center justify-center rounded-md transition-all cursor-pointer",
+              active ? "bg-sidebar-active text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Icon className="h-3.5 w-3.5" />
+          </button>
+        );
+      })}
+    </div>
   );
 }

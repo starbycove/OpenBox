@@ -1,5 +1,3 @@
-import { Activity, ChevronRight } from "lucide-react";
-import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type {
   EnvStatus,
@@ -15,11 +13,11 @@ interface StatusBarProps {
   proxyConfig?: ProxyConfig | null;
   lanServerStatus?: LanServerStatus | null;
   updateInfo: UpdateCheckResult | null;
-  activeTaskCount: number;
+  activeTaskCount?: number;
   installedCount: number;
   totalAppsCount: number;
   onSelectTab: (tab: NavTab) => void;
-  onOpenActivity: () => void;
+  onOpenActivity?: () => void;
 }
 
 const TAB_LABELS: Record<NavTab, string> = {
@@ -49,10 +47,8 @@ export function StatusBar({
   proxyConfig,
   lanServerStatus,
   updateInfo,
-  activeTaskCount,
   installedCount,
   onSelectTab,
-  onOpenActivity,
 }: StatusBarProps) {
   const mirrorLabel =
     MIRROR_LABELS[env?.mirror_preset || "tsinghua"] || "清华源";
@@ -64,12 +60,10 @@ export function StatusBar({
       : env?.arch || "macOS";
 
   return (
-    <footer className="flex h-8 shrink-0 items-center justify-between gap-3 border-t border-sidebar-border/90 bg-sidebar/95 px-3.5 text-[11px] text-muted-foreground backdrop-blur-md select-none">
+    <footer className="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-sidebar-border bg-background px-3.5 text-[11px] text-muted-foreground select-none">
       {/* Left: Breadcrumb */}
       <div className="flex shrink-0 items-center gap-1">
-        <span className="font-medium text-foreground/85">Open Box</span>
-        <ChevronRight className="h-3 w-3 opacity-50" />
-        <span className="text-foreground/75">{TAB_LABELS[activeTab]}</span>
+        <span className="font-medium text-foreground/80">{TAB_LABELS[activeTab]}</span>
       </div>
 
       {/* Center: Responsive Environment & Status Telemetry */}
@@ -155,32 +149,8 @@ export function StatusBar({
         )}
       </div>
 
-      {/* Right: Activity Drawer Pill + Version */}
+      {/* Right: Version */}
       <div className="flex shrink-0 items-center gap-2.5">
-        <button
-          type="button"
-          onClick={onOpenActivity}
-          title="打开实时任务面板"
-          className={cn(
-            "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors cursor-pointer",
-            activeTaskCount > 0
-              ? "border-primary/30 bg-primary/10 text-primary hover:bg-primary/15"
-              : "border-border/80 bg-card/70 text-muted-foreground hover:text-foreground"
-          )}
-        >
-          {activeTaskCount > 0 ? (
-            <>
-              <Spinner className="h-2.5 w-2.5" />
-              <span>实时任务 ({activeTaskCount})</span>
-            </>
-          ) : (
-            <>
-              <Activity className="h-3 w-3" />
-              <span>实时任务</span>
-            </>
-          )}
-        </button>
-
         <span className="font-mono text-[10.5px] opacity-75">
           v{updateInfo?.current_version || __APP_VERSION__}
         </span>

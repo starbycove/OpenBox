@@ -286,10 +286,10 @@ export function SettingsPage({
   return (
     <div className="flex h-full flex-col">
       {/* Top Bar with Centered Category Switcher */}
-      <header className="relative flex h-14 shrink-0 items-center justify-between border-b border-border/80 bg-card/85 px-6 backdrop-blur-md">
+      <header data-tauri-drag-region className="page-header relative justify-between">
         <h2 className="text-base font-semibold tracking-tight">偏好设置</h2>
 
-        <div className="absolute left-1/2 -translate-x-1/2 inline-flex items-center rounded-lg border border-border bg-muted/60 p-0.5">
+        <div className="absolute left-1/2 -translate-x-1/2 inline-flex items-center rounded-[10px] bg-foreground/[0.06] p-[3px]">
           {(
             [
               ["general", "常规"],
@@ -305,9 +305,9 @@ export function SettingsPage({
                 setNotice(null);
               }}
               className={cn(
-                "rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
+                "rounded-[7px] px-3 py-1 text-xs font-medium transition-all cursor-pointer",
                 tab === id
-                  ? "bg-primary text-primary-foreground shadow-2xs"
+                  ? "bg-card text-foreground shadow-lift"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -373,16 +373,16 @@ export function SettingsPage({
                       </div>
                     </div>
                   </div>
-                  <div className="inline-flex shrink-0 items-center rounded-lg border border-border bg-background p-0.5">
+                  <div className="inline-flex shrink-0 items-center rounded-[10px] bg-foreground/[0.06] p-[3px]">
                     {[1, 2, 3, 4, 5].map((n) => (
                       <button
                         key={n}
                         type="button"
                         onClick={() => onChangeInstallConcurrency?.(n)}
                         className={cn(
-                          "min-w-7 rounded-md px-2 py-1 text-xs font-medium transition-colors cursor-pointer",
+                          "min-w-7 rounded-[7px] px-2 py-1 text-xs font-medium transition-all cursor-pointer",
                           installConcurrency === n
-                            ? "bg-primary text-primary-foreground shadow-2xs"
+                            ? "bg-card text-foreground shadow-lift"
                             : "text-muted-foreground hover:text-foreground"
                         )}
                       >

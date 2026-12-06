@@ -488,7 +488,7 @@ export function StarterPackPage({
   return (
     <div className="flex h-full flex-col">
       {/* Top Bar */}
-      <header className="flex h-13 shrink-0 items-center justify-between gap-4 border-b border-border bg-card/80 px-5 backdrop-blur-md">
+      <header data-tauri-drag-region className="page-header justify-between gap-4">
         <div className="flex items-center gap-2.5 min-w-0">
           <h2 className="shrink-0 text-base font-semibold tracking-tight">
             新机启航

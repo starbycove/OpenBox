@@ -40,18 +40,19 @@ export function RightToolRail({
 
   return (
     <div
-      className="fixed inset-x-0 top-0 bottom-8 z-40 flex justify-end bg-black/15 backdrop-blur-[1px]"
+      className="fixed inset-x-0 top-0 bottom-7 z-40 flex justify-end bg-black/10 p-2.5"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onChangePanel(null);
       }}
     >
-      <aside className="animate-sb-scale-in flex h-full w-[330px] shrink-0 flex-col border-l border-border/80 bg-card/95 shadow-2xl backdrop-blur-md select-none">
+      <aside className="animate-sb-slide-in shadow-float flex h-full w-[340px] shrink-0 flex-col overflow-hidden rounded-2xl bg-popover/95 backdrop-blur-xl select-none">
         <div className="flex h-12 shrink-0 items-center justify-between border-b border-border/80 px-4">
           <div className="flex items-center gap-2">
             <Activity className="h-4 w-4 text-primary" />
-            <span className="text-xs font-semibold text-foreground">
+            <span className="text-[13px] font-semibold text-foreground">
               实时任务
             </span>
+            <kbd className="font-sans text-[10.5px] text-muted-foreground">⌘J</kbd>
             {activeTaskCount > 0 && (
               <span className="rounded-full bg-primary/12 px-1.5 py-0.2 text-[10px] font-medium tabular-nums text-primary">
                 {activeTaskCount}
@@ -97,7 +98,7 @@ export function RightToolRail({
                   return (
                     <div
                       key={t.task_id}
-                      className="space-y-1.5 rounded-xl border border-border/80 bg-muted/30 p-3"
+                      className="space-y-1.5 rounded-xl border border-border/70 bg-card p-3 shadow-soft"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-1.5">

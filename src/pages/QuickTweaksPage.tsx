@@ -176,10 +176,10 @@ export function QuickTweaksPage() {
   return (
     <div className="flex h-full flex-col">
       {/* Top Bar with Centered Category Switcher (matches SettingsPage) */}
-      <header className="relative flex h-14 shrink-0 items-center justify-between border-b border-border/80 bg-card/85 px-6 backdrop-blur-md">
+      <header data-tauri-drag-region className="page-header relative justify-between">
         <h2 className="text-base font-semibold tracking-tight">快捷调优</h2>
 
-        <div className="absolute left-1/2 -translate-x-1/2 inline-flex items-center rounded-lg border border-border bg-muted/60 p-0.5">
+        <div className="absolute left-1/2 -translate-x-1/2 inline-flex items-center rounded-[10px] bg-foreground/[0.06] p-[3px]">
           {(
             [
               ["input", "鼠标与键盘"],
@@ -193,9 +193,9 @@ export function QuickTweaksPage() {
               type="button"
               onClick={() => setTab(id)}
               className={cn(
-                "rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
+                "rounded-[7px] px-3 py-1 text-xs font-medium transition-all cursor-pointer",
                 tab === id
-                  ? "bg-primary text-primary-foreground shadow-2xs"
+                  ? "bg-card text-foreground shadow-lift"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >

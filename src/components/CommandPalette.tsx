@@ -21,6 +21,7 @@ import {
   Wifi,
 } from "lucide-react";
 import type { DiscoverMode } from "@/pages/DiscoverPage";
+import { navShortcut } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import type { NavTab, ThemeMode } from "@/types";
 
@@ -45,6 +46,7 @@ interface CommandItem {
   keywords: string;
   icon: typeof Compass;
   badge?: string;
+  shortcut?: string | null;
   run: () => void;
 }
 
@@ -77,6 +79,7 @@ export function CommandPalette({
     return [
       {
         id: "nav-discover",
+        shortcut: navShortcut("discover"),
         group: "页面跳转",
         label: "发现应用",
         subtitle: "浏览精选软件、Homebrew 与 GitHub Releases",
@@ -132,6 +135,7 @@ export function CommandPalette({
       },
       {
         id: "nav-apps",
+        shortcut: navShortcut("apps"),
         group: "页面跳转",
         label: "已装应用",
         subtitle: "查看本机软件、检测更新与卸载",
@@ -142,6 +146,7 @@ export function CommandPalette({
       },
       {
         id: "nav-queue",
+        shortcut: navShortcut("queue"),
         group: "页面跳转",
         label: "任务队列",
         subtitle: "管理安装、升级与卸载进度及日志",
@@ -152,6 +157,7 @@ export function CommandPalette({
       },
       {
         id: "nav-google",
+        shortcut: navShortcut("google_accounts"),
         group: "页面跳转",
         label: "Google 账号",
         subtitle: "Chrome 多账号工作区、2FA 动态码与快捷入口",
@@ -162,6 +168,7 @@ export function CommandPalette({
       },
       {
         id: "nav-dock",
+        shortcut: navShortcut("dock"),
         group: "页面跳转",
         label: "Dock 整理",
         subtitle: "自定义 Dock 图标分组、备份与一键应用",
@@ -172,6 +179,7 @@ export function CommandPalette({
       },
       {
         id: "nav-proxy",
+        shortcut: navShortcut("proxy"),
         group: "页面跳转",
         label: "下载加速",
         subtitle: "扫描局域网代理并配置下载加速通道",
@@ -182,6 +190,7 @@ export function CommandPalette({
       },
       {
         id: "nav-lan",
+        shortcut: navShortcut("lan_server"),
         group: "页面跳转",
         label: "文件共享",
         subtitle: "局域网极速传文件、二维码访问与留言板",
@@ -192,6 +201,7 @@ export function CommandPalette({
       },
       {
         id: "nav-env",
+        shortcut: navShortcut("env"),
         group: "页面跳转",
         label: "本机环境",
         subtitle: "检测 Homebrew、镜像源、macOS 版本与目录",
@@ -202,6 +212,7 @@ export function CommandPalette({
       },
       {
         id: "nav-tweaks",
+        shortcut: navShortcut("tweaks"),
         group: "页面跳转",
         label: "快捷调优",
         subtitle: "macOS 系统手感、Finder 与 Dock 实用开关",
@@ -212,6 +223,7 @@ export function CommandPalette({
       },
       {
         id: "nav-settings",
+        shortcut: navShortcut("settings"),
         group: "页面跳转",
         label: "偏好设置",
         subtitle: "并发数、配置导入导出、iCloud 同步与检查更新",
@@ -349,13 +361,13 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/35 px-4 pt-[13vh] backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/20 px-4 pt-[13vh]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
       onKeyDown={handleKeyDown}
     >
-      <div className="animate-sb-scale-in w-full max-w-lg overflow-hidden rounded-2xl border border-border/90 bg-card/95 shadow-2xl backdrop-blur-xl">
+      <div className="animate-sb-scale-in shadow-float w-full max-w-xl overflow-hidden rounded-2xl bg-popover/95 backdrop-blur-xl">
         {/* Search Input */}
         <div className="flex items-center gap-2.5 border-b border-border/80 px-4 py-3">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -431,6 +443,11 @@ export function CommandPalette({
                         {item.subtitle}
                       </div>
                     </div>
+                    {item.shortcut && (
+                      <kbd className="shrink-0 font-sans text-[11px] text-muted-foreground">
+                        {item.shortcut}
+                      </kbd>
+                    )}
                     {isSelected && (
                       <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-primary/80" />
                     )}
@@ -444,7 +461,7 @@ export function CommandPalette({
         {/* Footer Hints */}
         <div className="flex items-center justify-between border-t border-border/80 bg-muted/25 px-4 py-2 text-[10.5px] text-muted-foreground">
           <span>↑↓ 选择 · ↵ 确认 · Esc 关闭</span>
-          <span className="font-mono">⌘K</span>
+          <span>⌘B 侧栏 · ⌘J 任务 · / 搜索</span>
         </div>
       </div>
     </div>

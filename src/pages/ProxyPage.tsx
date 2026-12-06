@@ -149,7 +149,7 @@ export function ProxyPage({ proxyConfig, onProxyChange }: ProxyPageProps) {
   return (
     <div className="flex h-full flex-col">
       {/* Top Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border/80 bg-card/85 px-6 backdrop-blur-md">
+      <header data-tauri-drag-region className="page-header justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <h2 className="text-base font-semibold tracking-tight">局域网下载加速</h2>
           {isEnabled ? (

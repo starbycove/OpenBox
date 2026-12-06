@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -238,17 +238,42 @@ export function DiscoverPage({
     setCollapsedCats((prev) => ({ ...prev, [cat]: !prev[cat] }));
 
   const isRegionMode = mode === "cn" || mode === "global";
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // "/" focuses the catalogue search, Esc clears it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const typing =
+        !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+      if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const jumpToCategory = (cat: string) => {
+    setCollapsedCats((prev) => ({ ...prev, [cat]: false }));
+    const node = scrollRef.current?.querySelector<HTMLElement>(
+      `[data-category="${CSS.escape(cat)}"]`
+    );
+    node?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   return (
     <div className="flex h-full flex-col">
       {/* Clean single top bar: Title | Centered Source Switcher | Search */}
-      <header className="grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-border/80 bg-card/85 px-6 backdrop-blur-md">
+      <header data-tauri-drag-region className="page-header grid grid-cols-[1fr_auto_1fr] gap-4">
         <h2 className="shrink-0 justify-self-start text-base font-semibold tracking-tight">
           发现应用
         </h2>
 
         <div className="flex shrink-0 items-center justify-self-center">
-          <div className="inline-flex items-center rounded-lg border border-border bg-muted/60 p-0.5">
+          <div className="inline-flex items-center rounded-[10px] bg-foreground/[0.06] p-[3px]">
             {(
               [
                 ["starter", `新机启航 (${STAR_VAULT_APPS.length})`],
@@ -263,9 +288,9 @@ export function DiscoverPage({
                 type="button"
                 onClick={() => onChangeMode(m)}
                 className={cn(
-                  "rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap",
+                  "rounded-[7px] px-3 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap",
                   mode === m
-                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    ? "bg-card text-foreground shadow-lift"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
@@ -275,11 +300,35 @@ export function DiscoverPage({
           </div>
         </div>
 
-        <div />
+        <div className="flex min-w-0 justify-end justify-self-stretch">
+          {isRegionMode && (
+            <div className="relative w-full max-w-64">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                ref={searchRef}
+                className="h-8 pr-8 pl-8 text-xs"
+                placeholder={`搜索${mode === "cn" ? "银河系" : "河外星系"}软件`}
+                value={featuredQuery}
+                onChange={(e) => setFeaturedQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setFeaturedQuery("");
+                    e.currentTarget.blur();
+                  }
+                }}
+              />
+              {!featuredQuery && (
+                <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-[5px] border border-border bg-muted px-1.5 text-[10px] text-muted-foreground">
+                  /
+                </kbd>
+              )}
+            </div>
+          )}
+        </div>
       </header>
 
       {/* Main Scroll Canvas (no box-in-box!) */}
-      <div className="flex-1 overflow-y-auto px-6 py-5">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-5">
         {mode === "starter" && (
           <StarterPackPage
             embedded
@@ -294,46 +343,33 @@ export function DiscoverPage({
 
         {isRegionMode && (
           <div className="mx-auto max-w-6xl space-y-7">
-            {/* Compact Region Header with Centered Search */}
-            <div className="flex items-center gap-3 border-b border-border pb-3">
-              <div className="flex shrink-0 items-center gap-2">
-                <span className="whitespace-nowrap text-sm font-semibold text-foreground">
-                  {mode === "cn"
-                    ? "🌌 银河系 · 国区常用"
-                    : "🪐 河外星系 · 外区常用"}
-                </span>
-                <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary tabular-nums">
-                  {regionFilteredApps.length}
-                </span>
-              </div>
-
-              <div className="relative max-w-md min-w-0 flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  className="h-8.5 rounded-full bg-card pl-8.5 text-xs shadow-2xs"
-                  placeholder={`搜索${
-                    mode === "cn" ? "银河系" : "河外星系"
-                  }软件（名称、描述、标签）...`}
-                  value={featuredQuery}
-                  onChange={(e) => setFeaturedQuery(e.target.value)}
-                />
-              </div>
-
-              <div className="ml-auto flex shrink-0 justify-end">
-                {featuredQuery.trim() && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-8 text-xs text-primary"
-                    onClick={() => {
-                      setQuery(featuredQuery);
-                      onChangeMode("brew");
-                    }}
-                  >
-                    搜 Homebrew 全量库
-                  </Button>
-                )}
-              </div>
+            {/* Category jump bar */}
+            <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5">
+              {groupedFeatured.map(([category, items]) => (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() => jumpToCategory(category)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/80 bg-card px-3 py-1 text-xs font-medium text-foreground/80 shadow-soft transition-colors hover:border-primary/40 hover:text-primary cursor-pointer"
+                >
+                  {category}
+                  <span className="tabular-nums text-muted-foreground">{items.length}</span>
+                </button>
+              ))}
+              {featuredQuery.trim() && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="ml-auto h-7 shrink-0 text-xs text-primary"
+                  onClick={() => {
+                    setQuery(featuredQuery);
+                    onChangeMode("brew");
+                  }}
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  去 Homebrew 全量库搜索
+                </Button>
+              )}
             </div>
 
             {groupedFeatured.length === 0 ? (
@@ -361,7 +397,7 @@ export function DiscoverPage({
                 ).length;
 
                 return (
-                  <section key={category} className="space-y-3">
+                  <section key={category} data-category={category} className="scroll-mt-4 space-y-3">
                     {/* Open Canvas Section Heading */}
                     <div className="flex items-center justify-between">
                       <button
@@ -403,11 +439,16 @@ export function DiscoverPage({
                           const info = featuredInstalledMap[f.id];
                           const isInstalled = !!info?.installed;
                           const inMyList = isAppInList(existingApps, appItem);
+                          const runningTask = tasks.find(
+                            (t) =>
+                              t.app.id === appItem.id &&
+                              (t.status === "queued" || t.status === "running")
+                          );
 
                           return (
                             <div
                               key={f.id}
-                              className="group relative flex items-center gap-3.5 rounded-xl border border-border/75 bg-card p-3.5 shadow-2xs transition-all hover:border-primary/40 hover:shadow-sm"
+                              className="group relative flex items-center gap-3.5 rounded-xl border border-border/70 bg-card p-3.5 shadow-soft transition-[box-shadow,border-color,transform] duration-200 hover:-translate-y-px hover:border-border hover:shadow-lift"
                             >
                               <AppIcon
                                 name={f.name}
@@ -459,7 +500,14 @@ export function DiscoverPage({
                                   </button>
                                 </div>
 
-                                {isInstalled ? (
+                                {runningTask ? (
+                                  <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary tabular-nums">
+                                    <Spinner className="h-3 w-3" />
+                                    {runningTask.status === "queued"
+                                      ? "排队中"
+                                      : `${Math.round(runningTask.progress)}%`}
+                                  </span>
+                                ) : isInstalled ? (
                                   info?.app_path ? (
                                     <button
                                       type="button"
@@ -489,7 +537,7 @@ export function DiscoverPage({
                                   <button
                                     type="button"
                                     onClick={() => onDirectInstall(appItem)}
-                                    className="rounded-full bg-primary/12 px-3 py-1 text-xs font-medium text-primary hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
+                                    className="rounded-full bg-primary/10 px-3.5 py-1 text-xs font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
                                   >
                                     安装
                                   </button>

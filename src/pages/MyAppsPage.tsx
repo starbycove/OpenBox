@@ -164,7 +164,7 @@ export function MyAppsPage({
   return (
     <div className="flex h-full flex-col">
       {/* Top Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border/80 bg-card/85 px-6 backdrop-blur-md">
+      <header data-tauri-drag-region className="page-header justify-between gap-4">
         <div className="flex items-center gap-2.5">
           <h2 className="shrink-0 text-base font-semibold tracking-tight">
             已装应用

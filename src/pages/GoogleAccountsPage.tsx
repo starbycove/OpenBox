@@ -624,7 +624,7 @@ export function GoogleAccountsPage({
   return (
     <div className="flex h-full flex-col">
       {/* Unified Frosted Top Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border/80 bg-card/85 px-6 backdrop-blur-md">
+      <header data-tauri-drag-region className="page-header justify-between gap-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <h2 className="shrink-0 text-base font-semibold tracking-tight">
             Google 账号中心

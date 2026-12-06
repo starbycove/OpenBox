@@ -171,7 +171,7 @@ export function QueuePage({
 
   return (
     <div className="flex h-full flex-col">
-      <header className="titlebar-drag flex h-14 shrink-0 items-center justify-between border-b border-border/80 bg-card/85 px-6 backdrop-blur-md">
+      <header data-tauri-drag-region className="page-header justify-between">
         <div className="titlebar-no-drag flex items-center gap-2">
           <h2 className="text-base font-semibold tracking-tight">任务队列</h2>
           <button
