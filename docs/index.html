@@ -616,7 +616,7 @@
       <section class="hero">
         <div class="glow"></div>
         <div class="container">
-          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.8 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
+          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.1 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
           <h1>
             不用敲一行命令，<br />
             <span class="gradient-text">优雅掌控你的 Mac 软件、Dock 与系统设置</span>
@@ -692,7 +692,7 @@
                       9 大统一分类 · 局域网加速中 (192.168.1.105:1082 · 42 ms)
                     </div>
                   </div>
-                  <span class="pill blue">Brew 就绪 · arm64 · v0.0.8</span>
+                  <span class="pill blue">Brew 就绪 · arm64 · v0.0.1</span>
                 </div>
                 <div class="mock-grid">
                   <div class="mock-card">
@@ -797,11 +797,11 @@
                   原生适配搭载 Apple M 系列芯片的 MacBook Air、MacBook Pro、Mac mini、iMac 与 Mac Studio。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-arm64">版本：v0.0.8</span>
+                  <span id="card-ver-arm64">版本：v0.0.1</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-arm64">Open.Box_aarch64.dmg</span>
+                  <span id="card-size-arm64">Open.Box_0.0.1_aarch64.dmg</span>
                 </div>
               </div>
               <a
@@ -826,11 +826,11 @@
                   适配 2020 年及更早搭载 Intel 处理器的 Mac 设备。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-x64">版本：v0.0.8</span>
+                  <span id="card-ver-x64">版本：v0.0.1</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-x64">Open.Box_x64.dmg</span>
+                  <span id="card-size-x64">Open.Box_0.0.1_x64.dmg</span>
                 </div>
               </div>
               <a
@@ -868,219 +868,37 @@
             <div class="release-card">
               <div class="release-head">
                 <div class="release-tag">
-                  <span>v0.0.8</span>
-                  <span class="pill blue">最新正式版 · Google 账号中心 &amp; Dock 唤起修复</span>
-                </div>
-                <span class="release-date">2026-12-01 · <a href="https://github.com/starbycove/open-box/releases/tag/v0.0.8" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
-              </div>
-              <div class="release-cols">
-                <div class="release-group">
-                  <h4>🔐 Google 账号中心</h4>
-                  <ul>
-                    <li>新增「Google 账号中心」：支持自动扫描本机 Chrome 个人资料一键导入与隔离窗口直达、本地 AES-256-GCM + macOS 钥匙串托管 2FA 动态验证码。</li>
-                    <li>支持免审核只读 Gmail IMAP 聚合收件箱与验证码自动提取、Google Calendar 私有 <code>.ics</code> 多账号日程汇总，以及本机 Google Drive 目录配置同步（全链路自动复用下载加速代理）。</li>
-                  </ul>
-                </div>
-                <div class="release-group">
-                  <h4>🐛 窗口交互修复</h4>
-                  <ul>
-                    <li>修复点击窗口左上角关闭按钮隐藏至后台后，点击 macOS Dock 图标无法重新唤起 Open Box 主窗口的问题。</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-
-            <div class="release-card">
-              <div class="release-head">
-                <div class="release-tag">
-                  <span>v0.0.7</span>
-                  <span class="pill">托盘点击直达主界面 & 精简世界时钟</span>
-                </div>
-                <span class="release-date">2026-11-26 · <a href="https://github.com/starbycove/open-box/releases/tag/v0.0.7" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
-              </div>
-              <div class="release-cols">
-                <div class="release-group">
-                  <h4>🖱️ 菜单栏托盘交互精简</h4>
-                  <ul>
-                    <li>移除菜单栏托盘与右侧工具轨的世界时间浮窗及面板，左键点击顶部菜单栏图标直接唤起并聚焦 Open Box 主界面，右键菜单保留打开与退出。</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-
-            <div class="release-card">
-              <div class="release-head">
-                <div class="release-tag">
-                  <span>v0.0.6</span>
-                  <span class="pill">应用内一键自动更新</span>
-                </div>
-                <span class="release-date">2026-11-26 · <a href="https://github.com/starbycove/open-box/releases/tag/v0.0.6" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
-              </div>
-              <div class="release-cols">
-                <div class="release-group">
-                  <h4>🚀 应用内一键更新</h4>
-                  <ul>
-                    <li>新增原生应用内「一键更新」，自动匹配本机芯片架构（<code>arm64</code> / <code>x86_64</code>）下载最新 <code>.dmg</code>（支持联动「下载加速」通道）并实时展示百分比与下载速率。</li>
-                    <li>静默挂载并校验官方下载地址、Bundle ID 与 <code>codesign</code> 签名完整性，解压后自动执行 <code>xattr -cr</code> 解除隔离属性、原子替换应用（失败自动回滚）并自动重启。</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-
-            <div class="release-card">
-              <div class="release-head">
-                <div class="release-tag">
-                  <span>v0.0.5</span>
-                  <span class="pill">局域网网页升级、双向快传与导航优化</span>
-                </div>
-                <span class="release-date">2026-11-26 · <a href="https://github.com/starbycove/open-box/releases/tag/v0.0.5" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
-              </div>
-              <div class="release-cols">
-                <div class="release-group">
-                  <h4>🖼️ 局域网网页全面升级</h4>
-                  <ul>
-                    <li>新增<strong>列表 / 网格相册视图</strong>一键切换（图片自动懒加载缩略图）、<strong>站内全能预览灯箱</strong>（图片放大与键盘切图、音视频原生播放、PDF 内嵌、代码/文本预览与复制）。</li>
-                    <li>新增文件分类筛选标签、按名称/大小/修改时间排序、快捷键 <code>/</code> 搜索、网页深浅主题切换、一键复制局域网直链（兼容非 HTTPS 手机浏览器）。</li>
-                    <li>开启上传后支持<strong>新建文件夹</strong>、<strong>页面全局拖拽上传</strong>、<strong>Ctrl/Cmd+V 粘贴截图上传</strong>及实时速率显示。</li>
-                  </ul>
-                </div>
-                <div class="release-group">
-                  <h4>💬 局域网双向文字快传 & 导航体验优化</h4>
-                  <ul>
-                    <li>网页端与桌面端同步新增「局域网文字快传」，支持 Mac 与手机/平板/Windows 双向互发文本、链接与验证码并一键复制（纯内存暂存）。</li>
-                    <li>优化侧边栏分组与菜单命名：拆分「装机准备」与「局域网」独立分组，精简重名项（下载加速 / 文件共享 / 发现应用 / 已装应用 / 快捷调优 / 偏好设置），统一默认浅色主题与「浅色 / 深色 / 暖白」排序。</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-
-            <div class="release-card">
-              <div class="release-head">
-                <div class="release-tag">
-                  <span>v0.0.4</span>
-                  <span class="pill">内置局域网文件服务器</span>
-                </div>
-                <span class="release-date">2026-11-26 · <a href="https://github.com/starbycove/open-box/releases/tag/v0.0.4" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
-              </div>
-              <div class="release-cols">
-                <div class="release-group">
-                  <h4>🌐 局域网文件服务器（零依赖内置）</h4>
-                  <ul>
-                    <li>新增「环境与网络 → 局域网服务」模块，可一键选择任意本地文件夹并自定义端口（默认 <code>8080</code>）在局域网内共享展示。</li>
-                    <li>自动枚举活跃局域网网卡 IP 并离线生成 SVG 二维码，同 Wi-Fi 手机/平板扫码即可直接浏览、实时筛选、在线预览图片/PDF/音视频与大文件流式下载（支持 <code>Range 206</code> 拖动进度条）。</li>
-                  </ul>
-                </div>
-                <div class="release-group">
-                  <h4>⚙️ 热切换选项 & 安全防护</h4>
-                  <ul>
-                    <li>支持无需重启实时切换「渲染 <code>index.html</code>（静态网页预览）」「允许局域网上传（流式落盘 + 进度条）」「显示隐藏文件」，默认只读并拦截隐藏文件与路径穿越/软链接越权。</li>
-                    <li>配备实时访问日志流、侧边栏与底栏运行状态联动，应用退出时自动优雅释放监听端口。</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-
-            <div class="release-card">
-              <div class="release-head">
-                <div class="release-tag">
-                  <span>v0.0.3</span>
-                  <span class="pill">安装卸载安全加固 & 窗口体验优化</span>
-                </div>
-                <span class="release-date">2026-11-25 · <a href="https://github.com/starbycove/open-box/releases/tag/v0.0.3" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
-              </div>
-              <div class="release-cols">
-                <div class="release-group">
-                  <h4>🛡️ 安装与卸载链路安全加固</h4>
-                  <ul>
-                    <li>卸载本地 <code>.app</code> 新增严格路径白名单校验，仅允许删除应用程序目录内的合法 <code>.app</code>，拦截越界路径、受保护应用与符号链接误删目标。</li>
-                    <li>DMG 挂载支持静默处理 EULA 协议与 <code>-noautoopen</code>，任务取消时强制执行 <code>hdiutil detach</code> 并清理未完成的暂存目录，彻底杜绝残留挂载镜像。</li>
-                    <li>为 <code>.pkg</code> 安装包和 GitHub Release 文件名增加越界与路径穿越校验，取消排队任务时不再弹出多余授权框。</li>
-                  </ul>
-                </div>
-                <div class="release-group">
-                  <h4>🔑 Homebrew PKG / Sudo 授权兼容</h4>
-                  <ul>
-                    <li>为 <code>brew</code> 安装/更新/卸载自动注入带互斥锁的临时 <code>SUDO_ASKPASS</code> 辅助授权，修复 Zoom / 钉钉等内置 <code>.pkg</code> 的 Cask 无法弹窗授权导致失败的问题，普通应用完全无感。</li>
-                  </ul>
-                </div>
-                <div class="release-group">
-                  <h4>🪟 窗口默认撑满上下 & 队列细节修复</h4>
-                  <ul>
-                    <li>应用启动自动按当前屏幕可用工作区（扣除菜单栏与 Dock）撑满上下高度并保持水平居中与默认宽度，避免闪跳。</li>
-                    <li>修复任务队列中更新/卸载失败点击「重试」误触发安装、失败弹窗文案错位及取消后日志短暂回弹为运行中的问题。</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-
-            <div class="release-card">
-              <div class="release-head">
-                <div class="release-tag">
-                  <span>v0.0.2</span>
-                  <span class="pill">安装器安全加固 & 原生并发体验</span>
-                </div>
-                <span class="release-date">2026-11-25 · <a href="https://github.com/starbycove/open-box/releases/tag/v0.0.2" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
-              </div>
-              <div class="release-cols">
-                <div class="release-group">
-                  <h4>🛡️ DMG / ZIP 安装器安全修复</h4>
-                  <ul>
-                    <li>修复挂载 DMG 时跟随 <code>Applications → /Applications</code> 符号链接误删本机已有应用的严重问题，扫描改为广度优先且严格禁止跟随软链接与越界路径。</li>
-                    <li>复制 <code>.app</code> 升级为原子暂存替换流程（先 <code>ditto</code> 到临时目录再备份/切换，失败自动回滚），绝不先删旧版；新增 7 项 Rust 单元与真机 <code>hdiutil</code> 集成测试。</li>
-                  </ul>
-                </div>
-                <div class="release-group">
-                  <h4>⚡ 原生命令行进度条 & 5 路并发</h4>
-                  <ul>
-                    <li>所有应用统一按「Homebrew → GitHub Releases → 官网链接」回退顺序安装与更新，失败及纯官网软件均提供一键直达官网链接。</li>
-                    <li>启用 macOS 原生 PTY（<code>script</code>）实时输出 <code>brew</code> / <code>curl</code> / <code>hdiutil</code> / <code>ditto</code> 原始命令与原地刷新进度条，默认支持 5 路并发（设置页可调 1~5 路）并配备管理员互斥锁与锁冲突自动重试。</li>
-                  </ul>
-                </div>
-                <div class="release-group">
-                  <h4>🌐 透明代理展示 & Dock 对齐优化</h4>
-                  <ul>
-                    <li>任务队列与命令行日志直接展示当前生效代理（本机代理 / 局域网手机代理 / 直连），直连模式显式清除残留代理环境变量。</li>
-                    <li>Dock 整理默认分组与组内排序 1:1 对齐「新机起航」，非起航新装软件自动归入「未分组 · 待调整」，并支持将 <code>Open Box</code> 自身拖入 Dock 固定展示。</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-
-            <div class="release-card">
-              <div class="release-head">
-                <div class="release-tag">
                   <span>v0.0.1</span>
-                  <span class="pill">首发全功能基线</span>
+                  <span class="pill blue">最新正式版 · Open Box 首发</span>
                 </div>
-                <span class="release-date">2026-11-24 · <a href="https://github.com/starbycove/open-box/releases/tag/v0.0.1" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
+                <span class="release-date">2026-12-05 · <a href="https://github.com/starbycove/open-box/releases/tag/v0.0.1" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
               </div>
               <div class="release-cols">
                 <div class="release-group">
-                  <h4>🌐 环境与网络</h4>
+                  <h4>📦 软件中心</h4>
                   <ul>
-                    <li>本机环境一键引导：自动检测芯片架构、Xcode CLT 与 Homebrew，支持静默安装、进程组级随时终止、国内镜像源（清华/中科大/阿里/官方）切换与常用工作目录初始化。</li>
-                    <li>局域网加速自动发现：支持 Apple Silicon 与 Intel Mac 自动扫描同 Wi-Fi 局域网加速节点（1082 / 7890 / 7897 / 6152 / 8888 等常见端口），真实连通测速，仅加速下载不改系统全局网络。</li>
+                    <li>发现应用：新机启航装机清单、银河系（国区常用）与河外星系（外区常用）精选、14,000+ Homebrew 全量搜索与 GitHub Releases 架构直装，分类一键跳转。</li>
+                    <li>已装应用扫描、批量更新与卸载；后台任务队列可并发执行，进度实时显示在应用卡片和侧栏。</li>
                   </ul>
                 </div>
                 <div class="release-group">
-                  <h4>📦 软件管理</h4>
+                  <h4>🧰 效率工具</h4>
                   <ul>
-                    <li>装机必备 + 五大软件源：聚合装机必备（Starter Pack）、银河系 (21)、河外星系 (38)、Open Box 私藏 (18)、14,000+ Homebrew 全量搜索与 GitHub Releases 架构直装，配清晰来源徽章与 9 大统一分类。</li>
-                    <li>本机精准扫描与串行队列：自动提取原生高清 .icns 图标，穿透 Steam 启动壳子，通过 Homebrew Cask 产物映射精准识别已装软件，任务队列串行调度避免锁冲突。</li>
+                    <li>Google 账号中心：Chrome 个人资料导入、2FA 动态验证码、Gmail 验证码提取与日历汇总。</li>
+                    <li>Dock 整理、局域网下载加速、局域网文件共享。</li>
                   </ul>
                 </div>
                 <div class="release-group">
-                  <h4>🎯 桌面 Dock 整理</h4>
+                  <h4>⚙️ 系统与环境</h4>
                   <ul>
-                    <li>第 1 组锁定 9 个核心系统应用（访达、启动台、Safari、照片、日历、备忘录、App Store、系统设置、终端），写入前自动解析软链接消除 Safari 替身小箭头。</li>
-                    <li>极简无名横条拖拽：直接拖图标即可组内调序、跨组移动、移入「暂不放入区」，空组自动清理，最多保留 5 条 .plist 备份一键回滚。</li>
+                    <li>本机环境检测与 Homebrew 一键安装、国内镜像源切换；快捷调优常用系统设置。</li>
                   </ul>
                 </div>
                 <div class="release-group">
-                  <h4>⚙️ 快捷设置与系统体验</h4>
+                  <h4>✨ 全新界面</h4>
                   <ul>
-                    <li>CoreGraphics FFI 0 延迟反转外接鼠标滚轮方向；集成键盘长按连续输入、Finder 隐藏文件/扩展名/路径栏/禁 .DS_Store、Dock 零延迟秒弹、去截图黑影与 7 大系统面板一键直达。</li>
-                    <li>支持浅色/暖白/深色三套主题、iCloud Drive 同步、右侧快捷工具轨与菜单栏世界时钟，无多余系统权限弹窗。</li>
+                    <li>macOS 一体化标题栏、可折叠侧栏，浅色 / 深色 / 暖白三套主题。</li>
+                    <li>全局快捷键：⌘K 命令面板、⌘1–9 切换页面、⌘, 设置、⌘J 实时任务、⌘B 折叠侧栏、/ 搜索。</li>
                   </ul>
                 </div>
               </div>
@@ -1155,7 +973,7 @@
           const res = await fetch("https://api.github.com/repos/starbycove/open-box/releases/latest");
           if (!res.ok) return;
           const data = await res.json();
-          const tag = data.tag_name || "v0.0.8";
+          const tag = data.tag_name || "v0.0.1";
           const badge = document.getElementById("hero-badge");
           if (badge) {
             badge.textContent = `✦ 最新正式版 ${tag} · Tauri v2 + React 19 + shadcn/ui + Rust`;
