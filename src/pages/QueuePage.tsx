@@ -173,7 +173,7 @@ export function QueuePage({
     <div className="flex h-full flex-col">
       <header data-tauri-drag-region className="page-header justify-between">
         <div className="titlebar-no-drag flex items-center gap-2">
-          <h2 className="text-base font-semibold tracking-tight">任务队列</h2>
+          <h2 className="text-base font-semibold tracking-tight">安装队列</h2>
           <button
             type="button"
             onClick={onGoSettings}
@@ -185,7 +185,7 @@ export function QueuePage({
           <button
             type="button"
             onClick={onGoProxy}
-            title={`${activeProxyInfo.fullLabel} · 点击前往「局域网加速」切换`}
+            title={`${activeProxyInfo.fullLabel} · 点击前往「代理加速」切换`}
             className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
               activeProxyInfo.kind === "direct"
                 ? "border-border bg-muted/60 text-muted-foreground hover:text-foreground"
@@ -237,7 +237,7 @@ export function QueuePage({
               暂无安装任务
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              在「发现应用」或「已装应用」中安装、更新或卸载软件，进度会实时显示在这里
+              在「新机启航」、「发现应用」或「我的应用」中安装、更新或卸载软件，进度会实时显示在这里
             </p>
             {onGoDiscover && (
               <Button

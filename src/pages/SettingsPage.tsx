@@ -369,7 +369,7 @@ export function SettingsPage({
                         <Badge variant="outline">默认 5 路 · 最高 5 路</Badge>
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        控制任务队列同时下载与安装的软件数量；需要管理员授权或 PKG 安装时自动排队避免冲突
+                        控制安装队列同时下载与安装的软件数量；需要管理员授权或 PKG 安装时自动排队避免冲突
                       </div>
                     </div>
                   </div>
