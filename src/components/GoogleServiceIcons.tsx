@@ -1,27 +1,17 @@
 import { useId } from "react";
+import {
+  GOOGLE_BUILTIN_SERVICES,
+  buildGoogleServiceUrl,
+  type GoogleBuiltinService,
+  type GoogleServiceKey,
+} from "@/lib/googleServices";
 
-export type GoogleServiceKey =
-  | "gmail"
-  | "drive"
-  | "calendar"
-  | "gemini"
-  | "aistudio"
-  | "cloud";
-
-export interface GoogleBuiltinService {
-  key: GoogleServiceKey;
-  label: string;
-  url: string;
-}
-
-export const GOOGLE_BUILTIN_SERVICES: GoogleBuiltinService[] = [
-  { key: "gmail", label: "Gmail", url: "https://mail.google.com/mail/u/0/#inbox" },
-  { key: "drive", label: "Drive", url: "https://drive.google.com" },
-  { key: "calendar", label: "Calendar", url: "https://calendar.google.com" },
-  { key: "gemini", label: "Gemini", url: "https://gemini.google.com" },
-  { key: "aistudio", label: "AI Studio", url: "https://aistudio.google.com" },
-  { key: "cloud", label: "Cloud", url: "https://console.cloud.google.com" },
-];
+export {
+  GOOGLE_BUILTIN_SERVICES,
+  buildGoogleServiceUrl,
+  type GoogleBuiltinService,
+  type GoogleServiceKey,
+};
 
 /**
  * Renders crisp inline brand SVGs for built-in Google services.
