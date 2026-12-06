@@ -338,6 +338,8 @@ pub fn run() {
             tweaks::open_system_pane,
             google::list_google_accounts,
             google::sync_google_accounts_from_chrome,
+            google::sync_google_accounts_from_chrome_path,
+            google::get_chrome_picker_default_dir,
             google::reorder_google_accounts,
             google::save_google_account,
             google::delete_google_account,

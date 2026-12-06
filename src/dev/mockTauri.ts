@@ -7,6 +7,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import catalogRaw from "../../catalog/featured.json?raw";
 import type {
+  ChromeProfileInfo,
   FeaturedCatalog,
   GmailFetchResult,
   GoogleAccountView,
@@ -17,6 +18,7 @@ import type {
   OpenBoxProfile,
   ProxyConfig,
   QuarantinedApp,
+  SaveGoogleAccountInput,
   TotpCodeView,
 } from "@/types";
 
@@ -111,7 +113,7 @@ let quarantinedApps: QuarantinedApp[] = [
 
 const nowIso = new Date().toISOString();
 
-const mockGoogleAccounts: GoogleAccountView[] = [
+let mockGoogleAccounts: GoogleAccountView[] = [
   {
     id: "acc-work",
     email: "alex.dev@gmail.com",
@@ -151,6 +153,33 @@ const mockGoogleAccounts: GoogleAccountView[] = [
     drive_local_path: null,
     created_at: nowIso,
     updated_at: nowIso,
+  },
+];
+
+const mockChromeProfiles: ChromeProfileInfo[] = [
+  {
+    profile_dir: "Default",
+    name: "Work",
+    gaia_name: "Alex Dev",
+    email: "alex.dev@gmail.com",
+    avatar_data_url: null,
+    is_using_default_name: false,
+  },
+  {
+    profile_dir: "Profile 1",
+    name: "Personal",
+    gaia_name: "Alex Studio",
+    email: "alex.studio@gmail.com",
+    avatar_data_url: null,
+    is_using_default_name: false,
+  },
+  {
+    profile_dir: "Profile 2",
+    name: "AI Lab",
+    gaia_name: "Alex AI",
+    email: "alex.ai@gmail.com",
+    avatar_data_url: null,
+    is_using_default_name: false,
   },
 ];
 
@@ -288,7 +317,102 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     release_url: "https://github.com/starbycove/OpenBox/releases",
   }),
   list_google_accounts: () => [...mockGoogleAccounts],
-  sync_google_accounts_from_chrome: () => [...mockGoogleAccounts],
+  save_google_account: (args) => {
+    const input = args.input as SaveGoogleAccountInput;
+    const now = new Date().toISOString();
+    const id = input.id || `acc-${Date.now()}`;
+    const existing = mockGoogleAccounts.find((a) => a.id === id);
+    const saved: GoogleAccountView = {
+      id,
+      email: input.email.trim().toLowerCase(),
+      label: input.label.trim() || input.email.split("@")[0],
+      tags: input.tags ?? [],
+      color: input.color || "#2563eb",
+      chrome_profile_dir: input.chrome_profile_dir ?? null,
+      chrome_profile_name: input.chrome_profile_name ?? null,
+      avatar_data_url: input.avatar_data_url ?? null,
+      recovery_email: input.recovery_email ?? null,
+      subscription_note: input.subscription_note ?? null,
+      notes: input.notes ?? null,
+      custom_links: input.custom_links ?? [],
+      has_totp: input.clear_totp
+        ? false
+        : Boolean(input.totp_input?.trim() || existing?.has_totp),
+      has_imap_password: input.clear_imap_app_password
+        ? false
+        : Boolean(
+            input.imap_app_password?.trim() || existing?.has_imap_password
+          ),
+      has_calendar_ics: input.clear_calendar_ics_url
+        ? false
+        : Boolean(
+            input.calendar_ics_url?.trim() || existing?.has_calendar_ics
+          ),
+      drive_local_path: existing?.drive_local_path ?? null,
+      created_at: existing?.created_at ?? now,
+      updated_at: now,
+    };
+    if (existing) {
+      mockGoogleAccounts = mockGoogleAccounts.map((a) =>
+        a.id === id ? saved : a
+      );
+    } else {
+      mockGoogleAccounts = [...mockGoogleAccounts, saved];
+    }
+    return saved;
+  },
+  delete_google_account: (args) => {
+    const id = String(args.id || "");
+    mockGoogleAccounts = mockGoogleAccounts.filter((a) => a.id !== id);
+    return null;
+  },
+  reorder_google_accounts: (args) => {
+    const ids = (args.orderedIds as string[]) ?? [];
+    const byId = new Map(mockGoogleAccounts.map((a) => [a.id, a]));
+    const reordered: GoogleAccountView[] = [];
+    for (const id of ids) {
+      const item = byId.get(id);
+      if (item) {
+        reordered.push(item);
+        byId.delete(id);
+      }
+    }
+    for (const rest of byId.values()) {
+      reordered.push(rest);
+    }
+    mockGoogleAccounts = reordered;
+    return [...mockGoogleAccounts];
+  },
+  sync_google_accounts_from_chrome: () => {
+    const permDenied =
+      (window as unknown as { __mockChromePermDenied?: boolean })
+        .__mockChromePermDenied ?? true;
+    if (permDenied) {
+      return {
+        error_code: "chrome_permission_denied",
+        signing_mode: "adhoc",
+        accounts: [...mockGoogleAccounts],
+        profiles: [],
+        message: "读取 Chrome Local State 失败: Operation not permitted (os error 1)",
+      };
+    }
+    return {
+      error_code: "ok",
+      signing_mode: "adhoc",
+      accounts: [...mockGoogleAccounts],
+      profiles: [...mockChromeProfiles],
+      message: null,
+    };
+  },
+  sync_google_accounts_from_chrome_path: () => ({
+    error_code: "ok",
+    signing_mode: "adhoc",
+    accounts: [...mockGoogleAccounts],
+    profiles: [...mockChromeProfiles],
+    message: null,
+  }),
+  get_chrome_picker_default_dir: () =>
+    "/Users/demo/Library/Application Support/Google/Chrome",
   get_totp_codes: () => buildMockTotpCodes(),
   fetch_gmail_inbox: () =>
     new Promise((resolve) => {
@@ -382,12 +506,25 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   quit_app: () => null,
   get_autostart_enabled: () => false,
   scan_google_drives: () => [],
-  scan_chrome_profiles: () => [],
+  scan_chrome_profiles: () => [...mockChromeProfiles],
   discover_lan_proxies: () => [],
   install_app: () => new Promise((resolve) => setTimeout(() => resolve(null), 6000)),
   upgrade_app: () => new Promise((resolve) => setTimeout(() => resolve(null), 6000)),
   "plugin:dialog|open": (args) => {
-    const options = (args.options ?? {}) as { directory?: boolean };
+    const options = (args.options ?? {}) as {
+      directory?: boolean;
+      defaultPath?: string;
+      title?: string;
+    };
+    const isChromePicker =
+      Boolean(options.defaultPath?.includes("Chrome")) ||
+      Boolean(options.title?.includes("Chrome")) ||
+      Boolean(options.title?.includes("Local State"));
+    if (isChromePicker) {
+      return options.directory
+        ? "/Users/demo/Library/Application Support/Google/Chrome"
+        : "/Users/demo/Library/Application Support/Google/Chrome/Local State";
+    }
     if (options.directory) {
       return "/Users/demo/Pictures/Screenshots";
     }

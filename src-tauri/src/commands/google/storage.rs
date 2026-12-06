@@ -1,5 +1,8 @@
 use crate::commands::env::home_dir;
-use crate::commands::google::chrome::scan_chrome_profiles_impl;
+use crate::commands::google::chrome::{
+    detect_app_signing_mode, scan_chrome_profiles_detailed, scan_chrome_profiles_from_path_detailed,
+    ChromeProfileInfo, ChromeScanError,
+};
 use crate::commands::google::drive::find_drive_mount_for_email;
 use crate::commands::google::totp::parse_totp_input;
 use chrono::Utc;
@@ -16,8 +19,18 @@ use uuid::Uuid;
 
 const KEYCHAIN_SERVICE: &str = "com.starbycove.openbox.google";
 const KEYCHAIN_ACCOUNT: &str = "vault-master-key";
+const ERR_SEC_ITEM_NOT_FOUND_EXIT_CODE: i32 = 44;
 
 static MASTER_KEY_CACHE: OnceLock<Mutex<Option<[u8; 32]>>> = OnceLock::new();
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChromeSyncResult {
+    pub error_code: String,
+    pub signing_mode: String,
+    pub accounts: Vec<GoogleAccountView>,
+    pub profiles: Vec<ChromeProfileInfo>,
+    pub message: Option<String>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuickLink {
@@ -143,6 +156,34 @@ fn decode_hex_32(hex_str: &str) -> Result<[u8; 32], String> {
     Ok(out)
 }
 
+fn parse_keychain_find_result(
+    exit_code: Option<i32>,
+    stdout: &[u8],
+    stderr: &[u8],
+) -> Result<Option<[u8; 32]>, String> {
+    match exit_code {
+        Some(0) => {
+            let raw = String::from_utf8_lossy(stdout);
+            let key = decode_hex_32(&raw)?;
+            Ok(Some(key))
+        }
+        Some(ERR_SEC_ITEM_NOT_FOUND_EXIT_CODE) => Ok(None),
+        Some(code) => {
+            let err_text = String::from_utf8_lossy(stderr).trim().to_string();
+            if err_text.is_empty() {
+                Err(format!(
+                    "读取 macOS 钥匙串主密钥失败（退出码 {code}），已阻止重新生成密钥以保护现有凭据"
+                ))
+            } else {
+                Err(format!(
+                    "读取 macOS 钥匙串主密钥失败（退出码 {code}: {err_text}），已阻止重新生成密钥以保护现有凭据"
+                ))
+            }
+        }
+        None => Err("读取 macOS 钥匙串主密钥进程异常中断，已阻止重新生成密钥以保护现有凭据".to_string()),
+    }
+}
+
 fn read_keychain_master_key() -> Result<Option<[u8; 32]>, String> {
     let output = Command::new("/usr/bin/security")
         .args([
@@ -156,12 +197,7 @@ fn read_keychain_master_key() -> Result<Option<[u8; 32]>, String> {
         .output()
         .map_err(|e| format!("调用 macOS 钥匙串失败: {e}"))?;
 
-    if !output.status.success() {
-        return Ok(None);
-    }
-    let raw = String::from_utf8_lossy(&output.stdout);
-    let key = decode_hex_32(&raw)?;
-    Ok(Some(key))
+    parse_keychain_find_result(output.status.code(), &output.stdout, &output.stderr)
 }
 
 fn write_keychain_master_key(key: &[u8; 32]) -> Result<(), String> {
@@ -356,8 +392,24 @@ pub fn list_google_accounts_impl() -> Result<Vec<GoogleAccountView>, String> {
         .collect())
 }
 
-pub fn sync_google_accounts_from_chrome_impl() -> Result<Vec<GoogleAccountView>, String> {
-    let chrome_profiles = scan_chrome_profiles_impl()?;
+fn sync_accounts_with_chrome_scan(
+    scan_res: Result<Vec<ChromeProfileInfo>, ChromeScanError>,
+) -> Result<ChromeSyncResult, String> {
+    let signing_mode = detect_app_signing_mode();
+    let chrome_profiles = match scan_res {
+        Ok(list) => list,
+        Err(err) => {
+            let accounts = list_google_accounts_impl().unwrap_or_default();
+            return Ok(ChromeSyncResult {
+                error_code: err.code().to_string(),
+                signing_mode,
+                accounts,
+                profiles: Vec::new(),
+                message: Some(err.message().to_string()),
+            });
+        }
+    };
+
     let mut accounts = load_accounts()?;
     let now = Utc::now().to_rfc3339();
     let mut any_changed = false;
@@ -431,10 +483,29 @@ pub fn sync_google_accounts_from_chrome_impl() -> Result<Vec<GoogleAccountView>,
     } else {
         HashMap::new()
     };
-    Ok(accounts
+    let views = accounts
         .iter()
         .map(|rec| to_account_view(rec, secrets.get(&rec.id)))
-        .collect())
+        .collect();
+
+    Ok(ChromeSyncResult {
+        error_code: "ok".to_string(),
+        signing_mode,
+        accounts: views,
+        profiles: chrome_profiles,
+        message: None,
+    })
+}
+
+pub fn sync_google_accounts_from_chrome_impl() -> Result<ChromeSyncResult, String> {
+    sync_accounts_with_chrome_scan(scan_chrome_profiles_detailed())
+}
+
+pub fn sync_google_accounts_from_chrome_path_impl(path: &str) -> Result<ChromeSyncResult, String> {
+    let trimmed = path.trim();
+    sync_accounts_with_chrome_scan(scan_chrome_profiles_from_path_detailed(
+        std::path::Path::new(trimmed),
+    ))
 }
 
 fn normalize_opt_string(v: Option<String>) -> Option<String> {
@@ -681,5 +752,30 @@ mod tests {
         // Wrong key should fail
         let wrong_key = [0x24u8; 32];
         assert!(decrypt_bytes(&wrong_key, &encrypted).is_err());
+    }
+
+    #[test]
+    fn test_keychain_find_result_distinguishes_not_found_from_other_errors() {
+        let valid_hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n";
+        let found = parse_keychain_find_result(Some(0), valid_hex.as_bytes(), b"").unwrap();
+        assert!(found.is_some());
+
+        // Only exit code 44 (errSecItemNotFound) should yield Ok(None)
+        let not_found =
+            parse_keychain_find_result(Some(44), b"", b"SecKeychainSearchCopyNext: item not found")
+                .unwrap();
+        assert_eq!(not_found, None);
+
+        // Keychain locked (36) or user denied (128) or generic error (51) must return Err
+        for code in [1, 36, 51, 128] {
+            let res = parse_keychain_find_result(Some(code), b"", b"User interaction is not allowed");
+            assert!(res.is_err(), "exit code {code} must fail instead of returning Ok(None)");
+        }
+
+        // Terminated by signal (None) must also return Err
+        assert!(parse_keychain_find_result(None, b"", b"").is_err());
+
+        // Corrupted stdout on exit 0 must fail
+        assert!(parse_keychain_find_result(Some(0), b"short", b"").is_err());
     }
 }

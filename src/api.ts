@@ -219,9 +219,42 @@ export const api = {
   listGoogleAccounts: () =>
     invoke<import("./types").GoogleAccountView[]>("list_google_accounts"),
   syncGoogleAccountsFromChrome: () =>
-    invoke<import("./types").GoogleAccountView[]>(
+    invoke<import("./types").ChromeSyncResult>(
       "sync_google_accounts_from_chrome"
     ),
+  syncGoogleAccountsFromChromePath: (path: string) =>
+    invoke<import("./types").ChromeSyncResult>(
+      "sync_google_accounts_from_chrome_path",
+      { path }
+    ),
+  getChromePickerDefaultDir: () =>
+    invoke<string>("get_chrome_picker_default_dir"),
+  pickChromeDirectoryDialog: async (
+    defaultPath?: string
+  ): Promise<string | null> => {
+    const selected = await openDialog({
+      title: "选择 Chrome 资料目录（默认位于 Google/Chrome）",
+      directory: true,
+      multiple: false,
+      recursive: true,
+      canCreateDirectories: false,
+      defaultPath: defaultPath || undefined,
+    });
+    if (!selected || Array.isArray(selected)) return null;
+    return selected;
+  },
+  pickChromeLocalStateFileDialog: async (
+    defaultPath?: string
+  ): Promise<string | null> => {
+    const selected = await openDialog({
+      title: "选择 Chrome 的 Local State 文件",
+      directory: false,
+      multiple: false,
+      defaultPath: defaultPath || undefined,
+    });
+    if (!selected || Array.isArray(selected)) return null;
+    return selected;
+  },
   reorderGoogleAccounts: (orderedIds: string[]) =>
     invoke<import("./types").GoogleAccountView[]>("reorder_google_accounts", {
       orderedIds,

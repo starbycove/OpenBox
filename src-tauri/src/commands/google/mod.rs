@@ -9,12 +9,16 @@ use crate::models::OpenBoxProfile;
 use calendar::{
     fetch_google_calendars_impl, test_calendar_ics_impl, CalendarFetchResult, CalendarTestResult,
 };
-use chrome::{open_in_chrome_profile_impl, scan_chrome_profiles_impl, ChromeProfileInfo};
+use chrome::{
+    get_chrome_picker_default_dir_impl, open_in_chrome_profile_impl, scan_chrome_profiles_impl,
+    ChromeProfileInfo,
+};
 use drive::{scan_google_drives_impl, sync_profile_google_drive_impl, LocalGoogleDrive};
 use imap::{fetch_gmail_inbox_impl, test_gmail_imap_impl, GmailFetchResult, ImapTestResult};
 use storage::{
     delete_google_account_impl, list_google_accounts_impl, reorder_google_accounts_impl,
-    save_google_account_impl, sync_google_accounts_from_chrome_impl, GoogleAccountView,
+    save_google_account_impl, sync_google_accounts_from_chrome_impl,
+    sync_google_accounts_from_chrome_path_impl, ChromeSyncResult, GoogleAccountView,
     SaveGoogleAccountInput,
 };
 use totp::{get_totp_codes_impl, TotpCodeView};
@@ -25,8 +29,18 @@ pub async fn list_google_accounts() -> Result<Vec<GoogleAccountView>, String> {
 }
 
 #[tauri::command]
-pub async fn sync_google_accounts_from_chrome() -> Result<Vec<GoogleAccountView>, String> {
+pub async fn sync_google_accounts_from_chrome() -> Result<ChromeSyncResult, String> {
     sync_google_accounts_from_chrome_impl()
+}
+
+#[tauri::command]
+pub async fn sync_google_accounts_from_chrome_path(path: String) -> Result<ChromeSyncResult, String> {
+    sync_google_accounts_from_chrome_path_impl(&path)
+}
+
+#[tauri::command]
+pub async fn get_chrome_picker_default_dir() -> Result<String, String> {
+    Ok(get_chrome_picker_default_dir_impl())
 }
 
 #[tauri::command]

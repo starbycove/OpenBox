@@ -359,6 +359,22 @@ export interface ChromeProfileInfo {
   is_using_default_name: boolean;
 }
 
+export type ChromeSyncErrorCode =
+  | "ok"
+  | "chrome_permission_denied"
+  | "chrome_not_found"
+  | "error";
+
+export type AppSigningMode = "adhoc" | "signed" | "unknown";
+
+export interface ChromeSyncResult {
+  error_code: ChromeSyncErrorCode;
+  signing_mode: AppSigningMode;
+  accounts: GoogleAccountView[];
+  profiles: ChromeProfileInfo[];
+  message: string | null;
+}
+
 export interface TotpCodeView {
   account_id: string;
   code: string;
