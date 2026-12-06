@@ -195,18 +195,59 @@ export type NavTab =
   | "settings"
   | "queue";
 
+export type ScreenshotFormat = "png" | "jpg" | "webp";
+
 export interface MacTweaksStatus {
   natural_scroll: boolean;
   key_repeat: boolean;
+  three_finger_drag: boolean;
+  keep_awake: boolean;
+  menubar_compact: boolean;
   show_hidden_files: boolean;
   show_all_extensions: boolean;
   finder_bars: boolean;
   no_ds_store: boolean;
   dock_autohide_fast: boolean;
   screencapture_no_shadow: boolean;
+  screenshot_format: ScreenshotFormat | string;
+  screenshot_location: string;
 }
 
-export type MacTweakKey = keyof MacTweaksStatus;
+export type MacTweakKey =
+  | "natural_scroll"
+  | "key_repeat"
+  | "three_finger_drag"
+  | "keep_awake"
+  | "menubar_compact"
+  | "show_hidden_files"
+  | "show_all_extensions"
+  | "finder_bars"
+  | "no_ds_store"
+  | "dock_autohide_fast"
+  | "screencapture_no_shadow";
+
+export interface QuarantinedApp {
+  name: string;
+  app_name: string;
+  app_path: string;
+  quarantine_info: string | null;
+  icon_data_url: string | null;
+}
+
+export interface QuarantineFixResult {
+  app_path: string;
+  app_name: string;
+  used_admin: boolean;
+  message: string;
+}
+
+export type MaintenanceAction = "flush_dns" | "restart_finder" | "restart_dock";
+
+export interface MaintenanceResult {
+  action: MaintenanceAction | string;
+  ok: boolean;
+  message: string;
+}
 
 export interface ProxyConfig {
   enabled: boolean;

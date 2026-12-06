@@ -24,6 +24,7 @@ fn open_main_window(app: tauri::AppHandle) {
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
     lan_server::shutdown_if_running();
+    tweaks::shutdown_keep_awake();
     app.exit(0);
 }
 
@@ -52,6 +53,7 @@ pub fn run() {
                     "open" => show_main_window(app),
                     "quit" => {
                         lan_server::shutdown_if_running();
+                        tweaks::shutdown_keep_awake();
                         app.exit(0);
                     }
                     _ => {}
@@ -127,6 +129,13 @@ pub fn run() {
             lan_server::open_folder_in_finder,
             tweaks::get_mac_tweaks,
             tweaks::set_mac_tweak,
+            tweaks::get_keep_awake_status,
+            tweaks::set_keep_awake,
+            tweaks::set_screenshot_config,
+            tweaks::scan_quarantined_apps,
+            tweaks::remove_app_quarantine,
+            tweaks::resolve_app_bundle_by_name,
+            tweaks::run_maintenance_action,
             tweaks::open_system_pane,
             google::list_google_accounts,
             google::sync_google_accounts_from_chrome,
@@ -147,11 +156,18 @@ pub fn run() {
         .expect("error while building OpenBox");
 
     app.run(|app_handle, event| {
-        #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Reopen { .. } = event {
-            show_main_window(app_handle);
+        match event {
+            tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+                lan_server::shutdown_if_running();
+                tweaks::shutdown_keep_awake();
+            }
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => {
+                show_main_window(app_handle);
+            }
+            _ => {
+                let _ = &app_handle;
+            }
         }
-        #[cfg(not(target_os = "macos"))]
-        let _ = (&app_handle, &event);
     });
 }

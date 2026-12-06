@@ -56,7 +56,7 @@ fn active_tasks() -> &'static Mutex<HashMap<String, TaskControl>> {
     ACTIVE_TASKS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn admin_shell_lock() -> &'static tokio::sync::Mutex<()> {
+pub(crate) fn admin_shell_lock() -> &'static tokio::sync::Mutex<()> {
     ADMIN_SHELL_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
@@ -347,7 +347,7 @@ fn find_icns_in_app(app_path: &Path) -> Option<PathBuf> {
     None
 }
 
-async fn extract_app_icon_data_url(app_id: &str, app_path: &str) -> Option<String> {
+pub(crate) async fn extract_app_icon_data_url(app_id: &str, app_path: &str) -> Option<String> {
     let cache_dir = icon_cache_dir();
     let _ = std::fs::create_dir_all(&cache_dir);
     let safe_id: String = app_id
@@ -956,7 +956,7 @@ fn find_first_with_ext(dir: &Path, ext: &str, max_depth: usize) -> Option<PathBu
     None
 }
 
-fn shell_quote(s: &str) -> String {
+pub(crate) fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
