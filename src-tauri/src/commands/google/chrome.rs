@@ -4,6 +4,107 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChromeScanError {
+    PermissionDenied(String),
+    NotFound(String),
+    Other(String),
+}
+
+impl ChromeScanError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::PermissionDenied(_) => "chrome_permission_denied",
+            Self::NotFound(_) => "chrome_not_found",
+            Self::Other(_) => "error",
+        }
+    }
+
+    pub fn message(&self) -> &str {
+        match self {
+            Self::PermissionDenied(msg) | Self::NotFound(msg) | Self::Other(msg) => msg,
+        }
+    }
+}
+
+static SIGNING_MODE_CACHE: OnceLock<String> = OnceLock::new();
+
+fn is_permission_io_error(err: &std::io::Error) -> bool {
+    err.kind() == std::io::ErrorKind::PermissionDenied || matches!(err.raw_os_error(), Some(1) | Some(13))
+}
+
+fn parse_signing_mode_from_codesign(output: &str) -> &'static str {
+    let lower = output.to_ascii_lowercase();
+    if lower.contains("signature=adhoc") || lower.contains("linker-signed") {
+        return "adhoc";
+    }
+    let has_authority = lower.contains("authority=");
+    let has_team_id = lower.contains("teamidentifier=") && !lower.contains("teamidentifier=not set");
+    if has_authority || has_team_id {
+        return "signed";
+    }
+    "unknown"
+}
+
+pub fn detect_app_signing_mode() -> String {
+    SIGNING_MODE_CACHE
+        .get_or_init(|| {
+            #[cfg(target_os = "macos")]
+            {
+                let Ok(exe) = std::env::current_exe() else {
+                    return "unknown".to_string();
+                };
+                let target = exe
+                    .ancestors()
+                    .find(|p| {
+                        p.file_name()
+                            .and_then(|n| n.to_str())
+                            .map(|s| s.ends_with(".app"))
+                            .unwrap_or(false)
+                    })
+                    .map(Path::to_path_buf)
+                    .unwrap_or(exe);
+                let Ok(output) = Command::new("/usr/bin/codesign")
+                    .args(["-dvv", &target.to_string_lossy()])
+                    .output()
+                else {
+                    return "unknown".to_string();
+                };
+                let combined = format!(
+                    "{}\n{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                parse_signing_mode_from_codesign(&combined).to_string()
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                "unknown".to_string()
+            }
+        })
+        .clone()
+}
+
+pub fn get_chrome_picker_default_dir_impl() -> String {
+    let home = home_dir();
+    let candidates = [
+        home.join("Library/Application Support/Google/Chrome"),
+        home.join("Library/Application Support/Google"),
+        home.join("Library/Application Support"),
+        home.join("Library"),
+        home.clone(),
+    ];
+    for cand in candidates {
+        if let Ok(meta) = std::fs::metadata(&cand) {
+            if meta.is_dir() {
+                return cand.to_string_lossy().to_string();
+            }
+        }
+    }
+    home.to_string_lossy().to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChromeProfileInfo {
@@ -100,22 +201,82 @@ fn opt_non_empty(v: Option<&Value>) -> Option<String> {
         .map(ToString::to_string)
 }
 
-pub fn scan_chrome_profiles_impl() -> Result<Vec<ChromeProfileInfo>, String> {
-    let chrome_dir = chrome_user_data_dir();
-    let local_state_path = chrome_dir.join("Local State");
-    if !local_state_path.exists() {
-        return Ok(Vec::new());
+fn resolve_chrome_paths(selected: &Path) -> Result<(PathBuf, PathBuf), ChromeScanError> {
+    if selected.as_os_str().is_empty() {
+        return Err(ChromeScanError::Other(
+            "未选择有效的 Chrome 目录或 Local State 文件".to_string(),
+        ));
     }
-    let content = std::fs::read_to_string(&local_state_path)
-        .map_err(|e| format!("读取 Chrome Local State 失败: {e}"))?;
+    match std::fs::metadata(selected) {
+        Ok(meta) if meta.is_file() => {
+            let parent = selected
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(chrome_user_data_dir);
+            Ok((parent, selected.to_path_buf()))
+        }
+        Ok(meta) if meta.is_dir() => {
+            let direct = selected.join("Local State");
+            if direct.is_file() {
+                return Ok((selected.to_path_buf(), direct));
+            }
+            let nested = selected.join("Chrome").join("Local State");
+            if nested.is_file() {
+                return Ok((selected.join("Chrome"), nested));
+            }
+            Ok((selected.to_path_buf(), direct))
+        }
+        Ok(_) => Err(ChromeScanError::Other(
+            "所选路径既不是目录也不是文件".to_string(),
+        )),
+        Err(e) => {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                Err(ChromeScanError::NotFound(format!(
+                    "未找到所选 Chrome 路径: {e}"
+                )))
+            } else if is_permission_io_error(&e) {
+                Err(ChromeScanError::PermissionDenied(format!(
+                    "无权访问所选 Chrome 路径: {e}"
+                )))
+            } else {
+                Err(ChromeScanError::Other(format!(
+                    "访问所选 Chrome 路径失败: {e}"
+                )))
+            }
+        }
+    }
+}
+
+fn scan_chrome_profiles_in_dir(
+    chrome_dir: &Path,
+    local_state_path: &Path,
+    require_info_cache: bool,
+) -> Result<Vec<ChromeProfileInfo>, ChromeScanError> {
+    let content = std::fs::read_to_string(local_state_path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            ChromeScanError::NotFound(format!(
+                "未找到 Chrome Local State 文件: {}",
+                local_state_path.display()
+            ))
+        } else if is_permission_io_error(&e) {
+            ChromeScanError::PermissionDenied(format!("读取 Chrome Local State 失败: {e}"))
+        } else {
+            ChromeScanError::Other(format!("读取 Chrome Local State 失败: {e}"))
+        }
+    })?;
     let root: Value = serde_json::from_str(&content)
-        .map_err(|e| format!("解析 Chrome Local State 失败: {e}"))?;
+        .map_err(|e| ChromeScanError::Other(format!("解析 Chrome Local State 失败: {e}")))?;
 
     let Some(cache) = root
         .get("profile")
         .and_then(|p| p.get("info_cache"))
         .and_then(|c| c.as_object())
     else {
+        if require_info_cache {
+            return Err(ChromeScanError::Other(
+                "所选文件不是有效的 Chrome Local State 文件（未找到个人资料配置）".to_string(),
+            ));
+        }
         return Ok(Vec::new());
     };
 
@@ -140,7 +301,7 @@ pub fn scan_chrome_profiles_impl() -> Result<Vec<ChromeProfileInfo>, String> {
         let gaia_avatar = || {
             let avatar_file = opt_non_empty(obj.get("gaia_picture_file_name"))
                 .unwrap_or_else(|| "Google Profile Picture.png".to_string());
-            read_avatar_data_url(&chrome_dir, dir_name, &avatar_file)
+            read_avatar_data_url(chrome_dir, dir_name, &avatar_file)
         };
         let builtin_avatar = || {
             let icon = avatar_icon.as_deref()?;
@@ -174,6 +335,27 @@ pub fn scan_chrome_profiles_impl() -> Result<Vec<ChromeProfileInfo>, String> {
     });
 
     Ok(profiles)
+}
+
+pub fn scan_chrome_profiles_detailed() -> Result<Vec<ChromeProfileInfo>, ChromeScanError> {
+    let chrome_dir = chrome_user_data_dir();
+    let local_state_path = chrome_dir.join("Local State");
+    scan_chrome_profiles_in_dir(&chrome_dir, &local_state_path, false)
+}
+
+pub fn scan_chrome_profiles_from_path_detailed(
+    path: &Path,
+) -> Result<Vec<ChromeProfileInfo>, ChromeScanError> {
+    let (chrome_dir, local_state_path) = resolve_chrome_paths(path)?;
+    scan_chrome_profiles_in_dir(&chrome_dir, &local_state_path, true)
+}
+
+pub fn scan_chrome_profiles_impl() -> Result<Vec<ChromeProfileInfo>, String> {
+    match scan_chrome_profiles_detailed() {
+        Ok(list) => Ok(list),
+        Err(ChromeScanError::NotFound(_)) => Ok(Vec::new()),
+        Err(err) => Err(err.message().to_string()),
+    }
 }
 
 fn find_chrome_binary() -> Option<PathBuf> {
@@ -235,4 +417,110 @@ pub fn open_in_chrome_profile_impl(profile_dir: &str, url: &str) -> Result<(), S
     let mut cmd = Command::new("/usr/bin/open");
     cmd.args(["-a", "Google Chrome", "--args", &profile_arg, target_url]);
     spawn_and_reap(&mut cmd, "无法拉起 Google Chrome")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_sample_local_state(chrome_dir: &Path) {
+        std::fs::create_dir_all(chrome_dir.join("Default")).unwrap();
+        let json = serde_json::json!({
+            "profile": {
+                "info_cache": {
+                    "Default": {
+                        "name": "Work",
+                        "gaia_name": "Alex Work",
+                        "user_name": "alex.work@gmail.com",
+                        "is_using_default_name": false,
+                        "gaia_picture_file_name": "Missing Avatar.png"
+                    },
+                    "Profile 1": {
+                        "name": "Personal",
+                        "user_name": "alex.personal@gmail.com"
+                    }
+                }
+            }
+        });
+        std::fs::write(
+            chrome_dir.join("Local State"),
+            serde_json::to_string_pretty(&json).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn test_scan_chrome_profiles_from_path_supports_dir_file_and_parent() {
+        let tmp = std::env::temp_dir().join(format!("openbox-chrome-test-{}", uuid::Uuid::new_v4()));
+        let chrome_dir = tmp.join("Google/Chrome");
+        write_sample_local_state(&chrome_dir);
+
+        // 1. Direct Chrome directory (missing avatar silently degrades to None)
+        let from_dir = scan_chrome_profiles_from_path_detailed(&chrome_dir).unwrap();
+        assert_eq!(from_dir.len(), 2);
+        assert_eq!(from_dir[0].profile_dir, "Default");
+        assert_eq!(from_dir[0].avatar_data_url, None);
+        assert_eq!(from_dir[1].profile_dir, "Profile 1");
+
+        // 2. Direct Local State file
+        let from_file =
+            scan_chrome_profiles_from_path_detailed(&chrome_dir.join("Local State")).unwrap();
+        assert_eq!(from_file.len(), 2);
+
+        // 3. Parent Google directory
+        let from_parent = scan_chrome_profiles_from_path_detailed(&tmp.join("Google")).unwrap();
+        assert_eq!(from_parent.len(), 2);
+
+        // 4. Nonexistent path returns NotFound
+        let missing = scan_chrome_profiles_from_path_detailed(&tmp.join("DoesNotExist"));
+        assert!(matches!(missing, Err(ChromeScanError::NotFound(_))));
+
+        // 5. Invalid JSON or missing profile.info_cache returns Other
+        let bad_file = tmp.join("bad.json");
+        std::fs::write(&bad_file, "{}").unwrap();
+        let missing_cache = scan_chrome_profiles_from_path_detailed(&bad_file);
+        assert!(matches!(missing_cache, Err(ChromeScanError::Other(_))));
+
+        std::fs::write(&bad_file, "not-json").unwrap();
+        let bad_json = scan_chrome_profiles_from_path_detailed(&bad_file);
+        assert!(matches!(bad_json, Err(ChromeScanError::Other(_))));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_parse_signing_mode_from_codesign() {
+        assert_eq!(
+            parse_signing_mode_from_codesign(
+                "CodeDirectory v=20500 flags=0x10002(adhoc,runtime)\nSignature=adhoc\nTeamIdentifier=not set\n"
+            ),
+            "adhoc"
+        );
+        assert_eq!(
+            parse_signing_mode_from_codesign("CodeDirectory flags=0x20002(linker-signed)\n"),
+            "adhoc"
+        );
+        assert_eq!(
+            parse_signing_mode_from_codesign(
+                "Authority=Developer ID Application: Example Co (TEAM123456)\nTeamIdentifier=TEAM123456\n"
+            ),
+            "signed"
+        );
+        assert_eq!(parse_signing_mode_from_codesign(""), "unknown");
+    }
+
+    #[test]
+    fn test_is_permission_io_error() {
+        let eperm = std::io::Error::from_raw_os_error(1);
+        assert!(is_permission_io_error(&eperm));
+
+        let denied = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied");
+        assert!(is_permission_io_error(&denied));
+
+        let busy = std::io::Error::from_raw_os_error(16);
+        assert!(!is_permission_io_error(&busy));
+
+        let not_found = std::io::Error::new(std::io::ErrorKind::NotFound, "missing");
+        assert!(!is_permission_io_error(&not_found));
+    }
 }

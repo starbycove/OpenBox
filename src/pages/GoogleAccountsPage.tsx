@@ -12,6 +12,7 @@ import {
   Chrome,
   Copy,
   Edit3,
+  FolderOpen,
   Globe,
   GripVertical,
   HardDrive,
@@ -44,7 +45,9 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type {
+  AppSigningMode,
   ChromeProfileInfo,
+  ChromeSyncResult,
   GoogleAccountView,
   GoogleQuickLink,
   SaveGoogleAccountInput,
@@ -77,6 +80,43 @@ const PRESET_COLORS = [
 
 const PRESET_TAGS = ["主号", "工作", "美区", "AI", "开发", "备用"];
 const ACCOUNT_PAGE_SIZE_OPTIONS = [5, 8, 15, 30] as const;
+const CHROME_LAST_SYNC_STORAGE_KEY = "openbox-chrome-last-sync-at-v1";
+const TCC_RESET_CMD =
+  "tccutil reset SystemPolicyAllFiles com.starbycove.openbox";
+const COMMON_CHROME_PROFILE_DIRS = [
+  "Default",
+  "Profile 1",
+  "Profile 2",
+  "Profile 3",
+] as const;
+
+function hasPriorChromeSync(): boolean {
+  try {
+    return Boolean(localStorage.getItem(CHROME_LAST_SYNC_STORAGE_KEY));
+  } catch {
+    return false;
+  }
+}
+
+function markChromeSyncSucceeded(): void {
+  try {
+    localStorage.setItem(
+      CHROME_LAST_SYNC_STORAGE_KEY,
+      new Date().toISOString()
+    );
+  } catch {
+    // ignore
+  }
+}
+
+function isSafeProfileDirInput(dir: string): boolean {
+  const trimmed = dir.trim();
+  return (
+    !trimmed.includes("/") &&
+    !trimmed.includes("\\") &&
+    !trimmed.includes("..")
+  );
+}
 
 function getPageNumbers(
   current: number,
@@ -181,7 +221,11 @@ export function GoogleAccountsPage({
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [chromeProfiles, setChromeProfiles] = useState<ChromeProfileInfo[]>([]);
   const [scanningChrome, setScanningChrome] = useState(false);
-  const [chromePermError, setChromePermError] = useState<string | null>(null);
+  const [importingFromPath, setImportingFromPath] = useState(false);
+  const [chromePermGuide, setChromePermGuide] = useState<{
+    signingMode: AppSigningMode;
+    message: string | null;
+  } | null>(null);
 
   const [totpMap, setTotpMap] = useState<Record<string, TotpCodeView>>({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -220,49 +264,26 @@ export function GoogleAccountsPage({
     }
   }, []);
 
-  const loadAccountsAndChrome = useCallback(
-    async (syncChrome = true) => {
-      setLoadingAccounts(true);
-      try {
-        let permErr: string | null = null;
-        const [accs, profiles] = await Promise.all([
-          syncChrome
-            ? api.syncGoogleAccountsFromChrome().catch((err) => {
-                const msg = String(err);
-                if (/operation not permitted|os error 1/i.test(msg)) {
-                  permErr = msg;
-                }
-                return api.listGoogleAccounts();
-              })
-            : api.listGoogleAccounts(),
-          api.scanChromeProfiles().catch((err) => {
-            const msg = String(err);
-            if (/operation not permitted|os error 1/i.test(msg)) {
-              permErr = msg;
-            }
-            return [] as ChromeProfileInfo[];
-          }),
-        ]);
-        setChromePermError(permErr);
-        setAccounts(accs);
-        setChromeProfiles(profiles);
-        if (accs.some((a) => a.has_totp)) {
-          await refreshTotpCodes();
-        } else {
-          setTotpMap({});
-        }
-      } catch (e) {
-        showToast({ title: "加载 Google 账号失败", description: String(e) });
-      } finally {
-        setLoadingAccounts(false);
+  const loadAccounts = useCallback(async () => {
+    setLoadingAccounts(true);
+    try {
+      const accs = await api.listGoogleAccounts();
+      setAccounts(accs);
+      if (accs.some((a) => a.has_totp)) {
+        await refreshTotpCodes();
+      } else {
+        setTotpMap({});
       }
-    },
-    [refreshTotpCodes, showToast]
-  );
+    } catch (e) {
+      showToast({ title: "加载 Google 账号失败", description: String(e) });
+    } finally {
+      setLoadingAccounts(false);
+    }
+  }, [refreshTotpCodes, showToast]);
 
   useEffect(() => {
-    void loadAccountsAndChrome();
-  }, [loadAccountsAndChrome]);
+    void loadAccounts();
+  }, [loadAccounts]);
 
   useEffect(() => {
     onSummaryChange?.(accounts.length, 0);
@@ -323,38 +344,101 @@ export function GoogleAccountsPage({
     }
   };
 
+  const applyChromeSyncResult = useCallback(
+    async (res: ChromeSyncResult, mode: "auto" | "picker") => {
+      setAccounts(res.accounts);
+      if (res.accounts.some((a) => a.has_totp)) {
+        await refreshTotpCodes();
+      } else {
+        setTotpMap({});
+      }
+
+      if (res.error_code === "ok") {
+        setChromePermGuide(null);
+        setChromeProfiles(res.profiles);
+        markChromeSyncSucceeded();
+        showToast({
+          title:
+            res.profiles.length > 0
+              ? `${mode === "picker" ? "已从所选路径读取并同步" : "已同步并发现"} ${res.profiles.length} 个 Chrome 个人资料`
+              : "未检测到 Chrome 个人资料",
+        });
+        return;
+      }
+
+      if (res.error_code === "chrome_permission_denied") {
+        setChromePermGuide({
+          signingMode: res.signing_mode,
+          message: res.message,
+        });
+        return;
+      }
+
+      setChromePermGuide(null);
+      if (res.error_code === "chrome_not_found") {
+        setChromeProfiles([]);
+        showToast({
+          title:
+            mode === "picker"
+              ? "所选路径未找到 Local State 文件"
+              : "未检测到默认 Chrome 资料目录",
+          description:
+            "若 Chrome 资料位于其他目录，可使用「选择目录导入」或手动填写 Profile 目录名",
+        });
+        return;
+      }
+
+      showToast({
+        title: "同步 Chrome 资料失败",
+        description:
+          res.message || "请检查所选路径是否为有效的 Chrome 资料目录",
+      });
+    },
+    [refreshTotpCodes, showToast]
+  );
+
   const handleScanChrome = async () => {
+    if (scanningChrome || importingFromPath) return;
     setScanningChrome(true);
     try {
-      const [accs, profiles] = await Promise.all([
-        api.syncGoogleAccountsFromChrome().catch(() => null),
-        api.scanChromeProfiles(),
-      ]);
-      setChromePermError(null);
-      if (accs) {
-        setAccounts(accs);
-      }
-      setChromeProfiles(profiles);
-      showToast({
-        title:
-          profiles.length > 0
-            ? `已同步并发现 ${profiles.length} 个 Chrome 个人资料`
-            : "未检测到本地 Chrome 个人资料",
-      });
+      const res = await api.syncGoogleAccountsFromChrome();
+      await applyChromeSyncResult(res, "auto");
     } catch (e) {
-      const msg = String(e);
-      if (/operation not permitted|os error 1/i.test(msg)) {
-        setChromePermError(msg);
-      }
-      showToast({ title: "扫描 Chrome 失败", description: msg });
+      showToast({ title: "同步 Chrome 失败", description: String(e) });
     } finally {
       setScanningChrome(false);
     }
   };
 
+  const handleImportFromChromeDialog = async (
+    mode: "directory" | "file" = "directory"
+  ) => {
+    if (scanningChrome || importingFromPath) return;
+    setImportingFromPath(true);
+    try {
+      const defaultDir = await api
+        .getChromePickerDefaultDir()
+        .catch(() => undefined);
+      const picked =
+        mode === "file"
+          ? await api.pickChromeLocalStateFileDialog(defaultDir)
+          : await api.pickChromeDirectoryDialog(defaultDir);
+      if (!picked) return;
+      const res = await api.syncGoogleAccountsFromChromePath(picked);
+      await applyChromeSyncResult(res, "picker");
+    } catch (e) {
+      showToast({
+        title: "从所选路径导入 Chrome 失败",
+        description: String(e),
+      });
+    } finally {
+      setImportingFromPath(false);
+    }
+  };
+
   const handleRefreshAll = async () => {
-    await loadAccountsAndChrome(true);
-    showToast({ title: "已刷新并同步 Chrome 资料" });
+    await loadAccounts();
+    showToast({ title: "已刷新本地账号与验证码" });
   };
 
   const unimportedProfiles = useMemo(() => {
@@ -382,7 +466,7 @@ export function GoogleAccountsPage({
         avatar_data_url: cp.avatar_data_url,
         custom_links: [],
       });
-      await loadAccountsAndChrome(false);
+      await loadAccounts();
       showToast({ title: `已导入 Chrome 账号 ${cp.name}` });
     } catch (e) {
       showToast({ title: "导入失败", description: String(e) });
@@ -410,7 +494,7 @@ export function GoogleAccountsPage({
         // skip duplicate/invalid
       }
     }
-    await loadAccountsAndChrome(false);
+    await loadAccounts();
     showToast({
       title:
         imported > 0
@@ -467,6 +551,11 @@ export function GoogleAccountsPage({
       setFormError("请输入有效的 Google 邮箱地址");
       return;
     }
+    const profileDirTrimmed = form.chromeProfileDir.trim();
+    if (profileDirTrimmed && !isSafeProfileDirInput(profileDirTrimmed)) {
+      setFormError("Chrome Profile 目录名不能包含斜杠或 ..");
+      return;
+    }
     setSavingForm(true);
     try {
       const tags = form.tagsText
@@ -479,8 +568,8 @@ export function GoogleAccountsPage({
         label: form.label.trim() || email.split("@")[0],
         tags,
         color: form.color,
-        chrome_profile_dir: form.chromeProfileDir || null,
-        chrome_profile_name: form.chromeProfileName || null,
+        chrome_profile_dir: profileDirTrimmed || null,
+        chrome_profile_name: form.chromeProfileName.trim() || null,
         avatar_data_url: form.avatarDataUrl || null,
         recovery_email: form.recoveryEmail.trim() || null,
         subscription_note: form.subscriptionNote.trim() || null,
@@ -493,7 +582,7 @@ export function GoogleAccountsPage({
       };
       await api.saveGoogleAccount(payload);
       setModalOpen(false);
-      await loadAccountsAndChrome(false);
+      await loadAccounts();
       showToast({ title: form.id ? "账号已更新" : "已添加 Google 账号" });
     } catch (e) {
       setFormError(String(e));
@@ -505,7 +594,7 @@ export function GoogleAccountsPage({
   const handleDeleteAccount = async (acc: GoogleAccountView) => {
     try {
       await api.deleteGoogleAccount(acc.id);
-      await loadAccountsAndChrome(false);
+      await loadAccounts();
       showToast({ title: `已移除账号 ${acc.email}` });
     } catch (e) {
       showToast({ title: "删除失败", description: String(e) });
@@ -621,6 +710,13 @@ export function GoogleAccountsPage({
     selectedTag === "all" &&
     accounts.length > 1;
 
+  const isStaleChromeAuth = Boolean(
+    chromePermGuide &&
+      chromePermGuide.signingMode === "adhoc" &&
+      (hasPriorChromeSync() ||
+        accounts.some((a) => Boolean(a.chrome_profile_dir)))
+  );
+
   return (
     <div className="flex h-full flex-col">
       {/* Unified Frosted Top Bar */}
@@ -641,11 +737,11 @@ export function GoogleAccountsPage({
           <Button
             size="sm"
             variant="outline"
-            disabled={scanningChrome}
+            disabled={scanningChrome || importingFromPath}
             onClick={handleScanChrome}
           >
             {scanningChrome ? <Spinner /> : <Chrome className="h-3.5 w-3.5" />}
-            扫描 Chrome
+            从 Chrome 同步
           </Button>
           <Button size="sm" variant="outline" onClick={handleRefreshAll}>
             <RefreshCw className="h-3.5 w-3.5" />
@@ -661,26 +757,92 @@ export function GoogleAccountsPage({
       {/* Main Scroll Content */}
       <div className="flex-1 overflow-y-auto px-6 py-5">
         <div className="mx-auto max-w-5xl space-y-5">
-          {/* macOS Full Disk Access Guidance */}
-          {chromePermError && (
-            <Alert variant="warning">
+          {/* macOS Full Disk Access Guidance (only shown after manual sync is blocked) */}
+          {chromePermGuide && (
+            <Alert variant="warning" className="relative pr-9">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-1 flex-col gap-3">
                 <div>
-                  <AlertTitle>需要授予 OpenBox「完全磁盘访问权限」</AlertTitle>
+                  <AlertTitle>
+                    {isStaleChromeAuth
+                      ? "应用签名已更新，需要重新授权或改用免权限目录导入"
+                      : "需要授权读取 Chrome 资料目录（支持免「完全磁盘访问权限」导入）"}
+                  </AlertTitle>
                   <AlertDescription>
-                    macOS 拦截了读取 Chrome 资料目录（更新签名后需重新勾选）。请前往「系统设置 → 隐私与安全性 → 完全磁盘访问权限」，移除旧条目并重新添加 OpenBox 后重启应用。
+                    {isStaleChromeAuth
+                      ? "当前版本采用临时签名，更新后系统设置里的「完全磁盘访问权限」开关虽仍显示开启，但旧签名授权已失配。推荐直接点击下方「选择 Chrome 目录导入」立即完成同步（无需重启）；如需恢复一键直扫，请先移除旧条目或运行重置命令后再重新勾选。"
+                      : "macOS 拦截了跨应用直接读取 Chrome 资料目录。你可以直接点击下方「选择 Chrome 目录导入」通过系统安全选框完成授权（无需开启全局「完全磁盘访问权限」、无需重启应用），或在添加账号时手动填写 Profile 目录名。"}
                   </AlertDescription>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="shrink-0 bg-card"
-                  onClick={() => void api.openSystemPane("full_disk_access")}
-                >
-                  去系统设置授权
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    disabled={importingFromPath || scanningChrome}
+                    onClick={() => void handleImportFromChromeDialog("directory")}
+                  >
+                    {importingFromPath ? (
+                      <Spinner />
+                    ) : (
+                      <FolderOpen className="h-3.5 w-3.5" />
+                    )}
+                    选择 Chrome 目录导入（免完全磁盘访问）
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="bg-card"
+                    disabled={importingFromPath || scanningChrome}
+                    onClick={() => void handleImportFromChromeDialog("file")}
+                  >
+                    选择 Local State 文件
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="bg-card"
+                    disabled={scanningChrome || importingFromPath}
+                    onClick={() => void handleScanChrome()}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    重试同步
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="bg-card"
+                    onClick={() =>
+                      void handleCopy(
+                        "tcc-reset-cmd",
+                        TCC_RESET_CMD,
+                        "权限重置命令"
+                      )
+                    }
+                  >
+                    {copiedKey === "tcc-reset-cmd" ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-500" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    复制重置命令
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="bg-card"
+                    onClick={() => void api.openSystemPane("full_disk_access")}
+                  >
+                    去系统设置授权
+                  </Button>
+                </div>
               </div>
+              <button
+                type="button"
+                aria-label="关闭权限提示"
+                onClick={() => setChromePermGuide(null)}
+                className="absolute top-3 right-3 rounded-md p-1 text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </Alert>
           )}
           {/* Newly discovered Chrome profiles banner */}
@@ -830,10 +992,26 @@ export function GoogleAccountsPage({
                     支持一键隔离浏览器启动、本地 2FA 验证码与快捷服务直达。
                   </p>
                 </div>
-                <div className="flex items-center gap-2 pt-1">
-                  <Button size="sm" variant="outline" onClick={handleScanChrome}>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={scanningChrome || importingFromPath}
+                    onClick={handleScanChrome}
+                  >
                     <Chrome className="h-3.5 w-3.5" />
-                    扫描 Chrome 账号
+                    从 Chrome 同步账号
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={scanningChrome || importingFromPath}
+                    onClick={() =>
+                      void handleImportFromChromeDialog("directory")
+                    }
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    选择目录导入
                   </Button>
                   <Button size="sm" onClick={openAddModal}>
                     <Plus className="h-3.5 w-3.5" />
@@ -1357,25 +1535,96 @@ export function GoogleAccountsPage({
               )}
 
               {/* Chrome Profile Binding */}
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <label className="font-medium text-foreground">
                   绑定本机 Chrome 个人资料（可选，实现一键隔离窗口直达）
                 </label>
-                <select
-                  value={form.chromeProfileDir}
-                  onChange={(e) =>
-                    handleSelectChromeProfileInForm(e.target.value)
-                  }
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs text-foreground"
-                >
-                  <option value="">不绑定（使用系统默认浏览器打开）</option>
-                  {chromeProfiles.map((cp) => (
-                    <option key={cp.profile_dir} value={cp.profile_dir}>
-                      {cp.name}
-                      {cp.email ? ` (${cp.email})` : ""} — [{cp.profile_dir}]
+                {chromeProfiles.length > 0 && (
+                  <select
+                    value={
+                      chromeProfiles.some(
+                        (cp) => cp.profile_dir === form.chromeProfileDir
+                      )
+                        ? form.chromeProfileDir
+                        : ""
+                    }
+                    onChange={(e) =>
+                      handleSelectChromeProfileInForm(e.target.value)
+                    }
+                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs text-foreground"
+                  >
+                    <option value="">
+                      从已同步 Chrome 资料选择（或下方手动填写目录名）
                     </option>
-                  ))}
-                </select>
+                    {chromeProfiles.map((cp) => (
+                      <option key={cp.profile_dir} value={cp.profile_dir}>
+                        {cp.name}
+                        {cp.email ? ` (${cp.email})` : ""} — [{cp.profile_dir}]
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <Input
+                  value={form.chromeProfileDir}
+                  onChange={(e) => {
+                    const nextDir = e.target.value;
+                    setForm((f) => ({
+                      ...f,
+                      chromeProfileDir: nextDir,
+                      chromeProfileName:
+                        nextDir.trim() === ""
+                          ? ""
+                          : f.chromeProfileName &&
+                              f.chromeProfileName !== f.chromeProfileDir
+                            ? f.chromeProfileName
+                            : "",
+                    }));
+                  }}
+                  placeholder="手动填写 Chrome Profile 目录名，如 Default、Profile 1（留空用默认浏览器）"
+                />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {COMMON_CHROME_PROFILE_DIRS.map((dir) => {
+                    const active = form.chromeProfileDir.trim() === dir;
+                    return (
+                      <button
+                        key={dir}
+                        type="button"
+                        onClick={() =>
+                          setForm((f) => ({
+                            ...f,
+                            chromeProfileDir: dir,
+                            chromeProfileName:
+                              chromeProfiles.find((p) => p.profile_dir === dir)
+                                ?.name || "",
+                          }))
+                        }
+                        className={cn(
+                          "rounded-full border px-2 py-0.5 text-[11px] cursor-pointer",
+                          active
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {dir}
+                      </button>
+                    );
+                  })}
+                  {form.chromeProfileDir.trim() && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((f) => ({
+                          ...f,
+                          chromeProfileDir: "",
+                          chromeProfileName: "",
+                        }))
+                      }
+                      className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      清除绑定
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

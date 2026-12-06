@@ -190,6 +190,11 @@ fn is_user_cancelled_auth(stderr: &str) -> bool {
     stderr.contains("-128") || lower.contains("user canceled") || stderr.contains("用户已取消")
 }
 
+fn is_admin_permission_blocked(admin_stderr: &str) -> bool {
+    let lower = admin_stderr.to_ascii_lowercase();
+    lower.contains("operation not permitted") || admin_stderr.contains("EPERM")
+}
+
 fn expand_tilde_path(raw: &str) -> PathBuf {
     let trimmed = raw.trim();
     if trimmed == "~" {
@@ -765,8 +770,7 @@ pub async fn remove_app_quarantine(app_path: String) -> Result<QuarantineFixResu
     if is_user_cancelled_auth(&admin_stderr) {
         return Err("已取消管理员授权，未能解除该应用的隔离属性".to_string());
     }
-    if admin_stderr.contains("Operation not permitted") || stderr.contains("Operation not permitted")
-    {
+    if is_admin_permission_blocked(&admin_stderr) {
         return Err(
             "权限被 macOS 系统保护拦截，请在「系统设置 → 隐私与安全性 → App 管理 / 完全磁盘访问权限」中允许 OpenBox 后重试"
                 .to_string(),
@@ -994,5 +998,15 @@ mod tests {
         .is_err());
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn admin_permission_blocked_checks_only_final_stderr() {
+        assert!(is_admin_permission_blocked(
+            "xattr: /Applications/Foo.app: Operation not permitted"
+        ));
+        assert!(is_admin_permission_blocked("EPERM: denied"));
+        assert!(!is_admin_permission_blocked("xattr: No such file or directory"));
+        assert!(!is_admin_permission_blocked(""));
     }
 }
