@@ -616,7 +616,7 @@
       <section class="hero">
         <div class="glow"></div>
         <div class="container">
-          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.4 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
+          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.5 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
           <h1>
             不用敲一行命令，<br />
             <span class="gradient-text">优雅掌控你的 Mac 软件、Dock 与系统设置</span>
@@ -692,7 +692,7 @@
                       9 大统一分类 · 局域网加速中 (192.168.1.105:1082 · 42 ms)
                     </div>
                   </div>
-                  <span class="pill blue">Brew 就绪 · arm64 · v0.0.4</span>
+                  <span class="pill blue">Brew 就绪 · arm64 · v0.0.5</span>
                 </div>
                 <div class="mock-grid">
                   <div class="mock-card">
@@ -797,11 +797,11 @@
                   原生适配搭载 Apple M 系列芯片的 MacBook Air、MacBook Pro、Mac mini、iMac 与 Mac Studio。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-arm64">版本：v0.0.4</span>
+                  <span id="card-ver-arm64">版本：v0.0.5</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-arm64">OpenBox_0.0.4_aarch64.dmg</span>
+                  <span id="card-size-arm64">OpenBox_0.0.5_aarch64.dmg</span>
                 </div>
               </div>
               <a
@@ -826,11 +826,11 @@
                   适配 2020 年及更早搭载 Intel 处理器的 Mac 设备。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-x64">版本：v0.0.4</span>
+                  <span id="card-ver-x64">版本：v0.0.5</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-x64">OpenBox_0.0.4_x64.dmg</span>
+                  <span id="card-size-x64">OpenBox_0.0.5_x64.dmg</span>
                 </div>
               </div>
               <a
@@ -868,8 +868,36 @@
             <div class="release-card">
               <div class="release-head">
                 <div class="release-tag">
+                  <span>v0.0.5</span>
+                  <span class="pill blue">最新正式版 · 免 FDA 同步与权限加固</span>
+                </div>
+                <span class="release-date">2026-12-06 · <a href="https://github.com/starbycove/OpenBox/releases/tag/v0.0.5" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
+              </div>
+              <div class="release-cols">
+                <div class="release-group">
+                  <h4>🔄 按需扫描与原生免 FDA 导入</h4>
+                  <ul>
+                    <li>消除更新后重复弹出完全磁盘访问权限提示：打开「Google 账号」页、切回及增删改账号仅读本地缓存，改为按需点击「从 Chrome 同步」时单次扫描。</li>
+                    <li>新增原生文件/目录选择框（<code>NSOpenPanel</code>）免 FDA 导入：同步遇 macOS TCC 拦截时，可直接选择 Chrome 目录或 <code>Local State</code> 文件单次授权导入，无需开启全局完全磁盘访问权限、无需重启应用。</li>
+                    <li>账号表单支持手动填写 <code>profile_dir</code> 兜底，免受系统权限限制。</li>
+                  </ul>
+                </div>
+                <div class="release-group">
+                  <h4>🛡️ 精准权限诊断与安全加固</h4>
+                  <ul>
+                    <li>以结构化错误码取代正则误判与 <code>.exists()</code> 漏判，权限提示卡支持可关闭引导与一键复制 <code>tccutil</code> 重置命令。</li>
+                    <li>修复 Keychain 主密钥读取逻辑，仅在退出码 <code>44</code>（条目确实不存在）时新建密钥，防止异常或权限受阻时覆盖已有密钥。</li>
+                    <li>收紧「快捷调优」模块权限报错归因，避免非 TCC 异常误触发完全磁盘访问权限提示。</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div class="release-card">
+              <div class="release-head">
+                <div class="release-tag">
                   <span>v0.0.4</span>
-                  <span class="pill blue">最新正式版 · 菜单栏快捷面板与系统调优</span>
+                  <span class="pill">菜单栏快捷面板与系统调优</span>
                 </div>
                 <span class="release-date">2026-12-06 · <a href="https://github.com/starbycove/OpenBox/releases/tag/v0.0.4" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
               </div>
@@ -1052,7 +1080,7 @@
           const res = await fetch("https://api.github.com/repos/starbycove/OpenBox/releases/latest");
           if (!res.ok) return;
           const data = await res.json();
-          const tag = data.tag_name || "v0.0.4";
+          const tag = data.tag_name || "v0.0.5";
           const badge = document.getElementById("hero-badge");
           if (badge) {
             badge.textContent = `✦ 最新正式版 ${tag} · Tauri v2 + React 19 + shadcn/ui + Rust`;
