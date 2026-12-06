@@ -493,7 +493,7 @@ pub async fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
             .map_err(|e| format!("创建 LaunchAgents 目录失败: {e}"))?;
     }
 
-    let app_bundle_exe = PathBuf::from("/Applications/OpenBox.app/Contents/MacOS/open-box");
+    let app_bundle_exe = PathBuf::from("/Applications/OpenBox.app/Contents/MacOS/openbox");
     let exe_path = if app_bundle_exe.exists() {
         app_bundle_exe
     } else {
@@ -561,7 +561,9 @@ fn select_matching_dmg_asset<'a>(
 
 fn validate_update_download_url(url: &str) -> Result<(), String> {
     let trimmed = url.trim();
-    let allowed = trimmed.starts_with("https://github.com/starbycove/open-box/releases/download/")
+    let lower = trimmed.to_ascii_lowercase();
+    let allowed = lower.starts_with("https://github.com/starbycove/openbox/releases/download/")
+        || lower.starts_with("https://github.com/starbycove/open-box/releases/download/")
         || trimmed.starts_with("https://objects.githubusercontent.com/");
     if !allowed || !trimmed.to_ascii_lowercase().contains(".dmg") {
         return Err("更新包下载地址不在官方白名单内，已拒绝下载".to_string());
@@ -619,7 +621,7 @@ pub async fn check_app_update() -> Result<UpdateCheckResult, String> {
         .map_err(|e| e.to_string())?;
 
     let resp = client
-        .get("https://api.github.com/repos/starbycove/open-box/releases/latest")
+        .get("https://api.github.com/repos/starbycove/OpenBox/releases/latest")
         .send()
         .await
         .map_err(|e| format!("检查更新失败: {e}"))?;
@@ -814,7 +816,10 @@ async fn run_self_update_inner(app: &AppHandle, download_url: &str) -> Result<()
         if !plist_text.contains("com.starbycove.openbox") {
             return Err("安装包标识符校验不匹配，已中止更新".to_string());
         }
-        if !src_app.join("Contents/MacOS/open-box").is_file() {
+        // Binary was "open-box" up to v0.0.1, "openbox" afterwards.
+        if !src_app.join("Contents/MacOS/openbox").is_file()
+            && !src_app.join("Contents/MacOS/open-box").is_file()
+        {
             return Err("更新包缺少主程序二进制文件".to_string());
         }
 
@@ -1146,12 +1151,12 @@ mod tests {
         let assets = vec![
             ReleaseAssetResp {
                 name: "OpenBox_0.0.5_aarch64.dmg".to_string(),
-                browser_download_url: "https://github.com/starbycove/open-box/releases/download/v0.0.5/OpenBox_0.0.5_aarch64.dmg".to_string(),
+                browser_download_url: "https://github.com/starbycove/OpenBox/releases/download/v0.0.5/OpenBox_0.0.5_aarch64.dmg".to_string(),
                 size: 5_200_000,
             },
             ReleaseAssetResp {
                 name: "OpenBox_0.0.5_x64.dmg".to_string(),
-                browser_download_url: "https://github.com/starbycove/open-box/releases/download/v0.0.5/OpenBox_0.0.5_x64.dmg".to_string(),
+                browser_download_url: "https://github.com/starbycove/OpenBox/releases/download/v0.0.5/OpenBox_0.0.5_x64.dmg".to_string(),
                 size: 5_400_000,
             },
         ];
@@ -1168,12 +1173,12 @@ mod tests {
     #[test]
     fn test_validate_update_download_url() {
         assert!(validate_update_download_url(
-            "https://github.com/starbycove/open-box/releases/download/v0.0.5/OpenBox_0.0.5_aarch64.dmg"
+            "https://github.com/starbycove/OpenBox/releases/download/v0.0.5/OpenBox_0.0.5_aarch64.dmg"
         )
         .is_ok());
         assert!(validate_update_download_url("https://evil.example.com/OpenBox.dmg").is_err());
         assert!(validate_update_download_url(
-            "https://github.com/starbycove/open-box/releases/download/v0.0.5/script.sh"
+            "https://github.com/starbycove/OpenBox/releases/download/v0.0.5/script.sh"
         )
         .is_err());
     }

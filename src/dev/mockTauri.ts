@@ -74,7 +74,7 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     current_version: __APP_VERSION__,
     latest_version: __APP_VERSION__,
     has_update: false,
-    release_url: "https://github.com/starbycove/open-box/releases",
+    release_url: "https://github.com/starbycove/OpenBox/releases",
   }),
   list_google_accounts: () => [],
   load_profile: () => profile,

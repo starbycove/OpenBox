@@ -440,8 +440,8 @@ pub async fn fetch_featured_catalog(force_refresh: Option<bool>) -> Result<serde
     let text = fetch_json_with_fallback(
         &client,
         &[
-            "https://cdn.jsdelivr.net/gh/starbycove/open-box@main/catalog/featured.json",
-            "https://raw.githubusercontent.com/starbycove/open-box/main/catalog/featured.json",
+            "https://cdn.jsdelivr.net/gh/starbycove/OpenBox@main/catalog/featured.json",
+            "https://raw.githubusercontent.com/starbycove/OpenBox/main/catalog/featured.json",
         ],
         &cache_file,
         force_refresh.unwrap_or(false),

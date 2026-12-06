@@ -8,13 +8,13 @@
   </p>
 
   <p>
-    <a href="https://github.com/starbycove/open-box/releases/latest">
-      <img src="https://img.shields.io/github/v/release/starbycove/open-box?style=flat-square&logo=github&color=2563eb" alt="Latest Release" />
+    <a href="https://github.com/starbycove/OpenBox/releases/latest">
+      <img src="https://img.shields.io/github/v/release/starbycove/OpenBox?style=flat-square&logo=github&color=2563eb" alt="Latest Release" />
     </a>
-    <a href="https://github.com/starbycove/open-box/actions/workflows/release.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/starbycove/open-box/release.yml?style=flat-square&logo=githubactions&label=Release%20CI" alt="Release CI" />
+    <a href="https://github.com/starbycove/OpenBox/actions/workflows/release.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/starbycove/OpenBox/release.yml?style=flat-square&logo=githubactions&label=Release%20CI" alt="Release CI" />
     </a>
-    <a href="https://github.com/starbycove/open-box/releases/latest">
+    <a href="https://github.com/starbycove/OpenBox/releases/latest">
       <img src="https://img.shields.io/badge/platform-macOS%2012%2B%20(arm64%20%26%20x64)-111827?style=flat-square&logo=apple" alt="Platform" />
     </a>
     <a href="https://v2.tauri.app/">
@@ -23,19 +23,19 @@
     <a href="https://www.rust-lang.org/">
       <img src="https://img.shields.io/badge/Rust-2021-f97316?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
     </a>
-    <a href="https://github.com/starbycove/open-box/blob/main/LICENSE">
+    <a href="https://github.com/starbycove/OpenBox/blob/main/LICENSE">
       <img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="License" />
     </a>
   </p>
 
   <p>
-    <a href="#-为什么选择-open-box">设计初衷</a> ·
+    <a href="#-为什么选择-openbox">设计初衷</a> ·
     <a href="#-核心功能矩阵">核心功能</a> ·
     <a href="#-下载与安装">下载安装</a> ·
     <a href="#-系统架构">系统架构</a> ·
     <a href="#-本地开发与构建">源码构建</a> ·
     <a href="#-常见问题-faq">常见问题</a> ·
-    <a href="https://starbycove.github.io/open-box/">官方网站</a>
+    <a href="https://starbycove.github.io/OpenBox/">官方网站</a>
   </p>
 </div>
 
@@ -83,7 +83,7 @@ OpenBox 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备�
 
 ### 1. 下载安装包
 
-前往 [**GitHub Releases**](https://github.com/starbycove/open-box/releases/latest) 下载对应你 Mac 芯片架构的安装包：
+前往 [**GitHub Releases**](https://github.com/starbycove/OpenBox/releases/latest) 下载对应你 Mac 芯片架构的安装包：
 
 | Mac 芯片类型 | 适用机型 | 推荐下载文件 |
 | :--- | :--- | :--- |
@@ -167,8 +167,8 @@ flowchart LR
 
 ```bash
 # 1. 克隆仓库
-git clone https://github.com/starbycove/open-box.git
-cd open-box
+git clone https://github.com/starbycove/OpenBox.git
+cd OpenBox
 
 # 2. 安装前端依赖
 pnpm install
@@ -193,7 +193,7 @@ pnpm tauri build
 ### 目录结构
 
 ```text
-open-box/
+OpenBox/
 ├── .github/workflows/
 │   ├── release.yml                # Tag 触发的双架构 (arm64 + x64) macOS 自动打包与发版流水线
 │   └── pages.yml                  # GitHub Pages 官网自动部署流水线
@@ -277,7 +277,7 @@ open-box/
 
 ## 🤝 参与贡献
 
-欢迎通过 [Issues](https://github.com/starbycove/open-box/issues) 反馈 Bug 或提出新软件收录建议，也欢迎提交 Pull Request：
+欢迎通过 [Issues](https://github.com/starbycove/OpenBox/issues) 反馈 Bug 或提出新软件收录建议，也欢迎提交 Pull Request：
 
 1. Fork 本仓库并创建特性分支（`git checkout -b feat/your-feature`）
 2. 确保前端与 Rust 均无编译警告（`pnpm build && cargo check --manifest-path src-tauri/Cargo.toml`）
@@ -287,4 +287,4 @@ open-box/
 
 ## 📄 开源协议
 
-本项目基于 [**MIT License**](https://github.com/starbycove/open-box/blob/main/LICENSE) 开源，免费供个人与商业使用。
+本项目基于 [**MIT License**](https://github.com/starbycove/OpenBox/blob/main/LICENSE) 开源，免费供个人与商业使用。

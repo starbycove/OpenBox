@@ -607,7 +607,7 @@
           <a href="#download">下载安装</a>
           <a href="#changelog">版本更新</a>
           <a href="#faq">常见问题</a>
-          <a href="https://github.com/starbycove/open-box" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://github.com/starbycove/OpenBox" target="_blank" rel="noreferrer">GitHub</a>
         </nav>
       </div>
     </header>
@@ -628,7 +628,7 @@
             <a
               id="hero-dl-arm64"
               class="btn btn-primary"
-              href="https://github.com/starbycove/open-box/releases/latest"
+              href="https://github.com/starbycove/OpenBox/releases/latest"
               target="_blank"
               rel="noreferrer"
             >
@@ -637,7 +637,7 @@
             <a
               id="hero-dl-x64"
               class="btn btn-secondary"
-              href="https://github.com/starbycove/open-box/releases/latest"
+              href="https://github.com/starbycove/OpenBox/releases/latest"
               target="_blank"
               rel="noreferrer"
             >
@@ -645,7 +645,7 @@
             </a>
             <a
               class="btn btn-secondary"
-              href="https://github.com/starbycove/open-box"
+              href="https://github.com/starbycove/OpenBox"
               target="_blank"
               rel="noreferrer"
             >
@@ -808,7 +808,7 @@
                 id="card-dl-arm64"
                 class="btn btn-primary"
                 style="justify-content: center"
-                href="https://github.com/starbycove/open-box/releases/latest"
+                href="https://github.com/starbycove/OpenBox/releases/latest"
                 target="_blank"
                 rel="noreferrer"
               >
@@ -837,7 +837,7 @@
                 id="card-dl-x64"
                 class="btn btn-secondary"
                 style="justify-content: center"
-                href="https://github.com/starbycove/open-box/releases/latest"
+                href="https://github.com/starbycove/OpenBox/releases/latest"
                 target="_blank"
                 rel="noreferrer"
               >
@@ -871,7 +871,7 @@
                   <span>v0.0.1</span>
                   <span class="pill blue">最新正式版 · OpenBox 首发</span>
                 </div>
-                <span class="release-date">2026-12-05 · <a href="https://github.com/starbycove/open-box/releases/tag/v0.0.1" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
+                <span class="release-date">2026-12-05 · <a href="https://github.com/starbycove/OpenBox/releases/tag/v0.0.1" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
               </div>
               <div class="release-cols">
                 <div class="release-group">
@@ -947,11 +947,11 @@
     <footer>
       <div class="container">
         OpenBox · Built with Tauri v2, React 19, shadcn/ui & Rust ·
-        <a href="https://github.com/starbycove/open-box/releases" target="_blank" rel="noreferrer" style="text-decoration: underline">
+        <a href="https://github.com/starbycove/OpenBox/releases" target="_blank" rel="noreferrer" style="text-decoration: underline">
           Releases
         </a>
         ·
-        <a href="https://github.com/starbycove/open-box" target="_blank" rel="noreferrer" style="text-decoration: underline">
+        <a href="https://github.com/starbycove/OpenBox" target="_blank" rel="noreferrer" style="text-decoration: underline">
           GitHub
         </a>
       </div>
@@ -970,7 +970,7 @@
       // Auto-sync latest version & direct .dmg download links from GitHub Releases API
       (async function syncLatestRelease() {
         try {
-          const res = await fetch("https://api.github.com/repos/starbycove/open-box/releases/latest");
+          const res = await fetch("https://api.github.com/repos/starbycove/OpenBox/releases/latest");
           if (!res.ok) return;
           const data = await res.json();
           const tag = data.tag_name || "v0.0.1";
