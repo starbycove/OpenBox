@@ -3,23 +3,25 @@ import { emit, listen } from "@tauri-apps/api/event";
 import {
   AlertCircle,
   ArrowUpRight,
-  Check,
+  Chrome,
   Coffee,
-  Copy,
-  KeyRound,
-  Mail,
   Mouse,
   Package,
   Power,
   QrCode,
-  RefreshCw,
   Rocket,
   SlidersHorizontal,
   Zap,
 } from "lucide-react";
 import { api } from "@/api";
+import { GoogleServiceIcon } from "@/components/GoogleServiceIcons";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  GOOGLE_BUILTIN_SERVICES,
+  buildGoogleServiceUrl,
+  type GoogleBuiltinService,
+} from "@/lib/googleServices";
 import {
   THEME_CHANGED_EVENT,
   THEME_STORAGE_KEY,
@@ -32,63 +34,15 @@ import type {
   GoogleAccountView,
   LanServerStatus,
   MacTweaksStatus,
-  MailSummary,
   NavTab,
   ProxyConfig,
   ThemeMode,
-  TotpCodeView,
   TrayTaskSummary,
 } from "@/types";
-
-const GMAIL_CACHE_KEY = "openbox-tray-gmail-codes-cache-v1";
-
-interface CachedGmailCodes {
-  fetchedAt: string;
-  codes: MailSummary[];
-}
-
-function readCachedGmailCodes(): CachedGmailCodes | null {
-  try {
-    const raw = localStorage.getItem(GMAIL_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as CachedGmailCodes;
-    if (!Array.isArray(parsed.codes)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function writeCachedGmailCodes(data: CachedGmailCodes): void {
-  try {
-    localStorage.setItem(GMAIL_CACHE_KEY, JSON.stringify(data));
-  } catch {
-    // ignore
-  }
-}
-
-function formatTotpCode(code: string): string {
-  if (code.length === 6) return `${code.slice(0, 3)} ${code.slice(3)}`;
-  if (code.length === 8) return `${code.slice(0, 4)} ${code.slice(4)}`;
-  return code;
-}
 
 function shortProxyLabel(url: string | null | undefined): string {
   if (!url) return "未配置";
   return url.replace(/^[a-z0-9]+:\/\//i, "").replace(/\/+$/, "");
-}
-
-function formatTimeShort(iso: string): string {
-  try {
-    const d = new Date(iso);
-    return d.toLocaleTimeString("zh-CN", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
-  } catch {
-    return "";
-  }
 }
 
 export function TrayPopover() {
@@ -109,78 +63,58 @@ export function TrayPopover() {
   const [lanStatus, setLanStatus] = useState<LanServerStatus | null>(null);
   const [tweaks, setTweaks] = useState<MacTweaksStatus | null>(null);
   const [accounts, setAccounts] = useState<GoogleAccountView[]>([]);
-  const [totpMap, setTotpMap] = useState<Record<string, TotpCodeView>>({});
-  const [gmailCache, setGmailCache] = useState<CachedGmailCodes | null>(() =>
-    readCachedGmailCodes()
-  );
-  const [gmailLoading, setGmailLoading] = useState(false);
-  const [gmailError, setGmailError] = useState<string | null>(null);
   const [taskSummary, setTaskSummary] = useState<TrayTaskSummary | null>(null);
   const [busyToggle, setBusyToggle] = useState<string | null>(null);
+  const [launchingKey, setLaunchingKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [previewHideAccounts, setPreviewHideAccounts] = useState(false);
+  const [previewLastAction, setPreviewLastAction] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const lastReportedHeightRef = useRef(0);
-  const totpFetchingRef = useRef(false);
-  const copiedTimerRef = useRef<number | null>(null);
+  const lastRefreshAtRef = useRef(0);
 
   useEffect(() => {
     applyThemeToDom(theme);
   }, [theme]);
 
-  const refreshTotp = useCallback(async () => {
-    if (totpFetchingRef.current) return;
-    totpFetchingRef.current = true;
-    try {
-      const list = await api.getTotpCodes();
-      const map: Record<string, TotpCodeView> = {};
-      for (const item of list) {
-        map[item.account_id] = item;
-      }
-      setTotpMap(map);
-    } catch {
-      // ignore
-    } finally {
-      totpFetchingRef.current = false;
-    }
-  }, []);
-
   const refreshAllData = useCallback(async () => {
+    const now = Date.now();
+    if (now - lastRefreshAtRef.current < 150) return;
+    lastRefreshAtRef.current = now;
     try {
       const [proxy, lan, macTweaks, accList] = await Promise.all([
         api.getProxyConfig().catch(() => null),
         api.getLanServerStatus().catch(() => null),
         api.getMacTweaks().catch(() => null),
-        api.listGoogleAccounts().catch(() => [] as GoogleAccountView[]),
+        api.listGoogleAccounts().catch(() => null),
       ]);
       if (proxy) setProxyConfig(proxy);
       if (lan) setLanStatus(lan);
       if (macTweaks) setTweaks(macTweaks);
-      setAccounts(accList);
-      if (accList.some((a) => a.has_totp)) {
-        void refreshTotp();
-      } else {
-        setTotpMap({});
-      }
+      if (accList !== null) setAccounts(accList);
     } catch {
       // ignore
     }
-  }, [refreshTotp]);
+  }, []);
 
   useEffect(() => {
     void refreshAllData();
     void emit("tray-request-task-summary").catch(() => {});
   }, [refreshAllData]);
 
-  // Listen to cross-window Tauri events + localStorage theme sync
+  // Listen to cross-window Tauri events, window focus, and localStorage theme sync
   useEffect(() => {
-    const unlistenOpened = listen("tray-popover-opened", () => {
-      setTheme(readStoredTheme());
+    const syncOnShow = (syncTheme: boolean) => {
+      if (syncTheme) {
+        setTheme(readStoredTheme());
+      }
+      setActionError(null);
       void refreshAllData();
       void emit("tray-request-task-summary").catch(() => {});
-    });
+    };
+
+    const unlistenOpened = listen("tray-popover-opened", () => syncOnShow(true));
     const unlistenTheme = listen<ThemeMode>(THEME_CHANGED_EVENT, (event) => {
       if (isThemeMode(event.payload)) {
         setTheme(event.payload);
@@ -205,6 +139,9 @@ export function TrayPopover() {
       setTaskSummary(event.payload);
     });
 
+    const onFocus = () => {
+      syncOnShow(!isBrowserPreview);
+    };
     const onStorage = (e: StorageEvent) => {
       if (e.key === THEME_STORAGE_KEY && isThemeMode(e.newValue)) {
         setTheme(e.newValue);
@@ -215,6 +152,7 @@ export function TrayPopover() {
         void api.hideTrayPopover();
       }
     };
+    window.addEventListener("focus", onFocus);
     window.addEventListener("storage", onStorage);
     window.addEventListener("keydown", onKeyDown);
 
@@ -226,50 +164,16 @@ export function TrayPopover() {
       unlistenTweaks.then((fn) => fn()).catch(() => {});
       unlistenKeepAwake.then((fn) => fn()).catch(() => {});
       unlistenTasks.then((fn) => fn()).catch(() => {});
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [isBrowserPreview, refreshAllData]);
 
-  // 1s TOTP countdown ticker
-  const totpAccounts = useMemo(
-    () => (previewHideAccounts ? [] : accounts.filter((a) => a.has_totp)),
-    [accounts, previewHideAccounts]
-  );
   const visibleAccounts = useMemo(
     () => (previewHideAccounts ? [] : accounts),
     [accounts, previewHideAccounts]
   );
-  const hasImapAccount = useMemo(
-    () => visibleAccounts.some((a) => a.has_imap_password),
-    [visibleAccounts]
-  );
-
-  useEffect(() => {
-    if (totpAccounts.length === 0) return;
-    const id = window.setInterval(() => {
-      let needRefetch = false;
-      setTotpMap((prev) => {
-        const next: Record<string, TotpCodeView> = {};
-        for (const [accId, view] of Object.entries(prev)) {
-          if (view.remaining_seconds <= 1) {
-            needRefetch = true;
-            next[accId] = { ...view, remaining_seconds: 1 };
-          } else {
-            next[accId] = {
-              ...view,
-              remaining_seconds: view.remaining_seconds - 1,
-            };
-          }
-        }
-        return next;
-      });
-      if (needRefetch) {
-        void refreshTotp();
-      }
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [totpAccounts.length, refreshTotp]);
 
   // Auto-size native tray window cleanly to match content height
   useEffect(() => {
@@ -288,18 +192,12 @@ export function TrayPopover() {
     return () => observer.disconnect();
   }, [isBrowserPreview]);
 
-  const handleCopy = useCallback(async (key: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedKey(key);
-      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = window.setTimeout(() => setCopiedKey(null), 1600);
-    } catch {
-      setActionError("复制到剪贴板失败");
-    }
-  }, []);
-
   const handleOpenMain = (tab?: NavTab) => {
+    if (isBrowserPreview) {
+      setPreviewLastAction(
+        tab ? `打开主窗口并跳转页面：${tab}` : "打开主窗口"
+      );
+    }
     void api.openMainWindowTab(tab ?? null).catch(() => {});
   };
 
@@ -382,27 +280,34 @@ export function TrayPopover() {
     }
   };
 
-  const handleRefreshGmailCodes = async () => {
-    if (gmailLoading) return;
-    if (!hasImapAccount) {
-      handleOpenMain("google_accounts");
-      return;
-    }
-    setGmailLoading(true);
-    setGmailError(null);
+  const handleOpenGoogleService = async (
+    acc: GoogleAccountView,
+    service: GoogleBuiltinService
+  ) => {
+    if (launchingKey) return;
+    const key = `${acc.id}:${service.key}`;
+    setLaunchingKey(key);
+    setActionError(null);
+    const targetUrl = buildGoogleServiceUrl(service.url, acc.email);
     try {
-      const res = await api.fetchGmailInbox(5);
-      const codes = res.verification_codes.slice(0, 3);
-      const nextCache: CachedGmailCodes = {
-        fetchedAt: new Date().toISOString(),
-        codes,
-      };
-      setGmailCache(nextCache);
-      writeCachedGmailCodes(nextCache);
+      if (acc.chrome_profile_dir) {
+        await api.openInChromeProfile(acc.chrome_profile_dir, targetUrl);
+      } else {
+        await api.openExternal(targetUrl);
+      }
+      if (isBrowserPreview) {
+        const targetEnv = acc.chrome_profile_dir
+          ? `Chrome「${acc.chrome_profile_name || acc.chrome_profile_dir}」`
+          : "默认浏览器";
+        setPreviewLastAction(
+          `已在${targetEnv}中为 ${acc.email} 打开 ${service.label}`
+        );
+      }
+      await api.hideTrayPopover().catch(() => {});
     } catch (e) {
-      setGmailError(String(e));
+      setActionError(`打开 ${service.label} 失败：${String(e)}`);
     } finally {
-      setGmailLoading(false);
+      setLaunchingKey(null);
     }
   };
 
@@ -419,7 +324,6 @@ export function TrayPopover() {
   const lanOn = Boolean(lanStatus?.running);
   const keepAwakeOn = Boolean(tweaks?.keep_awake);
   const naturalScroll = tweaks?.natural_scroll ?? true;
-  const cachedCodes = gmailCache?.codes ?? [];
 
   const cardContent = (
     <div
@@ -621,21 +525,35 @@ export function TrayPopover() {
           </button>
         </div>
 
-        {/* 3. Verification Codes (Google 2FA + Gmail) */}
+        {/* 3. Google Account Quick Shortcuts */}
         <div className="rounded-xl border border-border bg-card/70 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Chrome className="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span className="text-[11.5px] font-semibold text-foreground">
+                Google 账号
+              </span>
+              <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-primary">
+                {visibleAccounts.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleOpenMain("google_accounts")}
+              className="shrink-0 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+            >
+              管理账号
+            </button>
+          </div>
+
           {visibleAccounts.length === 0 ? (
-            <div className="flex items-center justify-between gap-2.5">
-              <div className="flex min-w-0 items-center gap-2">
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <KeyRound className="h-3.5 w-3.5" />
+            <div className="mt-2 flex items-center justify-between gap-2.5 rounded-lg border border-dashed border-border bg-muted/35 px-2.5 py-2">
+              <div className="min-w-0">
+                <div className="truncate text-[11.5px] font-medium text-foreground">
+                  尚未添加 Google 账号
                 </div>
-                <div className="min-w-0">
-                  <div className="truncate text-xs font-semibold text-foreground">
-                    未配置 Google 账号
-                  </div>
-                  <div className="truncate text-[10.5px] text-muted-foreground">
-                    配置后可在此一键复制 2FA 与邮件验证码
-                  </div>
+                <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                  添加后可一键直达各账号常用服务
                 </div>
               </div>
               <button
@@ -643,181 +561,103 @@ export function TrayPopover() {
                 onClick={() => handleOpenMain("google_accounts")}
                 className="shrink-0 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 cursor-pointer"
               >
-                前往配置
+                去添加
               </button>
             </div>
           ) : (
-            <div className="space-y-2.5">
-              {/* 2FA TOTP Section */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
-                    <KeyRound className="h-3 w-3 text-primary" />
-                    <span>Google 2FA 动态码</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenMain("google_accounts")}
-                    className="text-[10.5px] text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    管理账号
-                  </button>
-                </div>
+            <div className="mt-2 max-h-[268px] space-y-1.5 overflow-y-auto pr-0.5">
+              {visibleAccounts.map((acc) => {
+                const accountDisplay = acc.label || acc.email;
+                const profileDisplay = acc.chrome_profile_dir
+                  ? acc.chrome_profile_name || acc.chrome_profile_dir
+                  : null;
+                const accountTooltip = profileDisplay
+                  ? `${acc.email} · Chrome Profile: ${profileDisplay}`
+                  : `${acc.email} · 未绑定 Chrome Profile（点击将使用默认浏览器打开）`;
+                const avatarInitial =
+                  (acc.label || acc.email || "G").trim().slice(0, 1).toUpperCase();
 
-                {totpAccounts.length === 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => handleOpenMain("google_accounts")}
-                    className="flex w-full items-center justify-between rounded-lg border border-dashed border-border bg-muted/35 px-2.5 py-1.5 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground cursor-pointer"
+                return (
+                  <div
+                    key={acc.id}
+                    className="rounded-lg border border-border/75 bg-muted/40 px-2.5 py-2 transition-colors hover:border-border"
                   >
-                    <span>尚未绑定 2FA 密钥</span>
-                    <span className="font-medium text-primary">去绑定</span>
-                  </button>
-                ) : (
-                  <div className="space-y-1.5">
-                    {totpAccounts.slice(0, 3).map((acc) => {
-                      const totp = totpMap[acc.id];
-                      const pct = totp
-                        ? Math.round((totp.remaining_seconds / totp.period) * 100)
-                        : 0;
-                      const isCopied = copiedKey === `totp-${acc.id}`;
-                      const isUrgent = Boolean(totp && totp.remaining_seconds <= 5);
-                      return (
-                        <button
-                          key={acc.id}
-                          type="button"
-                          disabled={!totp}
-                          onClick={() =>
-                            totp && void handleCopy(`totp-${acc.id}`, totp.code)
-                          }
-                          className="relative flex w-full items-center justify-between gap-2 overflow-hidden rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-left transition-colors hover:border-primary/40 hover:bg-muted/70 disabled:opacity-60 cursor-pointer"
+                    <div
+                      className="flex items-center gap-2"
+                      title={accountTooltip}
+                    >
+                      {acc.avatar_data_url ? (
+                        <img
+                          src={acc.avatar_data_url}
+                          alt={accountDisplay}
+                          draggable={false}
+                          className="h-7 w-7 shrink-0 rounded-full border border-border object-cover"
+                        />
+                      ) : (
+                        <div
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white shadow-2xs"
+                          style={{ backgroundColor: acc.color || "#4f5bf0" }}
                         >
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-[11px] font-medium text-foreground">
-                              {acc.label || acc.email}
-                            </div>
-                            <div className="truncate text-[10px] text-muted-foreground">
-                              {acc.email}
-                            </div>
+                          {avatarInitial}
+                        </div>
+                      )}
+
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[11.5px] font-semibold leading-tight text-foreground">
+                          {accountDisplay}
+                        </div>
+                        {acc.email && acc.label && acc.label !== acc.email && (
+                          <div className="mt-0.5 truncate text-[10px] leading-tight text-muted-foreground">
+                            {acc.email}
                           </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <span className="font-mono text-sm font-bold tracking-wider text-foreground tabular-nums">
-                              {totp ? formatTotpCode(totp.code) : "--- ---"}
-                            </span>
-                            <span
-                              className={cn(
-                                "w-6 text-right font-mono text-[10.5px] font-medium tabular-nums",
-                                isUrgent
-                                  ? "text-amber-600 dark:text-amber-400"
-                                  : "text-muted-foreground"
-                              )}
-                            >
-                              {totp ? `${totp.remaining_seconds}s` : "--"}
-                            </span>
-                            {isCopied ? (
-                              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                                <Check className="h-3 w-3" />
-                                已复制
-                              </span>
+                        )}
+                      </div>
+
+                      {acc.chrome_profile_dir ? (
+                        <span className="inline-flex max-w-[74px] shrink-0 items-center gap-1 rounded-md border border-border/70 bg-popover/80 px-1.5 py-0.5 text-[9.5px] font-medium text-muted-foreground">
+                          <Chrome className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                          <span className="truncate">{profileDisplay}</span>
+                        </span>
+                      ) : (
+                        <span className="shrink-0 rounded-md border border-dashed border-border px-1.5 py-0.5 text-[9.5px] text-muted-foreground">
+                          默认浏览器
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="mt-1.5 grid grid-cols-6 gap-1 rounded-lg border border-border/60 bg-popover/75 p-0.5">
+                      {GOOGLE_BUILTIN_SERVICES.map((svc) => {
+                        const actionKey = `${acc.id}:${svc.key}`;
+                        const isLaunching = launchingKey === actionKey;
+                        const tooltip = profileDisplay
+                          ? `在 ${accountDisplay}（${profileDisplay}）中打开 ${svc.label}`
+                          : `在默认浏览器中为 ${accountDisplay} 打开 ${svc.label}`;
+
+                        return (
+                          <button
+                            key={svc.key}
+                            type="button"
+                            disabled={Boolean(launchingKey)}
+                            onClick={() => void handleOpenGoogleService(acc, svc)}
+                            title={tooltip}
+                            aria-label={tooltip}
+                            className="flex h-7 items-center justify-center rounded-md border border-transparent transition-all hover:border-border/80 hover:bg-accent hover:shadow-2xs active:scale-95 disabled:opacity-60 cursor-pointer"
+                          >
+                            {isLaunching ? (
+                              <Spinner className="h-3.5 w-3.5 text-primary" />
                             ) : (
-                              <Copy className="h-3 w-3 text-muted-foreground" />
+                              <GoogleServiceIcon
+                                service={svc.key}
+                                className="h-4 w-4"
+                              />
                             )}
-                          </div>
-                          <span
-                            className={cn(
-                              "absolute bottom-0 left-0 h-0.5 transition-all duration-700",
-                              isUrgent ? "bg-amber-500" : "bg-primary"
-                            )}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </button>
-                      );
-                    })}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                )}
-              </div>
-
-              {/* Gmail Verification Codes Section */}
-              <div className="space-y-1.5 border-t border-border/70 pt-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
-                    <Mail className="h-3 w-3 text-primary" />
-                    <span>Gmail 验证码</span>
-                    {gmailCache?.fetchedAt && (
-                      <span className="font-normal text-[10px] text-muted-foreground">
-                        · {formatTimeShort(gmailCache.fetchedAt)}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={gmailLoading}
-                    onClick={() => void handleRefreshGmailCodes()}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[10.5px] font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50 cursor-pointer"
-                  >
-                    {gmailLoading ? (
-                      <Spinner className="h-2.5 w-2.5" />
-                    ) : (
-                      <RefreshCw className="h-2.5 w-2.5" />
-                    )}
-                    {hasImapAccount ? "刷新" : "配置邮箱"}
-                  </button>
-                </div>
-
-                {gmailError && (
-                  <div className="truncate rounded-md bg-destructive/8 px-2 py-1 text-[10.5px] text-destructive">
-                    {gmailError}
-                  </div>
-                )}
-
-                {!hasImapAccount ? (
-                  <div className="rounded-lg border border-dashed border-border bg-muted/30 px-2.5 py-1.5 text-[10.5px] text-muted-foreground">
-                    为 Google 账号配置应用专用密码后，可一键刷新提取邮件验证码
-                  </div>
-                ) : cachedCodes.length === 0 ? (
-                  <div className="rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1.5 text-[10.5px] text-muted-foreground">
-                    {gmailCache
-                      ? "最近邮件中暂未提取到验证码"
-                      : "点击右上角「刷新」按需拉取最新 Gmail 验证码"}
-                  </div>
-                ) : (
-                  <div className="space-y-1">
-                    {cachedCodes.map((mail) => {
-                      const code = mail.extracted_code;
-                      if (!code) return null;
-                      const copyId = `mail-${mail.account_id}-${mail.uid}`;
-                      const isCopied = copiedKey === copyId;
-                      return (
-                        <button
-                          key={copyId}
-                          type="button"
-                          onClick={() => void handleCopy(copyId, code)}
-                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-left transition-colors hover:border-primary/40 hover:bg-muted/70 cursor-pointer"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-[11px] font-medium text-foreground">
-                              {mail.subject || mail.from}
-                            </div>
-                            <div className="truncate text-[10px] text-muted-foreground">
-                              {mail.account_label || mail.account_email}
-                            </div>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <span className="rounded-md bg-primary/10 px-1.5 py-0.5 font-mono text-xs font-bold tracking-wider text-primary tabular-nums">
-                              {code}
-                            </span>
-                            {isCopied ? (
-                              <Check className="h-3 w-3 text-emerald-500" />
-                            ) : (
-                              <Copy className="h-3 w-3 text-muted-foreground" />
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -892,7 +732,7 @@ export function TrayPopover() {
   }
 
   return (
-    <div className="flex min-h-screen w-screen flex-col items-center justify-center gap-4 overflow-y-auto bg-background p-6 text-foreground">
+    <div className="flex h-full w-screen flex-col items-center justify-center gap-3 overflow-y-auto bg-background p-6 text-foreground">
       {cardContent}
 
       {/* Dev-only browser preview controls outside the 340px popover card */}
@@ -965,6 +805,15 @@ export function TrayPopover() {
           {previewHideAccounts ? "恢复账号视图" : "模拟无账号"}
         </button>
       </div>
+
+      {previewLastAction && (
+        <div
+          data-testid="preview-last-action"
+          className="max-w-md rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-center text-xs font-medium text-primary"
+        >
+          {previewLastAction}
+        </div>
+      )}
     </div>
   );
 }

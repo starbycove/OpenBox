@@ -27,10 +27,11 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/api";
+import { GoogleServiceIcon } from "@/components/GoogleServiceIcons";
 import {
   GOOGLE_BUILTIN_SERVICES,
-  GoogleServiceIcon,
-} from "@/components/GoogleServiceIcons";
+  buildGoogleServiceUrl,
+} from "@/lib/googleServices";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -199,18 +200,6 @@ function formatTotpCode(code: string): string {
   if (code.length === 6) return `${code.slice(0, 3)} ${code.slice(3)}`;
   if (code.length === 8) return `${code.slice(0, 4)} ${code.slice(4)}`;
   return code;
-}
-
-function buildGoogleServiceUrl(baseUrl: string, email: string): string {
-  const trimmed = email.trim();
-  if (!trimmed) return baseUrl;
-  try {
-    const parsed = new URL(baseUrl);
-    parsed.searchParams.set("authuser", trimmed);
-    return parsed.toString();
-  } catch {
-    return baseUrl;
-  }
 }
 
 export function GoogleAccountsPage({
