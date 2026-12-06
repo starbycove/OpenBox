@@ -346,7 +346,7 @@ export function SettingsPage({
                     <div>
                       <div className="text-sm font-medium">登录 Mac 时自动启动</div>
                       <div className="text-xs text-muted-foreground">
-                        开启后重启电脑会自动在右上角菜单栏就位，随时查看世界时间与软件状态
+                        开启后重启电脑会自动在右上角菜单栏就位，随时通过快捷面板复制验证码与控制常用开关
                       </div>
                     </div>
                   </div>
@@ -495,7 +495,7 @@ export function SettingsPage({
               <div>
                 <h3 className="text-sm font-semibold text-foreground">界面配色方案</h3>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  切换后实时生效并自动保存，同时同步到顶部菜单栏时钟浮窗。
+                  切换后实时生效并自动保存，同时同步到顶部菜单栏快捷面板。
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">

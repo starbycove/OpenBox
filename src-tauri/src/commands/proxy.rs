@@ -5,6 +5,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
 use tokio::net::TcpStream;
 use tokio::process::Command;
 use tokio::sync::Semaphore;
@@ -427,7 +428,11 @@ pub async fn get_proxy_config() -> Result<ProxyConfig, String> {
 }
 
 #[tauri::command]
-pub async fn set_proxy_config(enabled: bool, url: Option<String>) -> Result<ProxyConfig, String> {
+pub async fn set_proxy_config(
+    app: AppHandle,
+    enabled: bool,
+    url: Option<String>,
+) -> Result<ProxyConfig, String> {
     let normalized = url.as_deref().and_then(normalize_proxy_url);
     let next = ProxyConfig {
         enabled: enabled && normalized.is_some(),
@@ -437,6 +442,7 @@ pub async fn set_proxy_config(enabled: bool, url: Option<String>) -> Result<Prox
     if let Ok(mut guard) = state_lock().write() {
         *guard = next.clone();
     }
+    let _ = app.emit("proxy-config-changed", &next);
     Ok(next)
 }
 

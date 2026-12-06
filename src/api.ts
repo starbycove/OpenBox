@@ -156,12 +156,26 @@ export const api = {
     invoke<import("./types").LanServerStatus>("clear_lan_notes"),
   openFolderInFinder: (path: string) =>
     invoke<void>("open_folder_in_finder", { path }),
-  pickDirectoryDialog: async (defaultPath?: string): Promise<string | null> => {
+  pickDirectoryDialog: async (
+    defaultPath?: string,
+    title: string = "选择局域网共享目录"
+  ): Promise<string | null> => {
     const selected = await openDialog({
-      title: "选择局域网共享目录",
+      title,
       directory: true,
       multiple: false,
       defaultPath: defaultPath || undefined,
+    });
+    if (!selected || Array.isArray(selected)) return null;
+    return selected;
+  },
+  pickAppBundleDialog: async (): Promise<string | null> => {
+    const selected = await openDialog({
+      title: "选择需要解除隔离的应用程序 (.app)",
+      directory: false,
+      multiple: false,
+      defaultPath: "/Applications",
+      filters: [{ name: "macOS 应用程序", extensions: ["app"] }],
     });
     if (!selected || Array.isArray(selected)) return null;
     return selected;
@@ -173,6 +187,31 @@ export const api = {
     invoke<import("./types").MacTweaksStatus>("set_mac_tweak", {
       key,
       enabled,
+    }),
+  getKeepAwakeStatus: () => invoke<boolean>("get_keep_awake_status"),
+  setKeepAwake: (enabled: boolean) =>
+    invoke<boolean>("set_keep_awake", { enabled }),
+  setScreenshotConfig: (params: {
+    format?: import("./types").ScreenshotFormat;
+    location?: string;
+    resetLocation?: boolean;
+  }) =>
+    invoke<import("./types").MacTweaksStatus>("set_screenshot_config", {
+      format: params.format ?? null,
+      location: params.location ?? null,
+      resetLocation: params.resetLocation ?? null,
+    }),
+  scanQuarantinedApps: () =>
+    invoke<import("./types").QuarantinedApp[]>("scan_quarantined_apps"),
+  removeAppQuarantine: (appPath: string) =>
+    invoke<import("./types").QuarantineFixResult>("remove_app_quarantine", {
+      appPath,
+    }),
+  resolveAppBundleByName: (appName: string) =>
+    invoke<string | null>("resolve_app_bundle_by_name", { appName }),
+  runMaintenanceAction: (action: import("./types").MaintenanceAction) =>
+    invoke<import("./types").MaintenanceResult>("run_maintenance_action", {
+      action,
     }),
   openSystemPane: (pane: string) =>
     invoke<void>("open_system_pane", { pane }),
@@ -235,6 +274,14 @@ export const api = {
       direction,
       profile: profile ?? null,
     }),
+
+  openMainWindow: () => invoke<void>("open_main_window"),
+  openMainWindowTab: (tab?: import("./types").NavTab | null) =>
+    invoke<void>("open_main_window_tab", { tab: tab ?? null }),
+  hideTrayPopover: () => invoke<void>("hide_tray_popover"),
+  resizeTrayPopover: (height: number) =>
+    invoke<void>("resize_tray_popover", { height }),
+  quitApp: () => invoke<void>("quit_app"),
 
   openExternal: async (url: string) => {
     try {
