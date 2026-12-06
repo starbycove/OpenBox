@@ -7,12 +7,13 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Search,
+  Settings,
   Sun,
 } from "lucide-react";
 import { api } from "@/api";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
-import { NAV_GROUPS, navShortcut } from "@/lib/nav";
+import { NAV_GROUPS, navLabel, navShortcut } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import type {
   EnvStatus,
@@ -73,13 +74,16 @@ export function Sidebar({
     if (id === "proxy" && proxyConfig?.enabled && proxyConfig.url) return { tone: "live" };
     if (id === "lan_server" && lanServerStatus?.running) return { tone: "live" };
     if (id === "apps" && installedCount > 0) return { text: String(installedCount), tone: "muted" };
-    if (id === "queue" && activeTaskCount > 0) return { text: String(activeTaskCount), tone: "accent" };
     if (id === "google_accounts") {
       if (googleUnreadCount > 0) return { text: String(googleUnreadCount), tone: "accent" };
       if (googleAccountCount > 0) return { text: String(googleAccountCount), tone: "muted" };
     }
     return null;
   };
+
+  const settingsActive = activeTab === "settings";
+  const settingsLabel = navLabel("settings");
+  const settingsShortcut = navShortcut("settings");
 
   return (
     <aside
@@ -89,7 +93,41 @@ export function Sidebar({
       )}
     >
       {/* Title-bar strip: room for the macOS traffic lights, drags the window. */}
-      <div data-tauri-drag-region className="h-[52px] shrink-0" />
+      <div data-tauri-drag-region className="h-[38px] shrink-0" />
+
+      {/* Lightweight OpenBox brand bar */}
+      {collapsed ? (
+        <div
+          data-tauri-drag-region
+          title="OpenBox"
+          className="flex shrink-0 items-center justify-center px-3 pb-2.5"
+        >
+          <img
+            src="/app-icon.png"
+            alt="OpenBox"
+            draggable={false}
+            className="pointer-events-none h-[22px] w-[22px] shrink-0 rounded-[5px] object-contain"
+          />
+        </div>
+      ) : (
+        <div
+          data-tauri-drag-region
+          className="flex shrink-0 items-center gap-2 px-3.5 pb-2.5"
+        >
+          <img
+            src="/app-icon.png"
+            alt="OpenBox"
+            draggable={false}
+            className="pointer-events-none h-[22px] w-[22px] shrink-0 rounded-[5px] object-contain"
+          />
+          <span className="pointer-events-none truncate text-[13.5px] font-semibold tracking-tight text-sidebar-foreground">
+            OpenBox
+          </span>
+          <span className="pointer-events-none ml-auto shrink-0 font-mono text-[10.5px] text-sidebar-foreground/45">
+            v{updateInfo?.current_version || __APP_VERSION__}
+          </span>
+        </div>
+      )}
 
       {/* Search / command palette */}
       {onOpenCommandPalette && (
@@ -118,12 +156,14 @@ export function Sidebar({
 
       {/* Navigation */}
       <nav className="flex-1 space-y-4 overflow-x-hidden overflow-y-auto px-3 pb-3">
-        {NAV_GROUPS.map((group) => (
+        {NAV_GROUPS.map((group, groupIdx) => (
           <div key={group.id}>
             {collapsed ? (
-              <div className="mx-auto mb-1.5 h-px w-6 bg-sidebar-border first:hidden" />
+              groupIdx > 0 ? (
+                <div className="mx-auto mb-1.5 h-px w-6 bg-sidebar-border" />
+              ) : null
             ) : (
-              <div className="mb-1 px-2.5 text-[11px] font-medium text-sidebar-foreground/45">
+              <div className="mb-1 px-2.5 text-[11px] font-medium tracking-wide text-sidebar-foreground/55">
                 {group.label}
               </div>
             )}
@@ -139,7 +179,11 @@ export function Sidebar({
                       type="button"
                       onClick={() => onSelectTab(item.id)}
                       aria-current={active ? "page" : undefined}
-                      title={collapsed ? `${item.label}${shortcut ? `  ${shortcut}` : ""}` : undefined}
+                      title={
+                        collapsed
+                          ? `${group.label} · ${item.label}${shortcut ? `  ${shortcut}` : ""}`
+                          : undefined
+                      }
                       className={cn(
                         "group/nav relative flex h-8 w-full items-center gap-2.5 rounded-lg text-[13px] font-medium transition-colors outline-none cursor-pointer",
                         collapsed ? "justify-center px-0" : "px-2.5",
@@ -157,9 +201,9 @@ export function Sidebar({
                       />
                       {!collapsed && <span className="flex-1 truncate text-left">{item.label}</span>}
 
-                      {/* Badge (hidden on hover in favour of the shortcut hint) */}
+                      {/* Badge stays visible on hover without flickering */}
                       {badge && !collapsed && (
-                        <span className={cn("ml-auto", shortcut && "group-hover/nav:hidden")}>
+                        <span className="ml-auto shrink-0">
                           <NavBadge {...badge} />
                         </span>
                       )}
@@ -171,8 +215,8 @@ export function Sidebar({
                           )}
                         />
                       )}
-                      {shortcut && !collapsed && (
-                        <kbd className="ml-auto hidden font-sans text-[10.5px] font-medium text-muted-foreground/80 group-hover/nav:inline">
+                      {!badge && shortcut && !collapsed && (
+                        <kbd className="ml-auto hidden shrink-0 font-sans text-[10.5px] font-medium text-muted-foreground/80 group-hover/nav:inline">
                           {shortcut}
                         </kbd>
                       )}
@@ -221,38 +265,82 @@ export function Sidebar({
         </div>
       )}
 
-      {/* Footer: live tasks · theme · collapse */}
+      {/* Footer: settings · live tasks · theme · collapse */}
       <div className="space-y-2 border-t border-sidebar-border px-3 py-2.5">
-        {onOpenActivity && (
+        <div className="flex flex-col gap-0.5">
           <button
             type="button"
-            onClick={onOpenActivity}
-            title="实时任务 (⌘J)"
+            onClick={() => onSelectTab("settings")}
+            aria-current={settingsActive ? "page" : undefined}
+            title={
+              collapsed
+                ? `${settingsLabel}${settingsShortcut ? `  ${settingsShortcut}` : ""}`
+                : undefined
+            }
             className={cn(
-              "relative flex h-8 w-full items-center gap-2 overflow-hidden rounded-lg text-[12.5px] font-medium transition-colors cursor-pointer",
-              collapsed ? "justify-center" : "px-2.5",
-              activeTaskCount > 0
-                ? "bg-primary/10 text-primary hover:bg-primary/15"
-                : "text-sidebar-foreground/65 hover:bg-foreground/[0.05] hover:text-sidebar-foreground"
+              "group/nav relative flex h-8 w-full items-center gap-2.5 rounded-lg text-[13px] font-medium transition-colors outline-none cursor-pointer",
+              collapsed ? "justify-center px-0" : "px-2.5",
+              settingsActive
+                ? "bg-sidebar-active text-foreground shadow-soft"
+                : "text-sidebar-foreground/70 hover:bg-foreground/[0.05] hover:text-sidebar-foreground"
             )}
           >
-            {activeTaskCount > 0 ? <Spinner className="h-3.5 w-3.5" /> : <Activity className="h-3.5 w-3.5" />}
+            <Settings
+              className={cn(
+                "h-[17px] w-[17px] shrink-0 transition-colors",
+                settingsActive
+                  ? "text-primary"
+                  : "text-sidebar-foreground/55 group-hover/nav:text-sidebar-foreground/80"
+              )}
+              strokeWidth={settingsActive ? 2.2 : 1.9}
+            />
             {!collapsed && (
               <>
-                <span className="flex-1 text-left">
-                  {activeTaskCount > 0 ? `${activeTaskCount} 个任务进行中` : "实时任务"}
-                </span>
-                <kbd className="font-sans text-[10.5px] opacity-70">⌘J</kbd>
+                <span className="flex-1 truncate text-left">{settingsLabel}</span>
+                {settingsShortcut && (
+                  <kbd className="ml-auto shrink-0 font-sans text-[10.5px] font-medium text-muted-foreground/75">
+                    {settingsShortcut}
+                  </kbd>
+                )}
               </>
             )}
-            {activeTaskCount > 0 && (
-              <span
-                className="absolute bottom-0 left-0 h-0.5 bg-primary transition-[width] duration-500"
-                style={{ width: `${Math.max(4, Math.min(100, activeTaskProgress))}%` }}
-              />
-            )}
           </button>
-        )}
+
+          {onOpenActivity && (
+            <button
+              type="button"
+              onClick={onOpenActivity}
+              title={collapsed ? "实时任务  ⌘J" : "实时任务 (⌘J)"}
+              className={cn(
+                "relative flex h-8 w-full items-center gap-2.5 overflow-hidden rounded-lg text-[13px] font-medium transition-colors cursor-pointer",
+                collapsed ? "justify-center px-0" : "px-2.5",
+                activeTaskCount > 0
+                  ? "bg-primary/10 text-primary hover:bg-primary/15"
+                  : "text-sidebar-foreground/70 hover:bg-foreground/[0.05] hover:text-sidebar-foreground"
+              )}
+            >
+              {activeTaskCount > 0 ? (
+                <Spinner className="h-[17px] w-[17px] shrink-0" />
+              ) : (
+                <Activity className="h-[17px] w-[17px] shrink-0 text-sidebar-foreground/55" strokeWidth={1.9} />
+              )}
+              {!collapsed && (
+                <>
+                  <span className="flex-1 truncate text-left">
+                    {activeTaskCount > 0 ? `${activeTaskCount} 个任务进行中` : "实时任务"}
+                  </span>
+                  <kbd className="ml-auto shrink-0 font-sans text-[10.5px] text-muted-foreground/75">⌘J</kbd>
+                </>
+              )}
+              {activeTaskCount > 0 && (
+                <span
+                  className="absolute bottom-0 left-0 h-0.5 bg-primary transition-[width] duration-500"
+                  style={{ width: `${Math.max(4, Math.min(100, activeTaskProgress))}%` }}
+                />
+              )}
+            </button>
+          )}
+        </div>
 
         <div className={cn("flex items-center gap-1.5", collapsed && "flex-col")}>
           <ThemeSwitch theme={theme} onChangeTheme={onChangeTheme} collapsed={collapsed} />

@@ -167,7 +167,7 @@ export function MyAppsPage({
       <header data-tauri-drag-region className="page-header justify-between gap-4">
         <div className="flex items-center gap-2.5">
           <h2 className="shrink-0 text-base font-semibold tracking-tight">
-            已装应用
+            我的应用
           </h2>
           <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary tabular-nums">
             {localApps.length}

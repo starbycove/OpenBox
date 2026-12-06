@@ -1,3 +1,4 @@
+import { navLabel } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import type {
   EnvStatus,
@@ -19,20 +20,6 @@ interface StatusBarProps {
   onSelectTab: (tab: NavTab) => void;
   onOpenActivity?: () => void;
 }
-
-const TAB_LABELS: Record<NavTab, string> = {
-  env: "本机环境",
-  proxy: "下载加速",
-  lan_server: "文件共享",
-  discover: "发现应用",
-  apps: "已装应用",
-  dock: "Dock 整理",
-  google_accounts: "Google 账号",
-  tweaks: "快捷调优",
-  theme: "主题",
-  settings: "偏好设置",
-  queue: "任务队列",
-};
 
 const MIRROR_LABELS: Record<string, string> = {
   tsinghua: "清华源",
@@ -63,7 +50,7 @@ export function StatusBar({
     <footer className="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-sidebar-border bg-background px-3.5 text-[11px] text-muted-foreground select-none">
       {/* Left: Breadcrumb */}
       <div className="flex shrink-0 items-center gap-1">
-        <span className="font-medium text-foreground/80">{TAB_LABELS[activeTab]}</span>
+        <span className="font-medium text-foreground/80">{navLabel(activeTab)}</span>
       </div>
 
       {/* Center: Responsive Environment & Status Telemetry */}
@@ -122,7 +109,7 @@ export function StatusBar({
             <button
               type="button"
               onClick={() => onSelectTab("proxy")}
-              title={`当前下载加速通道：${proxyConfig.url}`}
+              title={`当前代理加速通道：${proxyConfig.url}`}
               className="flex items-center gap-1 text-emerald-600 hover:underline dark:text-emerald-400 cursor-pointer"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
@@ -139,7 +126,7 @@ export function StatusBar({
             <button
               type="button"
               onClick={() => onSelectTab("lan_server")}
-              title={`局域网文件服务运行中：${lanServerStatus.primary_url || `:${lanServerStatus.port}`}`}
+              title={`局域网快传服务运行中：${lanServerStatus.primary_url || `:${lanServerStatus.port}`}`}
               className="flex items-center gap-1 text-emerald-600 hover:underline dark:text-emerald-400 cursor-pointer"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />

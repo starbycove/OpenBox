@@ -627,7 +627,7 @@ export function GoogleAccountsPage({
       <header data-tauri-drag-region className="page-header justify-between gap-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <h2 className="shrink-0 text-base font-semibold tracking-tight">
-            Google 账号中心
+            Google 账号
           </h2>
           <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium tabular-nums text-primary">
             {accounts.length}

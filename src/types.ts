@@ -183,15 +183,15 @@ export interface InstallTask {
 export type ThemeMode = "light" | "warm" | "dark";
 
 export type NavTab =
-  | "env"
-  | "proxy"
-  | "lan_server"
+  | "starter"
   | "discover"
   | "apps"
-  | "dock"
+  | "proxy"
+  | "lan_server"
   | "google_accounts"
+  | "dock"
   | "tweaks"
-  | "theme"
+  | "env"
   | "settings"
   | "queue";
 

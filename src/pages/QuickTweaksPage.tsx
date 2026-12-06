@@ -177,7 +177,7 @@ export function QuickTweaksPage() {
     <div className="flex h-full flex-col">
       {/* Top Bar with Centered Category Switcher (matches SettingsPage) */}
       <header data-tauri-drag-region className="page-header relative justify-between">
-        <h2 className="text-base font-semibold tracking-tight">快捷调优</h2>
+        <h2 className="text-base font-semibold tracking-tight">系统调优</h2>
 
         <div className="absolute left-1/2 -translate-x-1/2 inline-flex items-center rounded-[10px] bg-foreground/[0.06] p-[3px]">
           {(
