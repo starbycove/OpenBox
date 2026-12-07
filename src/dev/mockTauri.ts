@@ -6,6 +6,11 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import catalogRaw from "../../catalog/featured.json?raw";
+import {
+  DEFAULT_TRAY_CLOCK_SETTINGS,
+  TRAY_CLOCK_SETTINGS_CHANGED_EVENT,
+  sanitizeTrayClockSettings,
+} from "@/lib/trayClockFormat";
 import type {
   ChromeProfileInfo,
   FeaturedCatalog,
@@ -20,6 +25,7 @@ import type {
   QuarantinedApp,
   SaveGoogleAccountInput,
   TotpCodeView,
+  TrayClockSettings,
 } from "@/types";
 
 const catalog = JSON.parse(catalogRaw) as FeaturedCatalog;
@@ -77,6 +83,29 @@ const lanStatus: LanServerStatus = {
 };
 
 const DEFAULT_SCREENSHOT_DIR = "/Users/demo/Desktop";
+const MOCK_TRAY_CLOCK_STORAGE_KEY = "openbox-mock-tray-clock-settings-v1";
+
+function loadMockTrayClockSettings(): TrayClockSettings {
+  try {
+    const raw = localStorage.getItem(MOCK_TRAY_CLOCK_STORAGE_KEY);
+    if (raw) {
+      return sanitizeTrayClockSettings(JSON.parse(raw) as Partial<TrayClockSettings>);
+    }
+  } catch {
+    // ignore storage errors and fall back to memory state
+  }
+  return { ...DEFAULT_TRAY_CLOCK_SETTINGS };
+}
+
+function saveMockTrayClockSettings(next: TrayClockSettings): void {
+  try {
+    localStorage.setItem(MOCK_TRAY_CLOCK_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors and keep memory state
+  }
+}
+
+let mockTrayClockSettings: TrayClockSettings = loadMockTrayClockSettings();
 
 const tweaksState: MacTweaksStatus = {
   natural_scroll: true,
@@ -571,6 +600,16 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   open_main_window_tab: () => null,
   hide_tray_popover: () => null,
   resize_tray_popover: () => null,
+  get_tray_clock_settings: () => ({ ...mockTrayClockSettings }),
+  set_tray_clock_settings: (args) => {
+    const raw = (args.settings ?? {}) as Partial<TrayClockSettings>;
+    const sanitized = sanitizeTrayClockSettings(raw);
+    mockTrayClockSettings = sanitized;
+    saveMockTrayClockSettings(sanitized);
+    const snapshot = { ...sanitized };
+    void emit(TRAY_CLOCK_SETTINGS_CHANGED_EVENT, snapshot).catch(() => {});
+    return snapshot;
+  },
   quit_app: () => null,
   get_autostart_enabled: () => false,
   scan_google_drives: () => [],

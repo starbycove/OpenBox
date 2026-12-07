@@ -314,6 +314,12 @@ export const api = {
   hideTrayPopover: () => invoke<void>("hide_tray_popover"),
   resizeTrayPopover: (height: number) =>
     invoke<void>("resize_tray_popover", { height }),
+  getTrayClockSettings: () =>
+    invoke<import("./types").TrayClockSettings>("get_tray_clock_settings"),
+  setTrayClockSettings: (settings: import("./types").TrayClockSettings) =>
+    invoke<import("./types").TrayClockSettings>("set_tray_clock_settings", {
+      settings,
+    }),
   quitApp: () => invoke<void>("quit_app"),
 
   openExternal: async (url: string) => {

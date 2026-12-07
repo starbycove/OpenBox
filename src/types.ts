@@ -482,3 +482,19 @@ export interface TrayTaskSummary {
   average_progress: number;
   items: TrayTaskItem[];
 }
+
+export type TrayClockFormatPreset =
+  | "hm"
+  | "hms"
+  | "md_hm"
+  | "weekday_hm"
+  | "md_weekday_hm"
+  | "prefix_hm"
+  | "h12_hm"
+  | "custom";
+
+export interface TrayClockSettings {
+  show_beijing_clock: boolean;
+  format_preset: TrayClockFormatPreset;
+  custom_format: string;
+}

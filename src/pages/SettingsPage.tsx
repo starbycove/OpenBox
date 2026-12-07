@@ -19,6 +19,7 @@ import {
   Sun,
 } from "lucide-react";
 import { api } from "@/api";
+import { TrayClockSettingsCard } from "@/components/TrayClockSettingsCard";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -332,161 +333,165 @@ export function SettingsPage({
 
           {/* 1. 常规 */}
           {tab === "general" && (
-            <Card>
-              <CardHeader>
-                <CardTitle>应用偏好与版本更新</CardTitle>
-                <CardDescription>
-                  管理开机自启动常驻菜单栏，以及检查 OpenBox 最新版本
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-3.5">
-                  <div className="flex items-start gap-2.5">
-                    <Power className="mt-0.5 h-4 w-4 text-muted-foreground" />
-                    <div>
-                      <div className="text-sm font-medium">登录 Mac 时自动启动</div>
-                      <div className="text-xs text-muted-foreground">
-                        开启后重启电脑会自动在右上角菜单栏就位，随时通过快捷面板复制验证码与控制常用开关
+            <div className="space-y-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle>应用偏好与版本更新</CardTitle>
+                  <CardDescription>
+                    管理开机自启动常驻菜单栏，以及检查 OpenBox 最新版本
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-3.5">
+                    <div className="flex items-start gap-2.5">
+                      <Power className="mt-0.5 h-4 w-4 text-muted-foreground" />
+                      <div>
+                        <div className="text-sm font-medium">登录 Mac 时自动启动</div>
+                        <div className="text-xs text-muted-foreground">
+                          开启后重启电脑会自动在右上角菜单栏就位，随时通过快捷面板复制验证码与控制常用开关
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant={autostart ? "default" : "outline"}
-                    disabled={autostartBusy}
-                    onClick={handleToggleAutostart}
-                  >
-                    {autostart ? "已开启" : "未开启"}
-                  </Button>
-                </div>
-
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-3.5">
-                  <div className="flex items-start gap-2.5">
-                    <Layers className="mt-0.5 h-4 w-4 text-muted-foreground" />
-                    <div>
-                      <div className="flex items-center gap-2 text-sm font-medium">
-                        <span>安装并发任务数</span>
-                        <Badge variant="outline">默认 5 路 · 最高 5 路</Badge>
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        控制安装队列同时下载与安装的软件数量；需要管理员授权或 PKG 安装时自动排队避免冲突
-                      </div>
-                    </div>
-                  </div>
-                  <div className="inline-flex shrink-0 items-center rounded-[10px] bg-foreground/[0.06] p-[3px]">
-                    {[1, 2, 3, 4, 5].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => onChangeInstallConcurrency?.(n)}
-                        className={cn(
-                          "min-w-7 rounded-[7px] px-2 py-1 text-xs font-medium transition-all cursor-pointer",
-                          installConcurrency === n
-                            ? "bg-card text-foreground shadow-lift"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-3 rounded-lg border border-border bg-muted/40 p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                        <span>OpenBox 当前版本</span>
-                        <Badge variant="secondary" className="font-mono">
-                          v{updateInfo?.current_version || "0.0.8"}
-                        </Badge>
-                        {updateInfo?.has_update && (
-                          <Badge variant="info">
-                            有新版 v{updateInfo.latest_version}
-                            {updateInfo.asset_size
-                              ? ` · ${(updateInfo.asset_size / (1024 * 1024)).toFixed(1)} MB`
-                              : ""}
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="mt-0.5 text-xs text-muted-foreground">
-                        {updateInfo?.has_update && updateInfo.download_url
-                          ? "点击「一键更新」将自动下载校验安装包、解除隔离并重启应用"
-                          : "点击检查 GitHub Releases 最新正式版安装包"}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {updateInfo?.has_update && (
-                        <>
-                          {updateInfo.download_url && onSelfUpdate && (
-                            <Button
-                              size="sm"
-                              disabled={selfUpdating}
-                              onClick={onSelfUpdate}
-                            >
-                              {selfUpdating ? (
-                                <Spinner className="h-3.5 w-3.5" />
-                              ) : (
-                                <Download className="h-3.5 w-3.5" />
-                              )}
-                              {selfUpdating ? "更新中..." : "一键更新"}
-                            </Button>
-                          )}
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => api.openExternal(updateInfo.release_url)}
-                          >
-                            手动下载
-                            <ArrowUpRight className="h-3.5 w-3.5" />
-                          </Button>
-                        </>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={checkingUpdate || selfUpdating}
-                        onClick={handleManualCheckUpdate}
-                      >
-                        {checkingUpdate ? (
-                          <Spinner className="h-3.5 w-3.5" />
-                        ) : (
-                          <RefreshCw className="h-3.5 w-3.5" />
-                        )}
-                        检查更新
-                      </Button>
-                    </div>
+                    <Button
+                      size="sm"
+                      variant={autostart ? "default" : "outline"}
+                      disabled={autostartBusy}
+                      onClick={handleToggleAutostart}
+                    >
+                      {autostart ? "已开启" : "未开启"}
+                    </Button>
                   </div>
 
-                  {selfUpdateState && (
-                    <div className="space-y-1.5 border-t border-border/70 pt-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-3.5">
+                    <div className="flex items-start gap-2.5">
+                      <Layers className="mt-0.5 h-4 w-4 text-muted-foreground" />
+                      <div>
+                        <div className="flex items-center gap-2 text-sm font-medium">
+                          <span>安装并发任务数</span>
+                          <Badge variant="outline">默认 5 路 · 最高 5 路</Badge>
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          控制安装队列同时下载与安装的软件数量；需要管理员授权或 PKG 安装时自动排队避免冲突
+                        </div>
+                      </div>
+                    </div>
+                    <div className="inline-flex shrink-0 items-center rounded-[10px] bg-foreground/[0.06] p-[3px]">
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => onChangeInstallConcurrency?.(n)}
                           className={cn(
-                            "font-medium",
-                            selfUpdateState.stage === "error"
-                              ? "text-destructive"
-                              : selfUpdateState.done && selfUpdateState.success
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-foreground"
+                            "min-w-7 rounded-[7px] px-2 py-1 text-xs font-medium transition-all cursor-pointer",
+                            installConcurrency === n
+                              ? "bg-card text-foreground shadow-lift"
+                              : "text-muted-foreground hover:text-foreground"
                           )}
                         >
-                          {selfUpdateState.message}
-                        </span>
-                        {selfUpdateState.stage !== "error" && (
-                          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                            {selfUpdateState.progress}%
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 rounded-lg border border-border bg-muted/40 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                          <span>OpenBox 当前版本</span>
+                          <Badge variant="secondary" className="font-mono">
+                            v{updateInfo?.current_version || "0.0.8"}
+                          </Badge>
+                          {updateInfo?.has_update && (
+                            <Badge variant="info">
+                              有新版 v{updateInfo.latest_version}
+                              {updateInfo.asset_size
+                                ? ` · ${(updateInfo.asset_size / (1024 * 1024)).toFixed(1)} MB`
+                                : ""}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-xs text-muted-foreground">
+                          {updateInfo?.has_update && updateInfo.download_url
+                            ? "点击「一键更新」将自动下载校验安装包、解除隔离并重启应用"
+                            : "点击检查 GitHub Releases 最新正式版安装包"}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {updateInfo?.has_update && (
+                          <>
+                            {updateInfo.download_url && onSelfUpdate && (
+                              <Button
+                                size="sm"
+                                disabled={selfUpdating}
+                                onClick={onSelfUpdate}
+                              >
+                                {selfUpdating ? (
+                                  <Spinner className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Download className="h-3.5 w-3.5" />
+                                )}
+                                {selfUpdating ? "更新中..." : "一键更新"}
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => api.openExternal(updateInfo.release_url)}
+                            >
+                              手动下载
+                              <ArrowUpRight className="h-3.5 w-3.5" />
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={checkingUpdate || selfUpdating}
+                          onClick={handleManualCheckUpdate}
+                        >
+                          {checkingUpdate ? (
+                            <Spinner className="h-3.5 w-3.5" />
+                          ) : (
+                            <RefreshCw className="h-3.5 w-3.5" />
+                          )}
+                          检查更新
+                        </Button>
+                      </div>
+                    </div>
+
+                    {selfUpdateState && (
+                      <div className="space-y-1.5 border-t border-border/70 pt-2.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span
+                            className={cn(
+                              "font-medium",
+                              selfUpdateState.stage === "error"
+                                ? "text-destructive"
+                                : selfUpdateState.done && selfUpdateState.success
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-foreground"
+                            )}
+                          >
+                            {selfUpdateState.message}
                           </span>
+                          {selfUpdateState.stage !== "error" && (
+                            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                              {selfUpdateState.progress}%
+                            </span>
+                          )}
+                        </div>
+                        {selfUpdateState.stage !== "error" && (
+                          <Progress value={selfUpdateState.progress} className="h-1.5" />
                         )}
                       </div>
-                      {selfUpdateState.stage !== "error" && (
-                        <Progress value={selfUpdateState.progress} className="h-1.5" />
-                      )}
-                    </div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+
+              <TrayClockSettingsCard theme={theme} />
+            </div>
           )}
 
           {/* 2. 主题 */}
