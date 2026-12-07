@@ -594,8 +594,29 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   },
   open_system_pane: () => null,
   open_folder_in_finder: () => null,
-  open_in_chrome_profile: () => null,
-  "plugin:opener|open_url": () => null,
+  open_in_chrome_profile: (args) => {
+    const win = window as unknown as {
+      __mockOpenCalls?: Array<{ cmd: string; profileDir?: string; url: string }>;
+    };
+    if (!Array.isArray(win.__mockOpenCalls)) win.__mockOpenCalls = [];
+    win.__mockOpenCalls.push({
+      cmd: "open_in_chrome_profile",
+      profileDir: String(args.profileDir ?? ""),
+      url: String(args.url ?? ""),
+    });
+    return null;
+  },
+  "plugin:opener|open_url": (args) => {
+    const win = window as unknown as {
+      __mockOpenCalls?: Array<{ cmd: string; profileDir?: string; url: string }>;
+    };
+    if (!Array.isArray(win.__mockOpenCalls)) win.__mockOpenCalls = [];
+    win.__mockOpenCalls.push({
+      cmd: "plugin:opener|open_url",
+      url: String(args.url ?? ""),
+    });
+    return null;
+  },
   open_main_window: () => null,
   open_main_window_tab: () => null,
   hide_tray_popover: () => null,
