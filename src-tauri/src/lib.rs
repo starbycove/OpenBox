@@ -1,11 +1,12 @@
 mod commands;
 mod models;
+mod tray_clock;
 
 use commands::{catalog, dock, env, google, installer, lan_server, profile, proxy, tweaks};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Emitter, Manager, PhysicalPosition, WebviewWindow, WindowEvent,
 };
@@ -49,6 +50,57 @@ fn find_monitor_for_point(win: &WebviewWindow, point: PhysicalPosition<f64>) -> 
         .or_else(|| win.primary_monitor().ok().flatten())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct LogicalRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+fn compute_tray_popover_position(
+    click_pos: (f64, f64),
+    tray_rect: LogicalRect,
+    win_size: (f64, f64),
+    work_area: Option<LogicalRect>,
+) -> (f64, f64) {
+    let win_w = if win_size.0 > 0.0 {
+        win_size.0
+    } else {
+        TRAY_POPOVER_WIDTH
+    };
+    let win_h = if win_size.1 > 0.0 {
+        win_size.1
+    } else {
+        TRAY_POPOVER_DEFAULT_HEIGHT
+    };
+
+    let anchor_center_x = if tray_rect.width > 0.0 {
+        tray_rect.x + tray_rect.width / 2.0
+    } else {
+        click_pos.0
+    };
+    let anchor_bottom_y = if tray_rect.height > 0.0 {
+        tray_rect.y + tray_rect.height
+    } else {
+        click_pos.1
+    };
+
+    let mut x = anchor_center_x - win_w / 2.0;
+    let mut y = anchor_bottom_y + 6.0;
+
+    if let Some(work) = work_area {
+        let min_x = work.x + 8.0;
+        let max_x = (work.x + work.width - win_w - 8.0).max(min_x);
+        let min_y = work.y + 4.0;
+        let max_y = (work.y + work.height - win_h - 8.0).max(min_y);
+        x = x.clamp(min_x, max_x);
+        y = y.clamp(min_y, max_y);
+    }
+
+    (x, y)
+}
+
 fn position_tray_window(
     win: &WebviewWindow,
     click_pos: PhysicalPosition<f64>,
@@ -61,6 +113,7 @@ fn position_tray_window(
         .filter(|s| *s > 0.0)
         .unwrap_or(1.0);
 
+    let click_logical = click_pos.to_logical::<f64>(scale);
     let icon_pos = rect.position.to_logical::<f64>(scale);
     let icon_size = rect.size.to_logical::<f64>(scale);
     let win_size = win
@@ -68,30 +121,28 @@ fn position_tray_window(
         .map(|s| s.to_logical::<f64>(scale))
         .unwrap_or_else(|_| tauri::LogicalSize::new(TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT));
 
-    let win_w = if win_size.width > 0.0 {
-        win_size.width
-    } else {
-        TRAY_POPOVER_WIDTH
-    };
-    let win_h = if win_size.height > 0.0 {
-        win_size.height
-    } else {
-        TRAY_POPOVER_DEFAULT_HEIGHT
-    };
-
-    let mut x = icon_pos.x + icon_size.width / 2.0 - win_w / 2.0;
-    let mut y = icon_pos.y + icon_size.height + 6.0;
-
-    if let Some(m) = monitor {
+    let work_area = monitor.map(|m| {
         let work_pos = m.work_area().position.to_logical::<f64>(scale);
         let work_size = m.work_area().size.to_logical::<f64>(scale);
-        let min_x = work_pos.x + 8.0;
-        let max_x = (work_pos.x + work_size.width - win_w - 8.0).max(min_x);
-        let min_y = work_pos.y + 4.0;
-        let max_y = (work_pos.y + work_size.height - win_h - 8.0).max(min_y);
-        x = x.clamp(min_x, max_x);
-        y = y.clamp(min_y, max_y);
-    }
+        LogicalRect {
+            x: work_pos.x,
+            y: work_pos.y,
+            width: work_size.width,
+            height: work_size.height,
+        }
+    });
+
+    let (x, y) = compute_tray_popover_position(
+        (click_logical.x, click_logical.y),
+        LogicalRect {
+            x: icon_pos.x,
+            y: icon_pos.y,
+            width: icon_size.width,
+            height: icon_size.height,
+        },
+        (win_size.width, win_size.height),
+        work_area,
+    );
 
     let _ = win.set_position(tauri::LogicalPosition::new(x, y));
 }
@@ -180,6 +231,7 @@ fn resize_tray_popover(app: tauri::AppHandle, height: f64) {
 
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
+    tray_clock::shutdown();
     lan_server::shutdown_if_running();
     tweaks::shutdown_keep_awake();
     app.exit(0);
@@ -215,23 +267,45 @@ pub fn run() {
             .build()?;
 
             // Right-click context menu on tray icon
+            let initial_clock_settings = tray_clock::load_settings();
+            let initial_clock_display = tray_clock::build_display_state(
+                initial_clock_settings.show_beijing_clock,
+                chrono::Utc::now(),
+            );
+
             let open_item = MenuItem::with_id(app, "open", "打开主窗口", true, None::<&str>)?;
+            let clock_item = CheckMenuItem::with_id(
+                app,
+                tray_clock::MENU_TOGGLE_BEIJING_CLOCK_ID,
+                tray_clock::MENU_TOGGLE_BEIJING_CLOCK_LABEL,
+                true,
+                initial_clock_settings.show_beijing_clock,
+                None::<&str>,
+            )?;
             let sep = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, "quit", "退出 OpenBox", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_item, &sep, &quit_item])?;
+            let menu = Menu::with_items(app, &[&open_item, &clock_item, &sep, &quit_item])?;
 
-            let mut builder = TrayIconBuilder::with_id("openbox-tray")
-                .tooltip("OpenBox — 左键快捷面板 · 右键菜单")
+            let clock_item_for_menu = clock_item.clone();
+            let mut builder = TrayIconBuilder::with_id(tray_clock::TRAY_ICON_ID)
+                .tooltip(&initial_clock_display.tooltip)
                 .menu(&menu)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
+                .on_menu_event(move |app, event| match event.id.as_ref() {
                     "open" => {
                         if let Some(tray_win) = app.get_webview_window("tray") {
                             let _ = tray_win.hide();
                         }
                         show_main_window(app);
                     }
+                    tray_clock::MENU_TOGGLE_BEIJING_CLOCK_ID => {
+                        let next_enabled = clock_item_for_menu
+                            .is_checked()
+                            .unwrap_or_else(|_| !tray_clock::is_enabled());
+                        tray_clock::set_enabled(app, next_enabled);
+                    }
                     "quit" => {
+                        tray_clock::shutdown();
                         lan_server::shutdown_if_running();
                         tweaks::shutdown_keep_awake();
                         app.exit(0);
@@ -255,7 +329,12 @@ pub fn run() {
                 builder = builder.icon(icon.clone());
             }
 
-            let _ = builder.build(app)?;
+            let tray = builder.build(app)?;
+            tray_clock::init_and_start(
+                app.handle().clone(),
+                &tray,
+                initial_clock_settings.show_beijing_clock,
+            );
             Ok(())
         })
         .on_window_event(|window, event| match window.label() {
@@ -359,6 +438,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         match event {
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+                tray_clock::shutdown();
                 lan_server::shutdown_if_running();
                 tweaks::shutdown_keep_awake();
             }
@@ -371,4 +451,116 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn centers_popover_under_wider_tray_item() {
+        let work = LogicalRect {
+            x: 0.0,
+            y: 25.0,
+            width: 1440.0,
+            height: 875.0,
+        };
+        let tray_rect = LogicalRect {
+            x: 900.0,
+            y: 0.0,
+            width: 71.0,
+            height: 24.0,
+        };
+        let (x, y) = compute_tray_popover_position(
+            (920.0, 12.0),
+            tray_rect,
+            (340.0, 470.0),
+            Some(work),
+        );
+        // center = 935.5, left = 935.5 - 170 = 765.5
+        assert_eq!(x, 765.5);
+        // top = 24 + 6 = 30.0
+        assert_eq!(y, 30.0);
+    }
+
+    #[test]
+    fn clamps_popover_within_right_and_left_screen_edges() {
+        let work = LogicalRect {
+            x: 0.0,
+            y: 25.0,
+            width: 1440.0,
+            height: 875.0,
+        };
+        // Wide item near right edge would overflow without clamping
+        let right_tray = LogicalRect {
+            x: 1360.0,
+            y: 0.0,
+            width: 71.0,
+            height: 24.0,
+        };
+        let (rx, ry) = compute_tray_popover_position(
+            (1380.0, 12.0),
+            right_tray,
+            (340.0, 470.0),
+            Some(work),
+        );
+        assert_eq!(rx, 1440.0 - 340.0 - 8.0);
+        assert_eq!(ry, 30.0);
+
+        // Item near left edge clamps to min_x = work.x + 8.0
+        let left_tray = LogicalRect {
+            x: 20.0,
+            y: 0.0,
+            width: 71.0,
+            height: 24.0,
+        };
+        let (lx, _) = compute_tray_popover_position(
+            (40.0, 12.0),
+            left_tray,
+            (340.0, 470.0),
+            Some(work),
+        );
+        assert_eq!(lx, 8.0);
+    }
+
+    #[test]
+    fn supports_secondary_monitor_work_area_and_zero_rect_fallback() {
+        let secondary_work = LogicalRect {
+            x: 1440.0,
+            y: 25.0,
+            width: 1280.0,
+            height: 775.0,
+        };
+        let tray_rect = LogicalRect {
+            x: 2640.0,
+            y: 0.0,
+            width: 71.0,
+            height: 24.0,
+        };
+        let (sx, sy) = compute_tray_popover_position(
+            (2650.0, 12.0),
+            tray_rect,
+            (340.0, 470.0),
+            Some(secondary_work),
+        );
+        // max_x = 1440 + 1280 - 340 - 8 = 2372.0
+        assert_eq!(sx, 2372.0);
+        assert_eq!(sy, 30.0);
+
+        // Zero-size rect falls back to click position
+        let zero_rect = LogicalRect {
+            x: 0.0,
+            y: 0.0,
+            width: 0.0,
+            height: 0.0,
+        };
+        let (fx, fy) = compute_tray_popover_position(
+            (2000.0, 18.0),
+            zero_rect,
+            (340.0, 470.0),
+            Some(secondary_work),
+        );
+        assert_eq!(fx, 2000.0 - 170.0);
+        assert_eq!(fy, 29.0);
+    }
 }
