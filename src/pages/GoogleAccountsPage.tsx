@@ -1254,72 +1254,6 @@ export function GoogleAccountsPage({
                             </button>
                           )}
 
-                          {/* Quick-Launch Service Icon Bar */}
-                          <div className="flex items-center gap-0.5 rounded-lg border border-border/70 bg-muted/35 p-0.5">
-                            {GOOGLE_BUILTIN_SERVICES.map((svc) => (
-                              <div
-                                key={svc.key}
-                                className="relative group/svc"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleOpenService(
-                                      acc.chrome_profile_dir,
-                                      buildGoogleServiceUrl(svc.url, acc.email)
-                                    )
-                                  }
-                                  aria-label={
-                                    acc.chrome_profile_dir
-                                      ? `在 Chrome「${acc.chrome_profile_name || acc.chrome_profile_dir}」中打开 ${svc.label}`
-                                      : `在默认浏览器打开 ${svc.label}`
-                                  }
-                                  className="flex h-7 w-7 items-center justify-center rounded-md transition-all hover:bg-card hover:shadow-2xs active:scale-95 cursor-pointer"
-                                >
-                                  <GoogleServiceIcon
-                                    service={svc.key}
-                                    className="h-4 w-4"
-                                  />
-                                </button>
-                                <span className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[11px] font-medium text-background opacity-0 shadow-md transition-opacity duration-150 group-hover/svc:opacity-100">
-                                  {svc.label}
-                                  {acc.chrome_profile_dir
-                                    ? ` · ${acc.chrome_profile_name || acc.chrome_profile_dir}`
-                                    : ""}
-                                </span>
-                              </div>
-                            ))}
-
-                            {acc.custom_links.length > 0 && (
-                              <>
-                                <span className="mx-0.5 h-4 w-px bg-border" />
-                                {acc.custom_links.map((link) => (
-                                  <div
-                                    key={link.id}
-                                    className="relative group/svc"
-                                  >
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleOpenService(
-                                          acc.chrome_profile_dir,
-                                          link.url
-                                        )
-                                      }
-                                      aria-label={link.label}
-                                      className="flex h-7 w-7 items-center justify-center rounded-md text-blue-600 transition-all hover:bg-blue-500/10 active:scale-95 dark:text-blue-400 cursor-pointer"
-                                    >
-                                      <Globe className="h-3.5 w-3.5" />
-                                    </button>
-                                    <span className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[11px] font-medium text-background opacity-0 shadow-md transition-opacity duration-150 group-hover/svc:opacity-100">
-                                      {link.label}
-                                    </span>
-                                  </div>
-                                ))}
-                              </>
-                            )}
-                          </div>
-
                           {/* Reorder, Edit & Delete */}
                           <div className="flex items-center gap-0.5">
                             {canManualReorder && (
@@ -1369,6 +1303,79 @@ export function GoogleAccountsPage({
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           </div>
+                        </div>
+                      </div>
+
+                      {/* Quick-Launch Service Icon Bar (12 built-in sites + custom links) */}
+                      <div
+                        className={cn(
+                          "flex flex-wrap items-center gap-1.5",
+                          canManualReorder ? "pl-18" : "pl-12"
+                        )}
+                      >
+                        <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border/70 bg-muted/35 p-0.5">
+                          {GOOGLE_BUILTIN_SERVICES.map((svc) => (
+                            <div
+                              key={svc.key}
+                              className="relative group/svc"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleOpenService(
+                                    acc.chrome_profile_dir,
+                                    buildGoogleServiceUrl(svc, acc.email)
+                                  )
+                                }
+                                aria-label={
+                                  acc.chrome_profile_dir
+                                    ? `在 Chrome「${acc.chrome_profile_name || acc.chrome_profile_dir}」中打开 ${svc.label}`
+                                    : `在默认浏览器打开 ${svc.label}`
+                                }
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-foreground transition-all hover:bg-card hover:shadow-2xs active:scale-95 cursor-pointer"
+                              >
+                                <GoogleServiceIcon
+                                  service={svc.key}
+                                  className="h-4 w-4"
+                                />
+                              </button>
+                              <span className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[11px] font-medium text-background opacity-0 shadow-md transition-opacity duration-150 group-hover/svc:opacity-100">
+                                {svc.label}
+                                {acc.chrome_profile_dir
+                                  ? ` · ${acc.chrome_profile_name || acc.chrome_profile_dir}`
+                                  : ""}
+                              </span>
+                            </div>
+                          ))}
+
+                          {acc.custom_links.length > 0 && (
+                            <>
+                              <span className="mx-0.5 h-4 w-px bg-border" />
+                              {acc.custom_links.map((link) => (
+                                <div
+                                  key={link.id}
+                                  className="relative group/svc"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleOpenService(
+                                        acc.chrome_profile_dir,
+                                        link.url
+                                      )
+                                    }
+                                    aria-label={link.label}
+                                    className="flex h-7 w-7 items-center justify-center rounded-md text-blue-600 transition-all hover:bg-blue-500/10 active:scale-95 dark:text-blue-400 cursor-pointer"
+                                  >
+                                    <Globe className="h-3.5 w-3.5" />
+                                  </button>
+                                  <span className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[11px] font-medium text-background opacity-0 shadow-md transition-opacity duration-150 group-hover/svc:opacity-100">
+                                    {link.label}
+                                  </span>
+                                </div>
+                              ))}
+                            </>
+                          )}
                         </div>
                       </div>
 
@@ -1771,7 +1778,7 @@ export function GoogleAccountsPage({
                 </div>
                 {form.customLinks.length === 0 ? (
                   <p className="text-[11px] text-muted-foreground">
-                    已内置 Gmail / Drive / Calendar / Gemini / AI Studio / Cloud，可按需追加自定义网页
+                    已内置 Gmail / Gemini / AI Studio / NotebookLM / YouTube / Drive / Calendar / Cloud / ChatGPT / Claude / GitHub / X 共 12 个常用入口，可按需追加自定义网页
                   </p>
                 ) : (
                   <div className="space-y-2">

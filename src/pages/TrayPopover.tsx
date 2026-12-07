@@ -3,6 +3,8 @@ import { emit, listen } from "@tauri-apps/api/event";
 import {
   AlertCircle,
   ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
   Chrome,
   Coffee,
   Mouse,
@@ -45,6 +47,277 @@ function shortProxyLabel(url: string | null | undefined): string {
   return url.replace(/^[a-z0-9]+:\/\//i, "").replace(/\/+$/, "");
 }
 
+const ROW_COLLAPSE_HYSTERESIS_MS = 140;
+
+interface TrayAccountRowProps {
+  acc: GoogleAccountView;
+  isExpanded: boolean;
+  isPinned: boolean;
+  launchingKey: string | null;
+  onAvatarMouseEnter: (accountId: string) => void;
+  onRowMouseEnter: (accountId: string) => void;
+  onRowMouseLeave: (accountId: string) => void;
+  onAvatarClick: (accountId: string) => void;
+  onAvatarFocus: (accountId: string) => void;
+  onRowBlur: (accountId: string, e: React.FocusEvent<HTMLDivElement>) => void;
+  onRowKeyDown: (accountId: string, e: React.KeyboardEvent<HTMLDivElement>) => void;
+  onOpenService: (acc: GoogleAccountView, service: GoogleBuiltinService) => void;
+}
+
+function TrayAccountRow({
+  acc,
+  isExpanded,
+  isPinned,
+  launchingKey,
+  onAvatarMouseEnter,
+  onRowMouseEnter,
+  onRowMouseLeave,
+  onAvatarClick,
+  onAvatarFocus,
+  onRowBlur,
+  onRowKeyDown,
+  onOpenService,
+}: TrayAccountRowProps) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const accountDisplay = acc.label || acc.email;
+  const profileDisplay = acc.chrome_profile_dir
+    ? acc.chrome_profile_name || acc.chrome_profile_dir
+    : null;
+  const avatarInitial =
+    (acc.label || acc.email || "G").trim().slice(0, 1).toUpperCase();
+
+  const updateScrollEdges = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    const nextLeft = el.scrollLeft > 2;
+    const nextRight = maxScroll - el.scrollLeft > 2;
+    setCanScrollLeft((prev) => (prev === nextLeft ? prev : nextLeft));
+    setCanScrollRight((prev) => (prev === nextRight ? prev : nextRight));
+  }, []);
+
+  // Reset scroll to the top-priority icons when a row opens and refresh edge masks
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (isExpanded) {
+      el.scrollLeft = 0;
+    }
+    updateScrollEdges();
+    const rafId = window.requestAnimationFrame(updateScrollEdges);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isExpanded, updateScrollEdges]);
+
+  // Convert vertical mouse wheel to horizontal scroll without passive-listener warnings
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+
+    updateScrollEdges();
+
+    const handleWheel = (e: WheelEvent) => {
+      const hasOverflow = el.scrollWidth - el.clientWidth > 1;
+      if (!hasOverflow) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.deltaY !== 0) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+        updateScrollEdges();
+      }
+    };
+
+    el.addEventListener("wheel", handleWheel, { passive: false });
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(updateScrollEdges);
+      resizeObserver.observe(el);
+    }
+
+    return () => {
+      el.removeEventListener("wheel", handleWheel);
+      resizeObserver?.disconnect();
+    };
+  }, [updateScrollEdges]);
+
+  const scrollStripBy = (delta: number) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollBy({ left: delta, behavior: "smooth" });
+  };
+
+  return (
+    <div
+      data-account-id={acc.id}
+      data-expanded={isExpanded ? "true" : "false"}
+      onMouseEnter={() => onRowMouseEnter(acc.id)}
+      onMouseLeave={() => onRowMouseLeave(acc.id)}
+      onBlur={(e) => onRowBlur(acc.id, e)}
+      onKeyDown={(e) => onRowKeyDown(acc.id, e)}
+      className={cn(
+        "relative flex h-[54px] items-center gap-2 rounded-lg border px-2 transition-colors",
+        isExpanded
+          ? "border-primary/35 bg-muted/65"
+          : "border-border/75 bg-muted/40 hover:border-border"
+      )}
+    >
+      <button
+        type="button"
+        data-testid={`account-avatar-${acc.id}`}
+        aria-expanded={isExpanded}
+        aria-label={`${accountDisplay}（${acc.email}）快捷网站入口`}
+        onMouseEnter={() => onAvatarMouseEnter(acc.id)}
+        onClick={() => onAvatarClick(acc.id)}
+        onFocus={() => onAvatarFocus(acc.id)}
+        className={cn(
+          "flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full transition-all duration-200 cursor-pointer",
+          isExpanded
+            ? isPinned
+              ? "scale-[1.03] ring-2 ring-primary/70"
+              : "scale-[1.03] ring-2 ring-primary/50"
+            : "hover:ring-2 hover:ring-primary/35"
+        )}
+      >
+        {acc.avatar_data_url ? (
+          <img
+            src={acc.avatar_data_url}
+            alt={accountDisplay}
+            draggable={false}
+            className="h-8 w-8 rounded-full border border-border object-cover"
+          />
+        ) : (
+          <div
+            className="flex h-8 w-8 items-center justify-center rounded-full text-[11.5px] font-bold text-white shadow-2xs"
+            style={{ backgroundColor: acc.color || "#4f5bf0" }}
+          >
+            {avatarInitial}
+          </div>
+        )}
+      </button>
+
+      <div className="relative h-full min-w-0 flex-1 overflow-hidden">
+        {/* Default compact single-row account info */}
+        <div
+          aria-hidden={isExpanded}
+          className={cn(
+            "absolute inset-0 flex items-center justify-between gap-2 transition-[opacity,transform] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+            isExpanded
+              ? "pointer-events-none translate-x-2 opacity-0"
+              : "translate-x-0 opacity-100"
+          )}
+        >
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[11.5px] font-semibold leading-tight text-foreground">
+              {accountDisplay}
+            </div>
+            {acc.email && acc.label && acc.label !== acc.email && (
+              <div className="mt-0.5 truncate text-[10px] leading-tight text-muted-foreground">
+                {acc.email}
+              </div>
+            )}
+          </div>
+
+          {acc.chrome_profile_dir ? (
+            <span className="inline-flex max-w-[78px] shrink-0 items-center gap-1 rounded-md border border-border/70 bg-popover/80 px-1.5 py-0.5 text-[9.5px] font-medium text-muted-foreground">
+              <Chrome className="h-2.5 w-2.5 shrink-0 opacity-75" />
+              <span className="truncate">{profileDisplay}</span>
+            </span>
+          ) : (
+            <span className="shrink-0 rounded-md border border-dashed border-border px-1.5 py-0.5 text-[9.5px] text-muted-foreground">
+              默认浏览器
+            </span>
+          )}
+        </div>
+
+        {/* Option A inline horizontal slide-out strip (12 built-in sites) */}
+        <div
+          aria-hidden={!isExpanded}
+          className={cn(
+            "absolute inset-0 flex items-center transition-[opacity,transform] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+            isExpanded
+              ? "pointer-events-auto translate-x-0 opacity-100"
+              : "pointer-events-none -translate-x-3 opacity-0"
+          )}
+        >
+          <div className="relative flex h-9 w-full items-center overflow-hidden rounded-lg border border-border/75 bg-popover shadow-2xs">
+            <div
+              ref={scrollRef}
+              data-testid={`account-shortcuts-${acc.id}`}
+              onScroll={updateScrollEdges}
+              className="no-scrollbar flex h-full w-full items-center gap-1 overflow-x-auto overflow-y-hidden px-1"
+            >
+              {GOOGLE_BUILTIN_SERVICES.map((svc) => {
+                const actionKey = `${acc.id}:${svc.key}`;
+                const isLaunching = launchingKey === actionKey;
+                const ariaLabel = profileDisplay
+                  ? `在 ${accountDisplay}（${profileDisplay}）中打开 ${svc.label}`
+                  : `在默认浏览器中为 ${accountDisplay} 打开 ${svc.label}`;
+
+                return (
+                  <button
+                    key={svc.key}
+                    type="button"
+                    tabIndex={isExpanded ? 0 : -1}
+                    disabled={Boolean(launchingKey)}
+                    data-service-key={svc.key}
+                    onClick={() => onOpenService(acc, svc)}
+                    title={svc.label}
+                    aria-label={ariaLabel}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-transparent text-foreground transition-[background-color,border-color,transform,box-shadow] duration-150 hover:scale-105 hover:border-border/80 hover:bg-accent hover:shadow-2xs active:scale-95 disabled:opacity-60 cursor-pointer"
+                  >
+                    {isLaunching ? (
+                      <Spinner className="h-3.5 w-3.5 text-primary" />
+                    ) : (
+                      <GoogleServiceIcon
+                        service={svc.key}
+                        className="h-4 w-4"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {canScrollLeft && (
+              <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex w-7 items-center justify-start bg-gradient-to-r from-popover via-popover/90 to-transparent pl-0.5">
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid={`scroll-left-${acc.id}`}
+                  aria-label="向左滚动快捷网站"
+                  title="向左滚动"
+                  onClick={() => scrollStripBy(-128)}
+                  className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-full border border-border/75 bg-popover/95 text-muted-foreground shadow-2xs transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+                >
+                  <ChevronLeft className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+
+            {canScrollRight && (
+              <div className="pointer-events-none absolute inset-y-0 right-0 z-10 flex w-7 items-center justify-end bg-gradient-to-l from-popover via-popover/90 to-transparent pr-0.5">
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid={`scroll-right-${acc.id}`}
+                  aria-label="向右滚动快捷网站"
+                  title="向右滚动"
+                  onClick={() => scrollStripBy(128)}
+                  className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-full border border-border/75 bg-popover/95 text-muted-foreground shadow-2xs transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+                >
+                  <ChevronRight className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function TrayPopover() {
   const searchParams = useMemo(
     () => new URLSearchParams(window.location.search),
@@ -69,10 +342,125 @@ export function TrayPopover() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [previewHideAccounts, setPreviewHideAccounts] = useState(false);
   const [previewLastAction, setPreviewLastAction] = useState<string | null>(null);
+  const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
+  const [pinnedAccountId, setPinnedAccountId] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const lastReportedHeightRef = useRef(0);
   const lastRefreshAtRef = useRef(0);
+  const closeTimerRef = useRef<number | null>(null);
+  const hoveredRowIdRef = useRef<string | null>(null);
+  const pinnedAccountIdRef = useRef<string | null>(null);
+  pinnedAccountIdRef.current = pinnedAccountId;
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleClose = useCallback(
+    (accountId: string) => {
+      clearCloseTimer();
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
+        if (
+          pinnedAccountIdRef.current === accountId ||
+          hoveredRowIdRef.current === accountId
+        ) {
+          return;
+        }
+        setActiveAccountId((curr) => (curr === accountId ? null : curr));
+      }, ROW_COLLAPSE_HYSTERESIS_MS);
+    },
+    [clearCloseTimer]
+  );
+
+  useEffect(() => {
+    return () => clearCloseTimer();
+  }, [clearCloseTimer]);
+
+  const handleAvatarMouseEnter = useCallback(
+    (accountId: string) => {
+      clearCloseTimer();
+      hoveredRowIdRef.current = accountId;
+      setActiveAccountId(accountId);
+      setPinnedAccountId((prev) => (prev && prev !== accountId ? null : prev));
+    },
+    [clearCloseTimer]
+  );
+
+  const handleRowMouseEnter = useCallback(
+    (accountId: string) => {
+      hoveredRowIdRef.current = accountId;
+      if (activeAccountId === accountId) {
+        clearCloseTimer();
+      }
+    },
+    [activeAccountId, clearCloseTimer]
+  );
+
+  const handleRowMouseLeave = useCallback(
+    (accountId: string) => {
+      if (hoveredRowIdRef.current === accountId) {
+        hoveredRowIdRef.current = null;
+      }
+      if (pinnedAccountIdRef.current !== accountId) {
+        scheduleClose(accountId);
+      }
+    },
+    [scheduleClose]
+  );
+
+  const handleAvatarClick = useCallback(
+    (accountId: string) => {
+      clearCloseTimer();
+      if (pinnedAccountIdRef.current === accountId) {
+        setPinnedAccountId(null);
+        setActiveAccountId(null);
+      } else {
+        setPinnedAccountId(accountId);
+        setActiveAccountId(accountId);
+      }
+    },
+    [clearCloseTimer]
+  );
+
+  const handleAvatarFocus = useCallback(
+    (accountId: string) => {
+      clearCloseTimer();
+      setActiveAccountId(accountId);
+    },
+    [clearCloseTimer]
+  );
+
+  const handleRowBlur = useCallback(
+    (accountId: string, e: React.FocusEvent<HTMLDivElement>) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) {
+        return;
+      }
+      if (
+        pinnedAccountIdRef.current !== accountId &&
+        hoveredRowIdRef.current !== accountId
+      ) {
+        scheduleClose(accountId);
+      }
+    },
+    [scheduleClose]
+  );
+
+  const handleRowKeyDown = useCallback(
+    (accountId: string, e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.key === "Escape" && activeAccountId === accountId) {
+        e.stopPropagation();
+        clearCloseTimer();
+        setPinnedAccountId(null);
+        setActiveAccountId(null);
+      }
+    },
+    [activeAccountId, clearCloseTimer]
+  );
 
   useEffect(() => {
     applyThemeToDom(theme);
@@ -110,6 +498,10 @@ export function TrayPopover() {
         setTheme(readStoredTheme());
       }
       setActionError(null);
+      clearCloseTimer();
+      hoveredRowIdRef.current = null;
+      setPinnedAccountId(null);
+      setActiveAccountId(null);
       void refreshAllData();
       void emit("tray-request-task-summary").catch(() => {});
     };
@@ -168,7 +560,7 @@ export function TrayPopover() {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [isBrowserPreview, refreshAllData]);
+  }, [clearCloseTimer, isBrowserPreview, refreshAllData]);
 
   const visibleAccounts = useMemo(
     () => (previewHideAccounts ? [] : accounts),
@@ -288,7 +680,7 @@ export function TrayPopover() {
     const key = `${acc.id}:${service.key}`;
     setLaunchingKey(key);
     setActionError(null);
-    const targetUrl = buildGoogleServiceUrl(service.url, acc.email);
+    const targetUrl = buildGoogleServiceUrl(service, acc.email);
     try {
       if (acc.chrome_profile_dir) {
         await api.openInChromeProfile(acc.chrome_profile_dir, targetUrl);
@@ -300,7 +692,7 @@ export function TrayPopover() {
           ? `Chrome「${acc.chrome_profile_name || acc.chrome_profile_dir}」`
           : "默认浏览器";
         setPreviewLastAction(
-          `已在${targetEnv}中为 ${acc.email} 打开 ${service.label}`
+          `已在${targetEnv}中为 ${acc.email} 打开 ${service.label} (${targetUrl})`
         );
       }
       await api.hideTrayPopover().catch(() => {});
@@ -536,6 +928,11 @@ export function TrayPopover() {
               <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-primary">
                 {visibleAccounts.length}
               </span>
+              {visibleAccounts.length > 0 && (
+                <span className="truncate text-[10px] text-muted-foreground/75">
+                  悬停头像展开
+                </span>
+              )}
             </div>
             <button
               type="button"
@@ -566,98 +963,25 @@ export function TrayPopover() {
             </div>
           ) : (
             <div className="mt-2 max-h-[268px] space-y-1.5 overflow-y-auto pr-0.5">
-              {visibleAccounts.map((acc) => {
-                const accountDisplay = acc.label || acc.email;
-                const profileDisplay = acc.chrome_profile_dir
-                  ? acc.chrome_profile_name || acc.chrome_profile_dir
-                  : null;
-                const accountTooltip = profileDisplay
-                  ? `${acc.email} · Chrome Profile: ${profileDisplay}`
-                  : `${acc.email} · 未绑定 Chrome Profile（点击将使用默认浏览器打开）`;
-                const avatarInitial =
-                  (acc.label || acc.email || "G").trim().slice(0, 1).toUpperCase();
-
-                return (
-                  <div
-                    key={acc.id}
-                    className="rounded-lg border border-border/75 bg-muted/40 px-2.5 py-2 transition-colors hover:border-border"
-                  >
-                    <div
-                      className="flex items-center gap-2"
-                      title={accountTooltip}
-                    >
-                      {acc.avatar_data_url ? (
-                        <img
-                          src={acc.avatar_data_url}
-                          alt={accountDisplay}
-                          draggable={false}
-                          className="h-7 w-7 shrink-0 rounded-full border border-border object-cover"
-                        />
-                      ) : (
-                        <div
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white shadow-2xs"
-                          style={{ backgroundColor: acc.color || "#4f5bf0" }}
-                        >
-                          {avatarInitial}
-                        </div>
-                      )}
-
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[11.5px] font-semibold leading-tight text-foreground">
-                          {accountDisplay}
-                        </div>
-                        {acc.email && acc.label && acc.label !== acc.email && (
-                          <div className="mt-0.5 truncate text-[10px] leading-tight text-muted-foreground">
-                            {acc.email}
-                          </div>
-                        )}
-                      </div>
-
-                      {acc.chrome_profile_dir ? (
-                        <span className="inline-flex max-w-[74px] shrink-0 items-center gap-1 rounded-md border border-border/70 bg-popover/80 px-1.5 py-0.5 text-[9.5px] font-medium text-muted-foreground">
-                          <Chrome className="h-2.5 w-2.5 shrink-0 opacity-75" />
-                          <span className="truncate">{profileDisplay}</span>
-                        </span>
-                      ) : (
-                        <span className="shrink-0 rounded-md border border-dashed border-border px-1.5 py-0.5 text-[9.5px] text-muted-foreground">
-                          默认浏览器
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="mt-1.5 grid grid-cols-6 gap-1 rounded-lg border border-border/60 bg-popover/75 p-0.5">
-                      {GOOGLE_BUILTIN_SERVICES.map((svc) => {
-                        const actionKey = `${acc.id}:${svc.key}`;
-                        const isLaunching = launchingKey === actionKey;
-                        const tooltip = profileDisplay
-                          ? `在 ${accountDisplay}（${profileDisplay}）中打开 ${svc.label}`
-                          : `在默认浏览器中为 ${accountDisplay} 打开 ${svc.label}`;
-
-                        return (
-                          <button
-                            key={svc.key}
-                            type="button"
-                            disabled={Boolean(launchingKey)}
-                            onClick={() => void handleOpenGoogleService(acc, svc)}
-                            title={tooltip}
-                            aria-label={tooltip}
-                            className="flex h-7 items-center justify-center rounded-md border border-transparent transition-all hover:border-border/80 hover:bg-accent hover:shadow-2xs active:scale-95 disabled:opacity-60 cursor-pointer"
-                          >
-                            {isLaunching ? (
-                              <Spinner className="h-3.5 w-3.5 text-primary" />
-                            ) : (
-                              <GoogleServiceIcon
-                                service={svc.key}
-                                className="h-4 w-4"
-                              />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
+              {visibleAccounts.map((acc) => (
+                <TrayAccountRow
+                  key={acc.id}
+                  acc={acc}
+                  isExpanded={activeAccountId === acc.id}
+                  isPinned={pinnedAccountId === acc.id}
+                  launchingKey={launchingKey}
+                  onAvatarMouseEnter={handleAvatarMouseEnter}
+                  onRowMouseEnter={handleRowMouseEnter}
+                  onRowMouseLeave={handleRowMouseLeave}
+                  onAvatarClick={handleAvatarClick}
+                  onAvatarFocus={handleAvatarFocus}
+                  onRowBlur={handleRowBlur}
+                  onRowKeyDown={handleRowKeyDown}
+                  onOpenService={(account, svc) =>
+                    void handleOpenGoogleService(account, svc)
+                  }
+                />
+              ))}
             </div>
           )}
         </div>
@@ -809,7 +1133,7 @@ export function TrayPopover() {
       {previewLastAction && (
         <div
           data-testid="preview-last-action"
-          className="max-w-md rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-center text-xs font-medium text-primary"
+          className="max-w-md break-all rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-center text-xs font-medium text-primary"
         >
           {previewLastAction}
         </div>

@@ -219,6 +219,15 @@
   background: rgba(128, 128, 128, 0.45);
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 @keyframes sb-fade-up {
   from {
     opacity: 0;
