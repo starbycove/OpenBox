@@ -237,6 +237,19 @@ fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+#[tauri::command]
+fn get_tray_clock_settings() -> tray_clock::TrayClockSettings {
+    tray_clock::current_settings()
+}
+
+#[tauri::command]
+fn set_tray_clock_settings(
+    app: tauri::AppHandle,
+    settings: tray_clock::TrayClockSettings,
+) -> Result<tray_clock::TrayClockSettings, String> {
+    tray_clock::apply_settings(&app, settings)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -269,7 +282,7 @@ pub fn run() {
             // Right-click context menu on tray icon
             let initial_clock_settings = tray_clock::load_settings();
             let initial_clock_display = tray_clock::build_display_state(
-                initial_clock_settings.show_beijing_clock,
+                &initial_clock_settings,
                 chrono::Utc::now(),
             );
 
@@ -333,7 +346,8 @@ pub fn run() {
             tray_clock::init_and_start(
                 app.handle().clone(),
                 &tray,
-                initial_clock_settings.show_beijing_clock,
+                initial_clock_settings,
+                Some(clock_item),
             );
             Ok(())
         })
@@ -365,6 +379,8 @@ pub fn run() {
             hide_tray_popover,
             resize_tray_popover,
             quit_app,
+            get_tray_clock_settings,
+            set_tray_clock_settings,
             env::get_env_status,
             env::set_brew_mirror,
             env::install_homebrew,
@@ -562,5 +578,47 @@ mod tests {
         );
         assert_eq!(fx, 2000.0 - 170.0);
         assert_eq!(fy, 29.0);
+    }
+
+    #[test]
+    fn centers_and_clamps_popover_for_extra_wide_clock_status_item() {
+        let work = LogicalRect {
+            x: 0.0,
+            y: 25.0,
+            width: 1440.0,
+            height: 875.0,
+        };
+        // Extra-wide status item such as `12/07 周一 13:22:08 [Icon]`
+        let wide_tray = LogicalRect {
+            x: 820.0,
+            y: 0.0,
+            width: 168.0,
+            height: 24.0,
+        };
+        let (cx, cy) = compute_tray_popover_position(
+            (840.0, 12.0),
+            wide_tray,
+            (340.0, 470.0),
+            Some(work),
+        );
+        // center = 820 + 84 = 904, left = 904 - 170 = 734.0
+        assert_eq!(cx, 734.0);
+        assert_eq!(cy, 30.0);
+
+        // Extra-wide item positioned near right edge must stay within screen margin
+        let right_wide_tray = LogicalRect {
+            x: 1260.0,
+            y: 0.0,
+            width: 168.0,
+            height: 24.0,
+        };
+        let (rx, ry) = compute_tray_popover_position(
+            (1300.0, 12.0),
+            right_wide_tray,
+            (340.0, 470.0),
+            Some(work),
+        );
+        assert_eq!(rx, 1440.0 - 340.0 - 8.0);
+        assert_eq!(ry, 30.0);
     }
 }
