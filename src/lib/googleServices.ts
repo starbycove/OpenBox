@@ -95,7 +95,7 @@ export const GOOGLE_BUILTIN_SERVICES: GoogleBuiltinService[] = [
 ];
 
 export function buildGoogleServiceUrl(
-  serviceOrUrl: GoogleBuiltinService | string,
+  serviceOrUrl: { url: string; supportsAuthUser: boolean } | string,
   email: string,
   supportsAuthUser?: boolean
 ): string {

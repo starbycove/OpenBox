@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { GoogleServiceIcon } from "@/components/GoogleServiceIcons";
+import { QuickSiteIcon } from "@/components/QuickSiteIcon";
 import { Spinner } from "@/components/ui/spinner";
 import { playBubbleSound, primeBubbleAudio } from "@/lib/trayBubbleAudio";
-import type { GoogleBuiltinService, GoogleServiceKey } from "@/lib/googleServices";
 import type { BubbleAnchorPoint, TrayBubbleLayoutResult } from "@/lib/trayBubbleLayout";
 import {
   BUBBLE_DRAG_CLICK_THRESHOLD_PX,
@@ -11,10 +10,18 @@ import {
 import { cn } from "@/lib/utils";
 import type { GoogleAccountView, ThemeMode, TrayBubbleSettings } from "@/types";
 
+export interface BubbleLaunchService {
+  key: string;
+  label: string;
+  url: string;
+  supportsAuthUser: boolean;
+}
+
 export interface BubbleLaunchItem {
   id: string;
-  service: GoogleBuiltinService;
-  iconKey?: GoogleServiceKey;
+  service: BubbleLaunchService;
+  /** Built-in brand icon key, or null to use the site's favicon. */
+  icon: string | null;
   displayLabel: string;
 }
 
@@ -26,7 +33,7 @@ interface TrayBubbleRingProps {
   settings: TrayBubbleSettings;
   theme: ThemeMode;
   launchingKey: string | null;
-  onOpenService: (acc: GoogleAccountView, svc: GoogleBuiltinService) => void;
+  onOpenService: (acc: GoogleAccountView, svc: BubbleLaunchService) => void;
   onBubbleHoverChange?: (hovered: boolean) => void;
   onDragStateChange?: (dragging: boolean) => void;
   stageRef: React.RefObject<HTMLDivElement | null>;
@@ -482,8 +489,8 @@ export function TrayBubbleRing({
                   height: `${anchor.iconSize}px`,
                 }}
               >
-                <GoogleServiceIcon
-                  service={item.iconKey ?? item.service.key}
+                <QuickSiteIcon
+                  site={{ url: item.service.url, label: item.displayLabel, icon: item.icon }}
                   className="h-full w-full"
                 />
               </span>

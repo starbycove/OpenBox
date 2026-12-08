@@ -51,7 +51,28 @@ pub struct TrayBubbleSettings {
         alias = "bubble_sound_preset"
     )]
     pub bubble_sound_preset: BubbleSoundPreset,
+    /// Shared quick-launch site list (accounts page icon bar + tray bubbles).
+    /// `None` means "use the built-in defaults".
+    #[serde(default, alias = "quick_sites", skip_serializing_if = "Option::is_none")]
+    pub quick_sites: Option<Vec<QuickSite>>,
 }
+
+/// One user-managed quick-launch site.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickSite {
+    pub id: String,
+    pub label: String,
+    pub url: String,
+    /// Built-in brand icon key (e.g. "gmail"); `None` falls back to the site's favicon.
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// Whether to append `?authuser=<email>` when opening for a Google account.
+    #[serde(default, alias = "supports_auth_user")]
+    pub supports_auth_user: bool,
+}
+
+pub const MAX_QUICK_SITES: usize = 40;
 
 fn default_bubble_stagger_ms() -> u16 {
     DEFAULT_BUBBLE_STAGGER_MS
@@ -67,6 +88,7 @@ impl Default for TrayBubbleSettings {
             bubble_stagger_ms: DEFAULT_BUBBLE_STAGGER_MS,
             bubble_sound_enabled: true,
             bubble_sound_preset: BubbleSoundPreset::Droplet,
+            quick_sites: None,
         }
     }
 }
@@ -96,6 +118,30 @@ pub fn sanitize_settings(mut settings: TrayBubbleSettings) -> TrayBubbleSettings
     settings.bubble_stagger_ms = settings
         .bubble_stagger_ms
         .clamp(MIN_BUBBLE_STAGGER_MS, MAX_BUBBLE_STAGGER_MS);
+    if let Some(sites) = settings.quick_sites.take() {
+        let mut seen = std::collections::HashSet::new();
+        let cleaned: Vec<QuickSite> = sites
+            .into_iter()
+            .filter_map(|mut site| {
+                site.id = site.id.trim().to_string();
+                site.label = site.label.trim().to_string();
+                site.url = site.url.trim().to_string();
+                site.icon = site
+                    .icon
+                    .map(|i| i.trim().to_string())
+                    .filter(|i| !i.is_empty());
+                if site.id.is_empty() || site.url.is_empty() || !seen.insert(site.id.clone()) {
+                    return None;
+                }
+                if site.label.is_empty() {
+                    site.label = site.url.clone();
+                }
+                Some(site)
+            })
+            .take(MAX_QUICK_SITES)
+            .collect();
+        settings.quick_sites = Some(cleaned);
+    }
     settings
 }
 
@@ -495,6 +541,7 @@ mod tests {
             bubble_stagger_ms: 2,
             bubble_sound_enabled: false,
             bubble_sound_preset: BubbleSoundPreset::Marimba,
+            quick_sites: None,
         });
         assert_eq!(low.bubble_stagger_ms, MIN_BUBBLE_STAGGER_MS);
         assert!(!low.bubble_sound_enabled);
@@ -504,6 +551,7 @@ mod tests {
             bubble_stagger_ms: 240,
             bubble_sound_enabled: true,
             bubble_sound_preset: BubbleSoundPreset::Droplet,
+            quick_sites: None,
         });
         assert_eq!(high.bubble_stagger_ms, MAX_BUBBLE_STAGGER_MS);
 
@@ -517,6 +565,37 @@ mod tests {
     }
 
     #[test]
+    fn sanitizes_quick_sites() {
+        let site = |id: &str, label: &str, url: &str| QuickSite {
+            id: id.into(),
+            label: label.into(),
+            url: url.into(),
+            icon: Some("  ".into()),
+            supports_auth_user: false,
+        };
+        let out = sanitize_settings(TrayBubbleSettings {
+            quick_sites: Some(vec![
+                site(" a ", " A ", " https://a.com "),
+                site("a", "dup", "https://dup.com"),
+                site("b", "", "https://b.com"),
+                site("c", "no url", "  "),
+            ]),
+            ..TrayBubbleSettings::default()
+        });
+        let sites = out.quick_sites.expect("kept");
+        assert_eq!(sites.len(), 2);
+        assert_eq!(sites[0].id, "a");
+        assert_eq!(sites[0].label, "A");
+        assert_eq!(sites[0].url, "https://a.com");
+        assert_eq!(sites[0].icon, None);
+        assert_eq!(sites[1].label, "https://b.com");
+
+        let legacy: TrayBubbleSettings =
+            serde_json::from_str(r#"{"bubbleStaggerMs":30}"#).expect("parse legacy");
+        assert_eq!(legacy.quick_sites, None);
+    }
+
+    #[test]
     fn persists_and_reloads_bubble_settings_atomically() {
         let path = temp_file("persist");
         let missing = load_settings_from_path(&path);
@@ -526,6 +605,13 @@ mod tests {
             bubble_stagger_ms: 50,
             bubble_sound_enabled: false,
             bubble_sound_preset: BubbleSoundPreset::Marimba,
+            quick_sites: Some(vec![QuickSite {
+                id: "gmail".into(),
+                label: "Gmail".into(),
+                url: "https://mail.google.com".into(),
+                icon: Some("gmail".into()),
+                supports_auth_user: true,
+            }]),
         };
         save_settings_to_path(&path, &expected).expect("save succeeds");
         let loaded = load_settings_from_path(&path);

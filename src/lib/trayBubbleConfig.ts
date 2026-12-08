@@ -1,4 +1,5 @@
 import type { BubbleSoundPreset, TrayBubbleSettings } from "../types.ts";
+import { sanitizeQuickSites } from "./quickSites.ts";
 
 export const TRAY_BUBBLE_SETTINGS_CHANGED_EVENT = "tray-bubble-settings-changed";
 export const TRAY_BUBBLE_STORAGE_KEY = "openbox-mock-tray-bubble-settings-v1";
@@ -83,7 +84,7 @@ export function isBubbleSoundPreset(value: unknown): value is BubbleSoundPreset 
 export function sanitizeTrayBubbleSettings(
   raw?: Partial<TrayBubbleSettings> | null
 ): TrayBubbleSettings {
-  return {
+  const out: TrayBubbleSettings = {
     bubbleStaggerMs:
       typeof raw?.bubbleStaggerMs === "number"
         ? clampBubbleStaggerMs(raw.bubbleStaggerMs)
@@ -96,6 +97,10 @@ export function sanitizeTrayBubbleSettings(
       ? raw.bubbleSoundPreset
       : DEFAULT_TRAY_BUBBLE_SETTINGS.bubbleSoundPreset,
   };
+  if (Array.isArray(raw?.quickSites)) {
+    out.quickSites = sanitizeQuickSites(raw.quickSites);
+  }
+  return out;
 }
 
 /**

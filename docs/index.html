@@ -616,7 +616,7 @@
       <section class="hero">
         <div class="glow"></div>
         <div class="container">
-          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.14 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
+          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.15 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
           <h1>
             不用敲一行命令，<br />
             <span class="gradient-text">优雅掌控你的 Mac 软件、Dock 与系统设置</span>
@@ -692,7 +692,7 @@
                       9 大统一分类 · 局域网加速中 (192.168.1.105:1082 · 42 ms)
                     </div>
                   </div>
-                  <span class="pill blue">Brew 就绪 · arm64 · v0.0.14</span>
+                  <span class="pill blue">Brew 就绪 · arm64 · v0.0.15</span>
                 </div>
                 <div class="mock-grid">
                   <div class="mock-card">
@@ -797,11 +797,11 @@
                   原生适配搭载 Apple M 系列芯片的 MacBook Air、MacBook Pro、Mac mini、iMac 与 Mac Studio。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-arm64">版本：v0.0.14</span>
+                  <span id="card-ver-arm64">版本：v0.0.15</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-arm64">OpenBox_0.0.14_aarch64.dmg</span>
+                  <span id="card-size-arm64">OpenBox_0.0.15_aarch64.dmg</span>
                 </div>
               </div>
               <a
@@ -826,11 +826,11 @@
                   适配 2020 年及更早搭载 Intel 处理器的 Mac 设备。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-x64">版本：v0.0.14</span>
+                  <span id="card-ver-x64">版本：v0.0.15</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-x64">OpenBox_0.0.14_x64.dmg</span>
+                  <span id="card-size-x64">OpenBox_0.0.15_x64.dmg</span>
                 </div>
               </div>
               <a
@@ -868,8 +868,27 @@
             <div class="release-card">
               <div class="release-head">
                 <div class="release-tag">
+                  <span>v0.0.15</span>
+                  <span class="pill blue">最新正式版 · 快捷网站自由管理</span>
+                </div>
+                <span class="release-date">2026-12-08 · <a href="https://github.com/starbycove/OpenBox/releases/tag/v0.0.15" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
+              </div>
+              <div class="release-cols">
+                <div class="release-group">
+                  <h4>🔗 快捷网站</h4>
+                  <ul>
+                    <li>Google 账号页图标栏末尾新增齿轮按钮，可拖拽或用箭头排序，新增、修改、删除快捷网站，并可一键恢复默认。</li>
+                    <li>每个网站可选用网站图标或内置图标，并可选择打开时带上当前账号参数。</li>
+                    <li>所有账号共用一份列表，托盘快捷气泡同步按此顺序弹出。</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+            <div class="release-card">
+              <div class="release-head">
+                <div class="release-tag">
                   <span>v0.0.14</span>
-                  <span class="pill blue">最新正式版 · 侧栏重排、深浅双主题与秒开检测</span>
+                  <span class="pill">侧栏重排、深浅双主题与秒开检测</span>
                 </div>
                 <span class="release-date">2026-12-08 · <a href="https://github.com/starbycove/OpenBox/releases/tag/v0.0.14" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
               </div>
@@ -1312,7 +1331,7 @@
           const res = await fetch("https://api.github.com/repos/starbycove/OpenBox/releases/latest");
           if (!res.ok) return;
           const data = await res.json();
-          const tag = data.tag_name || "v0.0.14";
+          const tag = data.tag_name || "v0.0.15";
           const badge = document.getElementById("hero-badge");
           if (badge) {
             badge.textContent = `✦ 最新正式版 ${tag} · Tauri v2 + React 19 + shadcn/ui + Rust`;

@@ -495,8 +495,21 @@ export type BubbleSoundPreset = "droplet" | "marimba";
 
 export type BubbleSoundEventKind = "pop" | "hover" | "collide" | "click";
 
+/** A user-managed quick-launch site, shared by every Google account. */
+export interface QuickSite {
+  id: string;
+  label: string;
+  url: string;
+  /** Built-in brand icon key such as "gmail"; null shows the site's favicon. */
+  icon: string | null;
+  /** Append ?authuser=<email> when opening for a Google account. */
+  supportsAuthUser: boolean;
+}
+
 export interface TrayBubbleSettings {
   bubbleStaggerMs: number;
   bubbleSoundEnabled: boolean;
   bubbleSoundPreset: BubbleSoundPreset;
+  /** Shared quick-launch sites; absent or null means the built-in defaults. */
+  quickSites?: QuickSite[] | null;
 }

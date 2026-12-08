@@ -22,16 +22,16 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings2,
   Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 import { api } from "@/api";
-import { GoogleServiceIcon } from "@/components/GoogleServiceIcons";
-import {
-  GOOGLE_BUILTIN_SERVICES,
-  buildGoogleServiceUrl,
-} from "@/lib/googleServices";
+import { QuickSiteIcon } from "@/components/QuickSiteIcon";
+import { QuickSitesEditor } from "@/components/QuickSitesEditor";
+import { useQuickSites } from "@/lib/useQuickSites";
+import { buildGoogleServiceUrl } from "@/lib/googleServices";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -207,6 +207,8 @@ export function GoogleAccountsPage({
   onSummaryChange,
 }: GoogleAccountsPageProps) {
   const [accounts, setAccounts] = useState<GoogleAccountView[]>([]);
+  const { sites: quickSites, saveSites: saveQuickSites } = useQuickSites();
+  const [quickSitesEditorOpen, setQuickSitesEditorOpen] = useState(false);
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [chromeProfiles, setChromeProfiles] = useState<ChromeProfileInfo[]>([]);
   const [scanningChrome, setScanningChrome] = useState(false);
@@ -1311,9 +1313,9 @@ export function GoogleAccountsPage({
                         )}
                       >
                         <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border/70 bg-muted/35 p-0.5">
-                          {GOOGLE_BUILTIN_SERVICES.map((svc) => (
+                          {quickSites.map((svc) => (
                             <div
-                              key={svc.key}
+                              key={svc.id}
                               className="relative group/svc"
                             >
                               <button
@@ -1331,8 +1333,8 @@ export function GoogleAccountsPage({
                                 }
                                 className="flex h-7 w-7 items-center justify-center rounded-md text-foreground transition-all hover:bg-card hover:shadow-2xs active:scale-95 cursor-pointer"
                               >
-                                <GoogleServiceIcon
-                                  service={svc.key}
+                                <QuickSiteIcon
+                                  site={svc}
                                   className="h-4 w-4"
                                 />
                               </button>
@@ -1373,6 +1375,18 @@ export function GoogleAccountsPage({
                               ))}
                             </>
                           )}
+
+                          <span className="mx-0.5 h-4 w-px bg-border" />
+                          <button
+                            type="button"
+                            onClick={() => setQuickSitesEditorOpen(true)}
+                            title="管理快捷网站：排序、添加、修改、删除"
+                            aria-label="管理快捷网站"
+                            data-testid="manage-quick-sites"
+                            className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-all hover:bg-card hover:text-foreground hover:shadow-2xs active:scale-95 cursor-pointer"
+                          >
+                            <Settings2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       </div>
 
@@ -1496,6 +1510,13 @@ export function GoogleAccountsPage({
           )}
         </div>
       </div>
+
+      <QuickSitesEditor
+        open={quickSitesEditorOpen}
+        sites={quickSites}
+        onClose={() => setQuickSitesEditorOpen(false)}
+        onSave={saveQuickSites}
+      />
 
       {/* Add / Edit Account Modal */}
       {modalOpen && (

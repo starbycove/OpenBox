@@ -14,14 +14,15 @@ import {
   Zap,
 } from "lucide-react";
 import { api } from "@/api";
-import { TrayBubbleRing, type BubbleLaunchItem } from "@/components/TrayBubbleRing";
+import {
+  TrayBubbleRing,
+  type BubbleLaunchItem,
+  type BubbleLaunchService,
+} from "@/components/TrayBubbleRing";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  GOOGLE_BUILTIN_SERVICES,
-  buildGoogleServiceUrl,
-  type GoogleBuiltinService,
-} from "@/lib/googleServices";
+import { buildGoogleServiceUrl } from "@/lib/googleServices";
+import { resolveQuickSites } from "@/lib/quickSites";
 import {
   THEME_CHANGED_EVENT,
   THEME_STORAGE_KEY,
@@ -52,6 +53,7 @@ import type {
   NavTab,
   ProxyConfig,
   ThemeMode,
+  QuickSite,
   TrayBubbleSettings,
   TrayTaskSummary,
 } from "@/types";
@@ -73,25 +75,35 @@ function isInsideRect(x: number, y: number, rect: TrayRect): boolean {
   );
 }
 
-function buildBubbleItems(targetCount: number): BubbleLaunchItem[] {
-  if (targetCount <= GOOGLE_BUILTIN_SERVICES.length) {
-    return GOOGLE_BUILTIN_SERVICES.slice(0, targetCount).map((service) => ({
-      id: service.key,
-      service,
-      iconKey: service.key,
-      displayLabel: service.label,
-    }));
-  }
+function siteToBubbleItem(site: QuickSite, id: string, label: string): BubbleLaunchItem {
+  return {
+    id,
+    service: {
+      key: site.id,
+      label: site.label,
+      url: site.url,
+      supportsAuthUser: site.supportsAuthUser,
+    },
+    icon: site.icon,
+    displayLabel: label,
+  };
+}
+
+/** Bubbles follow the shared quick-site list; the browser preview can pad it to test counts. */
+function buildBubbleItems(sites: QuickSite[], targetCount?: number): BubbleLaunchItem[] {
+  const count = targetCount ?? sites.length;
+  if (sites.length === 0) return [];
   const items: BubbleLaunchItem[] = [];
-  for (let i = 0; i < targetCount; i++) {
-    const base = GOOGLE_BUILTIN_SERVICES[i % GOOGLE_BUILTIN_SERVICES.length];
-    items.push({
-      id: i < GOOGLE_BUILTIN_SERVICES.length ? base.key : `${base.key}-extra-${i}`,
-      service: base,
-      iconKey: base.key,
-      displayLabel:
-        i < GOOGLE_BUILTIN_SERVICES.length ? base.label : `${base.label} #${i + 1}`,
-    });
+  for (let i = 0; i < count; i++) {
+    const site = sites[i % sites.length];
+    const isExtra = i >= sites.length;
+    items.push(
+      siteToBubbleItem(
+        site,
+        isExtra ? `${site.id}-extra-${i}` : site.id,
+        isExtra ? `${site.label} #${i + 1}` : site.label
+      )
+    );
   }
   return items;
 }
@@ -270,8 +282,12 @@ export function TrayPopover() {
   pinnedAccountIdRef.current = pinnedAccountId;
 
   const bubbleItems = useMemo(
-    () => buildBubbleItems(isBrowserPreview ? previewSiteCount : 12),
-    [isBrowserPreview, previewSiteCount]
+    () =>
+      buildBubbleItems(
+        resolveQuickSites(bubbleSettings),
+        isBrowserPreview ? previewSiteCount : undefined
+      ),
+    [bubbleSettings, isBrowserPreview, previewSiteCount]
   );
 
   const layout = useMemo(
@@ -807,7 +823,7 @@ export function TrayPopover() {
 
   const handleOpenGoogleService = async (
     acc: GoogleAccountView,
-    service: GoogleBuiltinService
+    service: BubbleLaunchService
   ) => {
     if (launchingKey) return;
     const key = `${acc.id}:${service.key}`;
