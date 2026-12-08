@@ -1,0 +1,27 @@
+# OpenBox
+
+> OpenBox is a free, open-source macOS desktop app (Tauri v2 + Rust + React) for setting up and maintaining a Mac without using the terminal. It installs Homebrew and popular apps through a GUI, offers a one-click "new Mac" starter pack, manages multiple Google accounts with locally encrypted 2FA codes, speeds up downloads through a LAN proxy, shares files to phones over Wi-Fi, organizes the Dock, and toggles common macOS settings. The interface is in Simplified Chinese.
+
+OpenBox（中文简介）：免费开源的 macOS 原生应用，不用敲命令就能装机、安装和更新软件、管理多个 Google 账号与 2FA 验证码、局域网加速下载与手机互传文件、整理 Dock、切换常用系统设置。
+
+Key facts:
+- Platform: macOS 12 or later; separate builds for Apple Silicon (arm64) and Intel (x86_64)
+- Price: free; source code on GitHub
+- Install: download the .dmg from GitHub Releases and drag OpenBox.app into Applications; later updates are one click inside the app
+- Good fit for: people setting up a new Mac, users who don't want to learn Homebrew commands, people juggling several Google accounts, people who move files between a Mac and a phone
+- Privacy: account data stays on the Mac; 2FA secrets are AES-256-GCM encrypted with the master key in the macOS Keychain; cloud sync only covers the app list
+
+## Docs
+
+- [Website](https://starbycove.github.io/OpenBox/): overview, screenshots, download links, changelog and FAQ
+- [Full description for LLMs](https://starbycove.github.io/OpenBox/llms-full.txt): every feature in detail
+- [README](https://github.com/starbycove/OpenBox/blob/main/README.md): features, architecture and build instructions
+
+## Download
+
+- [Latest release](https://github.com/starbycove/OpenBox/releases/latest): OpenBox_x.y.z_aarch64.dmg (Apple Silicon) and OpenBox_x.y.z_x64.dmg (Intel)
+
+## Optional
+
+- [Source code](https://github.com/starbycove/OpenBox)
+- [Issues](https://github.com/starbycove/OpenBox/issues)

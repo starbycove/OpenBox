@@ -4,7 +4,10 @@
   <h1>OpenBox</h1>
 
   <p>
-    <strong>面向 Mac 用户的零命令行门槛软件中心、新机开荒助手、局域网快传与系统调优工具</strong>
+    <strong>免费开源的 macOS 装机助手与软件中心：图形化安装软件、Google 多账号与 2FA、局域网加速与传文件、Dock 整理和系统调优，不用敲一行命令。</strong>
+  </p>
+  <p>
+    <em>A free, open-source macOS app (Tauri + Rust) to install Homebrew &amp; popular Mac apps without the terminal, manage Google accounts with local 2FA, share files over Wi-Fi, tidy the Dock and toggle common system settings.</em>
   </p>
 
   <p>
@@ -37,7 +40,14 @@
     <a href="#-常见问题-faq">常见问题</a> ·
     <a href="https://starbycove.github.io/OpenBox/">官方网站</a>
   </p>
+
+  <picture>
+    <source srcset="docs/screenshots/discover-dark.webp" media="(prefers-color-scheme: dark)" />
+    <img src="docs/screenshots/discover-light.webp" width="880" alt="OpenBox 发现应用界面：左侧为账号管理、软件中心、局域网、工具四组导航，右侧按分类列出可一键安装的 Mac 软件" />
+  </picture>
 </div>
+
+> **OpenBox 是什么？** 一款 macOS 原生桌面应用，适合刚换新 Mac、不想学 Homebrew 命令、同时用多个 Google 账号，或经常在 Mac 和手机之间传文件的人。支持 macOS 12+，Apple Silicon 与 Intel 都有安装包，免费下载：[GitHub Releases](https://github.com/starbycove/OpenBox/releases/latest)。更多截图见 [官方网站](https://starbycove.github.io/OpenBox/#tour)。
 
 ---
 
@@ -48,8 +58,8 @@
 | 传统 Mac 装机与日常维护痛点 | OpenBox 解决方案 |
 | :--- | :--- |
 | **Homebrew 安装门槛高**：需手动装 Xcode CLT、配环境变量、找国内镜像源 | **一键静默引导**：自动通过 `softwareupdate` 装好 CLT，一键切换清华 / 中科大 / 阿里 / 官方源并写入 `~/.zprofile` & `~/.zshrc` |
-| **开源软件下载慢**：GitHub Release 或 Cask 官方源直连较慢甚至中断 | **局域网下载加速**：自动发现同 Wi-Fi / 局域网可用代理节点并测速，**仅作用于应用内下载、自更新与账号拉取，不改系统全局网络** |
-| **Mac 与手机/平板互传麻烦**：装第三方传文件工具或开云盘太重 | **零依赖局域网文件共享**：选任意目录一键起服并生成离线二维码，同 Wi-Fi 浏览器扫码即可浏览相册、在线预览音视频/PDF、流式下载、双向文字快传与可选上传 |
+| **开源软件下载慢**：GitHub Release 或 Cask 官方源直连较慢甚至中断 | **局域网加速**：自动发现同 Wi-Fi / 局域网可用代理节点并测速，**仅作用于应用内下载、自更新与账号拉取，不改系统全局网络** |
+| **Mac 与手机/平板互传麻烦**：装第三方传文件工具或开云盘太重 | **局域网服务（零依赖文件共享）**：选任意目录一键起服并生成离线二维码，同 Wi-Fi 浏览器扫码即可浏览相册、在线预览音视频/PDF、流式下载、双向文字快传与可选上传 |
 | **软件来源分散**：有的在 Brew，有的在 GitHub Releases，有的在 Steam | **新机启航 + 四大发现源**：内置 20 款「新机启航」装机清单、121 款精选应用（银河系 42 + 河外星系 79，10 大统一分类）、Homebrew 全量索引与 GitHub Releases 架构直装；支持最多 5 路并发与原生命令行实时进度 |
 | **多 Google 账号管理零散**：Chrome 窗口、2FA 验证码、收件箱与日程分散在各处 | **本地加密 Google 账号中心**：自动扫描导入 Chrome 个人资料并隔离直达；macOS 钥匙串 + AES-256-GCM 托管 2FA 动态码；只读 Gmail IMAP 聚合收件箱并自动提取验证码；聚合多账号 `.ics` 日程 |
 | **Dock 整理与鼠标滚轮繁琐**：拖几十个图标累、外接鼠标滚轮方向总要进设置翻 | **拖拽 Dock 分组 + 0 延迟滚轮反转**：锁定首组 9 大系统应用（消除 Safari 替身箭头），拖拽调整分组并自动保留 5 条 `.plist` 备份；CoreGraphics FFI 一键 0 延迟反转滚轮方向 |
@@ -58,21 +68,22 @@
 
 ## ✨ 核心功能矩阵
 
-OpenBox 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备实时任务抽屉，底部状态栏实时汇总本机环境与网络状态，顶部菜单栏托盘左键点击即可直达主界面：
+OpenBox 左侧导航分为 **账号管理 · 软件中心 · 局域网 · 工具** 四组，底部是「设置」；安装队列收在顶部图标里，底部状态栏汇总本机环境与网络状态，左上角可一键切换浅色 / 深色主题。菜单栏还有一个快捷面板：
 
 | 分组 | 模块 | 核心能力 | 技术亮点 |
 | :---: | :---: | :--- | :--- |
-| **装机准备** | **本机环境** | 芯片架构 / Xcode CLT / Homebrew 检测与静默安装、国内镜像源切换、`~/Documents/<目录>/default` 工作目录初始化 | 进程组级（`process_group` + `killpg`）随时安全终止安装任务 |
-| **局域网** | **下载加速** | 自动发现同 Wi-Fi 活跃网卡、ARP 存活设备与常见代理端口（`1082`/`7890`/`7897`/`6152`/`8888`/`8889`/`10809`），支持手动填写 `HTTP` / `SOCKS5` | 单 Socket UDP ARP 预热 + 并发端口探测 + 真实 204 毫秒级测速，应用内隔离不改系统全局网络 |
-| **局域网** | **文件共享** | 一键共享任意本地目录并生成离线 SVG 二维码；网页端支持列表/相册视图、站内预览灯箱（图/音视频/PDF/代码文本）、双向文字快传及可选上传/新建文件夹 | 零外部依赖内置服务；支持 `Range 206` 流式拖动播放、热切换选项（静态站点/上传/隐藏文件）、默认只读且拦截路径穿越与软链接越权 |
+| **工具** | **本机环境** | 芯片架构 / Xcode CLT / Homebrew 检测与静默安装、国内镜像源切换、`~/Documents/<目录>/default` 工作目录初始化 | 进程组级（`process_group` + `killpg`）随时安全终止安装任务 |
+| **局域网** | **局域网加速** | 自动发现同 Wi-Fi 活跃网卡、ARP 存活设备与常见代理端口（`1082`/`7890`/`7897`/`6152`/`8888`/`8889`/`10809`），支持手动填写 `HTTP` / `SOCKS5` | 单 Socket UDP ARP 预热 + 并发端口探测 + 真实 204 毫秒级测速，应用内隔离不改系统全局网络 |
+| **局域网** | **局域网服务** | 一键共享任意本地目录并生成离线 SVG 二维码；网页端支持列表/相册视图、站内预览灯箱（图/音视频/PDF/代码文本）、双向文字快传及可选上传/新建文件夹 | 零外部依赖内置服务；支持 `Range 206` 流式拖动播放、热切换选项（静态站点/上传/隐藏文件）、默认只读且拦截路径穿越与软链接越权 |
 | **软件中心** | **新机启航** | 6 组共 **20 款**装机必备清单，自动扫描本机已装状态并默认勾选缺失项，一键批量安装 | 由 `catalog/featured.json` 的 `starter_pack` 驱动，且与 Dock 默认分组排序对齐 |
 | **软件中心** | **发现应用** | `银河系 (42)` 国区常用 · `河外星系 (79)` 外区常用（共 **121 款**精选，**10 大统一分类**）· `Homebrew` 全量检索 · `GitHub` Releases 自动选包直装 | 统一按「Homebrew → GitHub Releases → 官网链接」回退；GitHub 资产自动匹配 `arm64` / `x86_64` 并自动移除 `com.apple.quarantine` |
-| **软件中心** | **已装应用** | 自动扫描 `/Applications` 与 `~/Applications`，管理已安装应用与待安装清单 | `sips` 提取原生 `.icns` 高清图标（带哈希缓存）；自动穿透 Steam `run.sh` 壳子识别真实 `.app` 本体；卸载带严格路径白名单校验 |
-| **软件中心** | **任务队列** | 安装 / 更新 / 卸载任务流式日志查看、单任务终止、全部终止、失败重试与官网直达 | macOS 原生 PTY 实时输出原始命令行进度条；默认 5 路并发（1~5 路可调）；内置 `SUDO_ASKPASS` 授权兼容 `.pkg` 类 Cask；原子暂存替换与失败回滚 |
-| **桌面** | **Dock 整理** | 首组锁定 9 大系统应用；本机应用按无名紧凑横条分组，支持图标拖拽排序、跨组移动、移入「暂不放入 Dock」与空组自动清理 | 默认分组对齐「新机启航」；写入前解析软链接消除替身小箭头；自动导出最近 5 条 `.plist` 备份一键回滚 |
-| **账号** | **Google 账号** | 扫描导入 Chrome 个人资料并按隔离窗口直达 Gmail/Drive/Calendar/Gemini/AI Studio/Cloud；本地 2FA 验证码（TOTP）；Gmail 只读聚合收件箱与验证码自动提取；Google Calendar 私有 `.ics` 多账号日程汇总 | 敏感凭据（2FA 密钥、IMAP 应用专用密码、`.ics` 链接）采用 **AES-256-GCM** 本地加密，主密钥托管于 **macOS 钥匙串**；全链路自动复用「下载加速」代理 |
-| **系统** | **快捷调优** | **鼠标与键盘**（滚轮正逆向、长按连续输入）、**访达与文件**（隐藏文件、扩展名、路径栏、禁 `.DS_Store`）、**Dock 与截图**（零延迟自动隐藏、去窗口阴影）、**系统直达**（7 大面板） | Rust FFI 直接调用 `ApplicationServices` 的 `CGSSetSwipeScrollDirection` 实现 0 延迟滚轮反转 |
-| **系统** | **偏好设置** | 登录自启（`LaunchAgents`）、安装并发数（1~5 路）、**原生应用内一键自更新**、**浅色 / 深色 / 暖白**三套主题、JSON 导入导出，以及 **iCloud Drive / Google Drive** 双云盘配置同步 | 应用内自更新自动匹配架构下载 `.dmg`、校验 Bundle ID 与 `codesign` 签名、原子替换并自动重启；云端同步仅含软件清单，不含敏感账号密钥 |
+| **软件中心** | **我的应用** | 自动扫描 `/Applications` 与 `~/Applications`，管理已安装应用与待安装清单 | `sips` 提取原生 `.icns` 高清图标（带哈希缓存）；自动穿透 Steam `run.sh` 壳子识别真实 `.app` 本体；卸载带严格路径白名单校验 |
+| **顶部图标** | **安装队列** | 安装 / 更新 / 卸载任务流式日志查看、单任务终止、全部终止、失败重试与官网直达 | macOS 原生 PTY 实时输出原始命令行进度条；默认 5 路并发（1~5 路可调）；内置 `SUDO_ASKPASS` 授权兼容 `.pkg` 类 Cask；原子暂存替换与失败回滚 |
+| **工具** | **Dock 整理** | 首组锁定 9 大系统应用；本机应用按无名紧凑横条分组，支持图标拖拽排序、跨组移动、移入「暂不放入 Dock」与空组自动清理 | 默认分组对齐「新机启航」；写入前解析软链接消除替身小箭头；自动导出最近 5 条 `.plist` 备份一键回滚 |
+| **账号管理** | **Google 账号** | 扫描导入 Chrome 个人资料并按隔离窗口直达 Gmail/Gemini/AI Studio/NotebookLM/YouTube/Drive/Calendar/Cloud/ChatGPT/Claude/GitHub/X，快捷网站可用齿轮按钮排序与增删；本地 2FA 验证码（TOTP）；Gmail 只读聚合收件箱与验证码自动提取；Google Calendar 私有 `.ics` 多账号日程汇总 | 敏感凭据（2FA 密钥、IMAP 应用专用密码、`.ics` 链接）采用 **AES-256-GCM** 本地加密，主密钥托管于 **macOS 钥匙串**；全链路自动复用「局域网加速」代理 |
+| **工具** | **系统调优** | **键鼠与屏幕**（滚轮方向、长按连续输入、触控板三指拖移、防休眠、刘海屏菜单栏紧凑间距）、**访达与程序坞**（隐藏文件、扩展名、路径栏、禁 `.DS_Store`、Dock 零延迟自动隐藏）、**应用修复**（一键解除 Gatekeeper「已损坏」隔离） | Rust FFI 直接调用 `ApplicationServices` 的 `CGSSetSwipeScrollDirection` 实现 0 延迟滚轮反转 |
+| **底部** | **设置** | 登录自启（`LaunchAgents`）、安装并发数（1~5 路）、**原生应用内一键自更新**、**浅色 / 深色**主题、菜单栏时间显示、JSON 导入导出，以及 **iCloud Drive / Google Drive** 双云盘配置同步 | 应用内自更新自动匹配架构下载 `.dmg`、校验 Bundle ID 与 `codesign` 签名、原子替换并自动重启；云端同步仅含软件清单，不含敏感账号密钥 |
+| **菜单栏** | **快捷面板** | 一键开关局域网加速、局域网服务、防休眠，切换滚轮方向；悬停 Google 账号头像弹出快捷网站泡泡 | 泡泡从 Google 账号卡片旁起始，沿 U 形依次弹出 |
 
 > [!TIP]
 > **窗口与托盘体验**：OpenBox 启动时以默认尺寸（1200×800）在屏幕居中打开；点击窗口关闭按钮会隐藏至后台常驻，点击顶部菜单栏托盘图标或 macOS Dock 图标均可立即重新唤起主窗口。
@@ -93,7 +104,7 @@ OpenBox 左侧导航采用 **6 大分组 · 11 个核心模块**，右侧配备�
 双击打开 `.dmg` 后，将 **OpenBox.app** 拖入 `Applications`（应用程序）文件夹即可。
 
 > [!NOTE]
-> **后续升级无需手动重新下载**：自 `v0.0.6` 起，检测到新版本后可直接在侧边栏底部或「偏好设置」中点击 **「一键更新」**，应用会自动下载对应架构的 `.dmg`、校验签名、解除隔离属性并原子替换后自动重启。
+> **后续升级无需手动重新下载**：自 `v0.0.6` 起，检测到新版本后可直接在侧边栏底部或「设置」中点击 **「一键更新」**，应用会自动下载对应架构的 `.dmg`、校验签名、解除隔离属性并原子替换后自动重启。
 
 ### 2. 首次打开绕过 macOS Gatekeeper 提示
 
@@ -248,7 +259,7 @@ OpenBox/
 ## ❓ 常见问题 (FAQ)
 
 <details>
-<summary><strong>Q1：启用「下载加速」后，会影响我 Mac 上浏览器或其他软件的网络吗？</strong></summary>
+<summary><strong>Q1：启用「局域网加速」后，会影响我 Mac 上浏览器或其他软件的网络吗？</strong></summary>
 <br/>
 不会。OpenBox 的加速通道是<strong>应用内隔离</strong>的——它只作用于 OpenBox 自身发起的 <code>brew</code>、GitHub 下载、应用内自更新以及 Google 账号中心请求，不会修改 macOS 的全局系统网络设置。
 </details>

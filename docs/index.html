@@ -4,11 +4,83 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="./app-icon.png" />
-    <title>OpenBox — 零门槛 macOS 原生软件中心与系统调优助手</title>
+    <title>OpenBox — 免费开源的 Mac 装机助手、软件中心与 Google 多账号管理工具</title>
     <meta
       name="description"
-      content="OpenBox 是面向 Mac 用户的零命令行门槛软件中心、装机助手与系统调优工具。内置五大软件源、局域网加速自动发现、无名横条 Dock 拖拽整理、0 延迟鼠标滚轮正逆切换与 iCloud 同步。"
+      content="OpenBox 是一款免费开源的 macOS 原生桌面应用（Tauri + Rust）：图形化安装 Homebrew 与常用软件、新机一键装机、Google 多账号与 2FA 本地加密管理、局域网下载加速与文件互传、Dock 拖拽整理和常用系统设置开关，不用敲命令。"
     />
+    <meta name="keywords" content="OpenBox, Mac 装机, macOS 软件中心, Homebrew 图形界面, Mac 新机必装软件, Google 多账号管理, 2FA 验证码, 局域网传文件, Dock 整理, 鼠标滚轮方向, Mac app installer, Homebrew GUI, open source macOS utility" />
+    <meta name="author" content="starbycove" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://starbycove.github.io/OpenBox/" />
+    <link rel="alternate" type="text/plain" title="llms.txt" href="./llms.txt" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="OpenBox" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:url" content="https://starbycove.github.io/OpenBox/" />
+    <meta property="og:title" content="OpenBox — 免费开源的 Mac 装机助手与软件中心" />
+    <meta property="og:description" content="Free, open-source macOS app: install Homebrew & apps without the terminal, manage multiple Google accounts with local 2FA, speed up downloads over your LAN, share files to phones, tidy the Dock and flip common system settings." />
+    <meta property="og:image" content="https://starbycove.github.io/OpenBox/screenshots/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="OpenBox — Free open-source Mac setup assistant & app center" />
+    <meta name="twitter:description" content="Install Homebrew & apps without the terminal, manage Google accounts with local 2FA, LAN download boost & file sharing, Dock tidy-up. macOS 12+, Apple Silicon & Intel." />
+    <meta name="twitter:image" content="https://starbycove.github.io/OpenBox/screenshots/og-cover.png" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "OpenBox",
+        "alternateName": "OpenBox for Mac",
+        "description": "Free, open-source macOS desktop app (Tauri + Rust) that bundles a GUI app installer for Homebrew and GitHub Releases, a new-Mac setup checklist, a local-first Google multi-account manager with encrypted 2FA codes, LAN download acceleration and file sharing, a Dock organizer and common macOS system tweaks.",
+        "inLanguage": "zh-CN",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "macOS 12.0 or later (Apple Silicon and Intel)",
+        "softwareVersion": "0.0.16",
+        "url": "https://starbycove.github.io/OpenBox/",
+        "downloadUrl": "https://github.com/starbycove/OpenBox/releases/latest",
+        "installUrl": "https://github.com/starbycove/OpenBox/releases/latest",
+        "codeRepository": "https://github.com/starbycove/OpenBox",
+        "image": "https://starbycove.github.io/OpenBox/screenshots/discover-light.webp",
+        "screenshot": [
+          "https://starbycove.github.io/OpenBox/screenshots/discover-light.webp",
+          "https://starbycove.github.io/OpenBox/screenshots/accounts-light.webp",
+          "https://starbycove.github.io/OpenBox/screenshots/tray-light.webp"
+        ],
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "isAccessibleForFree": true,
+        "author": { "@type": "Person", "name": "starbycove", "url": "https://github.com/starbycove" },
+        "featureList": [
+          "Graphical installer for Homebrew casks and GitHub Releases, with curated Chinese-market and international app lists",
+          "New Mac starter pack: pick missing apps and batch install",
+          "Installed-app management and update checks",
+          "Google multi-account workspace: Chrome profile binding, local AES-256-GCM encrypted 2FA (TOTP) with key in macOS Keychain, one-click Gmail/Gemini/Drive and other sites",
+          "Menu bar quick panel with toggles and quick-site bubbles",
+          "LAN download acceleration that only affects OpenBox's own downloads",
+          "LAN file server with QR code for phones and other computers, plus text relay",
+          "Drag-and-drop Dock organizer with automatic backups",
+          "System tweaks: scroll direction, keep awake, key repeat, three-finger drag, Finder options",
+          "Light and dark themes"
+        ]
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          { "@type": "Question", "name": "OpenBox 是什么？", "acceptedAnswer": { "@type": "Answer", "text": "OpenBox 是一款免费开源的 macOS 原生桌面应用，把 Mac 装机、软件安装与更新、Google 多账号管理、局域网加速与文件互传、Dock 整理和常用系统设置放进一个图形界面里，不需要使用终端命令。" } },
+          { "@type": "Question", "name": "OpenBox 支持哪些 Mac？", "acceptedAnswer": { "@type": "Answer", "text": "支持 macOS 12 及以上版本，提供 Apple Silicon (arm64) 与 Intel (x86_64) 两个安装包。" } },
+          { "@type": "Question", "name": "OpenBox 收费吗？", "acceptedAnswer": { "@type": "Answer", "text": "免费，源代码公开在 GitHub：https://github.com/starbycove/OpenBox 。" } },
+          { "@type": "Question", "name": "Google 账号的 2FA 密钥会上传到云端吗？", "acceptedAnswer": { "@type": "Answer", "text": "不会。2FA 密钥等敏感信息使用 AES-256-GCM 加密保存在本机，加密主密钥存放在 macOS 钥匙串中；云盘同步和导出只包含软件清单与普通配置。" } },
+          { "@type": "Question", "name": "开启局域网加速会影响系统其他软件的网络吗？", "acceptedAnswer": { "@type": "Answer", "text": "不会。局域网加速只作用于 OpenBox 自己发起的 Homebrew、GitHub 下载和账号相关请求，不修改 macOS 全局网络设置。" } }
+        ]
+      }
+    </script>
     <style>
       :root {
         --bg: #fafafa;
@@ -210,119 +282,151 @@
         color: var(--muted);
       }
 
-      /* Mockup Window */
-      .window-wrap {
+      /* Screenshot frame */
+      .shot-frame {
         margin: 48px auto 0;
-        max-width: 960px;
-        border-radius: 18px;
+        max-width: 1000px;
+        border-radius: 16px;
         border: 1px solid var(--border);
         background: var(--surface);
         box-shadow: var(--shadow);
         overflow: hidden;
-        text-align: left;
       }
-
-      .window-bar {
-        height: 40px;
-        padding: 0 16px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        border-bottom: 1px solid var(--border);
+      .shot-frame img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .theme-switch {
+        display: inline-flex;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 999px;
         background: var(--bg-soft);
+        border: 1px solid var(--border);
+        margin-top: 20px;
       }
-
-      .dots {
-        display: flex;
-        gap: 8px;
-      }
-
-      .dot {
-        width: 12px;
-        height: 12px;
-        border-radius: 50%;
-      }
-      .dot.red { background: #ff5f57; }
-      .dot.yellow { background: #febc2e; }
-      .dot.green { background: #28c840; }
-
-      .window-body {
-        display: grid;
-        grid-template-columns: 200px 1fr;
-        min-height: 360px;
-      }
-
-      .mock-sidebar {
-        border-right: 1px solid var(--border);
-        padding: 16px 12px;
-        background: var(--bg-soft);
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
-
-      .mock-nav {
-        padding: 8px 12px;
-        border-radius: 9px;
+      .theme-switch button,
+      .tour-tabs button {
+        font: inherit;
         font-size: 13px;
+        border: 0;
+        background: transparent;
         color: var(--muted);
-        display: flex;
-        justify-content: space-between;
+        padding: 6px 14px;
+        border-radius: 999px;
+        cursor: pointer;
       }
-
-      .mock-nav.active {
+      .theme-switch button[aria-pressed="true"],
+      .tour-tabs button[aria-selected="true"] {
         background: var(--surface);
         color: var(--text);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
         font-weight: 600;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
       }
-
-      .mock-main {
-        padding: 20px 24px;
-      }
-
-      .mock-header {
+      .tour-tabs {
         display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 16px;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px;
+        margin-bottom: 20px;
       }
-
-      .mock-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
-      }
-
-      .mock-card {
+      .tour-tabs button {
         border: 1px solid var(--border);
-        border-radius: 12px;
-        padding: 12px 14px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        background: var(--bg);
       }
-
-      .mock-app {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-width: 0;
-      }
-
-      .mock-icon {
-        width: 34px;
-        height: 34px;
-        border-radius: 9px;
-        background: var(--bg-soft);
-        border: 1px solid var(--border);
+      .tour-stage {
         display: grid;
-        place-items: center;
+        grid-template-columns: minmax(0, 1fr) 280px;
+        gap: 28px;
+        align-items: center;
+      }
+      .tour-stage[hidden] {
+        display: none;
+      }
+      .tour-stage .shot-frame {
+        margin: 0;
+      }
+      .tour-stage.portrait {
+        grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+        justify-content: center;
+      }
+      .tour-stage.portrait .shot-frame {
+        border-radius: 24px;
+        box-shadow: none;
+      }
+      .tour-copy h3 {
+        font-size: 20px;
+        margin-bottom: 8px;
+      }
+      .tour-copy p {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .tour-copy ul {
+        margin: 12px 0 0 18px;
+        font-size: 13.5px;
+        color: var(--muted);
+      }
+      .tour-note {
+        text-align: center;
         font-size: 12px;
-        font-weight: 700;
-        flex-shrink: 0;
+        color: var(--muted);
+        margin-top: 16px;
+      }
+
+      /* Plain-language overview */
+      .facts {
+        display: grid;
+        grid-template-columns: 160px 1fr;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        overflow: hidden;
+        background: var(--surface);
+        font-size: 14px;
+      }
+      .facts dt,
+      .facts dd {
+        padding: 12px 18px;
+        border-bottom: 1px solid var(--border);
+      }
+      .facts dt {
+        color: var(--muted);
+        background: var(--bg-soft);
+      }
+      .facts dt:last-of-type,
+      .facts dd:last-of-type {
+        border-bottom: 0;
+      }
+      .compare {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+        margin-top: 28px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        overflow: hidden;
+      }
+      .compare th,
+      .compare td {
+        text-align: left;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--border);
+        vertical-align: top;
+      }
+      .compare th {
+        background: var(--bg-soft);
+        font-weight: 600;
+      }
+      .compare td:first-child {
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .compare td {
+        color: var(--muted);
+      }
+      .compare td:first-child {
+        color: var(--text);
       }
 
       .pill {
@@ -583,14 +687,16 @@
         .release-cols {
           grid-template-columns: 1fr;
         }
-        .window-body {
+        .tour-stage,
+        .tour-stage.portrait,
+        .facts {
           grid-template-columns: 1fr;
         }
-        .mock-sidebar {
+        .compare td:first-child {
+          white-space: normal;
+        }
+        .nav-links a:not(:last-child) {
           display: none;
-        }
-        .mock-grid {
-          grid-template-columns: 1fr;
         }
       }
     </style>
@@ -603,7 +709,8 @@
           <span>OpenBox</span>
         </a>
         <nav class="nav-links">
-          <a href="#features">核心特性</a>
+          <a href="#tour">界面一览</a>
+          <a href="#features">核心功能</a>
           <a href="#download">下载安装</a>
           <a href="#changelog">版本更新</a>
           <a href="#faq">常见问题</a>
@@ -619,10 +726,10 @@
           <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.16 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
           <h1>
             不用敲一行命令，<br />
-            <span class="gradient-text">优雅掌控你的 Mac 软件、Dock 与系统设置</span>
+            <span class="gradient-text">装好、管好你的 Mac</span>
           </h1>
           <p class="hero-desc">
-            集齐五大软件源（银河系 / 河外星系 / Homebrew / GitHub / OpenBox 私藏）、局域网加速自动发现、极简无名横条 Dock 拖拽整理、以及 0 延迟外接鼠标滚轮正逆向切换。
+            OpenBox 是一款免费开源的 macOS 原生应用：新机一键装好常用软件，Google 多账号与 2FA 验证码本地加密管理，局域网加速下载、和手机互传文件，再顺手把 Dock 和常用系统设置理清楚。
           </p>
           <div class="cta-row">
             <a
@@ -656,127 +763,229 @@
             支持 macOS 12+ · Apple Silicon (M1/M2/M3/M4) 与 Intel 双架构 · 轻量安装包约 5 MB · MIT 开源免费
           </p>
 
-          <!-- Interactive-style macOS Preview -->
-          <div class="window-wrap" aria-label="OpenBox 界面预览">
-            <div class="window-bar">
-              <div class="dots">
-                <span class="dot red"></span>
-                <span class="dot yellow"></span>
-                <span class="dot green"></span>
-              </div>
-              <span style="font-size: 12px; color: var(--muted)">OpenBox — macOS 软件中心</span>
-              <span style="width: 52px"></span>
+          <div class="theme-switch" role="group" aria-label="截图主题">
+            <button type="button" data-theme-btn="light">浅色</button>
+            <button type="button" data-theme-btn="dark">深色</button>
+          </div>
+          <div class="shot-frame">
+            <picture data-shot="discover">
+              <source srcset="./screenshots/discover-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img src="./screenshots/discover-light.webp" alt="OpenBox 发现应用页面截图：左侧为账号管理、软件中心、局域网、工具四组导航，右侧按分类列出可一键安装的 Mac 软件" width="1920" height="1200" loading="eager" />
+            </picture>
+          </div>
+        </div>
+      </section>
+
+      <section id="tour">
+        <div class="container">
+          <h2 class="section-title">界面一览</h2>
+          <p class="section-sub">以下截图来自 v0.0.16，账号均为演示数据</p>
+          <div class="tour-tabs" role="tablist" aria-label="功能页面">
+            <button type="button" role="tab" data-tour="accounts" aria-selected="true">Google 账号</button>
+            <button type="button" role="tab" data-tour="tray" aria-selected="false">菜单栏面板</button>
+            <button type="button" role="tab" data-tour="discover" aria-selected="false">发现应用</button>
+            <button type="button" role="tab" data-tour="starter" aria-selected="false">新机启航</button>
+            <button type="button" role="tab" data-tour="lanserver" aria-selected="false">局域网服务</button>
+            <button type="button" role="tab" data-tour="proxy" aria-selected="false">局域网加速</button>
+            <button type="button" role="tab" data-tour="dock" aria-selected="false">Dock 整理</button>
+            <button type="button" role="tab" data-tour="tweaks" aria-selected="false">系统调优</button>
+            <button type="button" role="tab" data-tour="settings" aria-selected="false">设置</button>
+          </div>
+          <div class="tour-stage" role="tabpanel" data-panel="accounts">
+            <div class="shot-frame">
+            <picture data-shot="accounts">
+              <source srcset="./screenshots/accounts-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img src="./screenshots/accounts-light.webp" alt="OpenBox「Google 账号」界面截图" width="1920" height="1200" loading="lazy" />
+            </picture>
             </div>
-            <div class="window-body">
-              <div class="mock-sidebar">
-                <div style="font-size: 10.5px; color: var(--muted); padding: 2px 8px">装机准备</div>
-                <div class="mock-nav"><span>本机环境</span></div>
-                <div style="font-size: 10.5px; color: var(--muted); padding: 6px 8px 2px">局域网</div>
-                <div class="mock-nav"><span>下载加速</span><span class="pill ok">已启用</span></div>
-                <div class="mock-nav"><span>文件共享</span><span class="pill ok">:8080</span></div>
-                <div style="font-size: 10.5px; color: var(--muted); padding: 6px 8px 2px">软件中心</div>
-                <div class="mock-nav active"><span>发现应用</span><span>59+18</span></div>
-                <div class="mock-nav"><span>已装应用</span><span>19</span></div>
-                <div class="mock-nav"><span>任务队列</span><span class="pill blue">1</span></div>
-                <div style="font-size: 10.5px; color: var(--muted); padding: 6px 8px 2px">桌面</div>
-                <div class="mock-nav"><span>Dock 整理</span></div>
-                <div style="font-size: 10.5px; color: var(--muted); padding: 6px 8px 2px">系统</div>
-                <div class="mock-nav"><span>快捷调优</span></div>
-                <div class="mock-nav"><span>偏好设置</span></div>
-              </div>
-              <div class="mock-main">
-                <div class="mock-header">
-                  <div>
-                    <div style="font-weight: 700; font-size: 15px">浏览软件 · 银河系 / 河外星系 / Homebrew / GitHub / OpenBox 私藏</div>
-                    <div style="font-size: 12px; color: var(--muted)">
-                      9 大统一分类 · 局域网加速中 (192.168.1.105:1082 · 42 ms)
-                    </div>
-                  </div>
-                  <span class="pill blue">Brew 就绪 · arm64 · v0.0.16</span>
-                </div>
-                <div class="mock-grid">
-                  <div class="mock-card">
-                    <div class="mock-app">
-                      <div class="mock-icon">AG</div>
-                      <div>
-                        <div style="font-size: 13px; font-weight: 600">Google Antigravity</div>
-                        <div style="font-size: 11px; color: var(--muted)">AI 工具 · OpenBox 私藏</div>
-                      </div>
-                    </div>
-                    <span class="pill ok">已安装</span>
-                  </div>
-                  <div class="mock-card">
-                    <div class="mock-app">
-                      <div class="mock-icon">GD</div>
-                      <div>
-                        <div style="font-size: 13px; font-weight: 600">Godot Engine</div>
-                        <div style="font-size: 11px; color: var(--muted)">游戏开发 · Steam 本体直连</div>
-                      </div>
-                    </div>
-                    <span class="pill ok">已安装</span>
-                  </div>
-                  <div class="mock-card">
-                    <div class="mock-app">
-                      <div class="mock-icon">OI</div>
-                      <div>
-                        <div style="font-size: 13px; font-weight: 600">OpenIDEA</div>
-                        <div style="font-size: 11px; color: var(--muted)">软件开发 · GitHub Releases</div>
-                      </div>
-                    </div>
-                    <span class="pill ok">已安装</span>
-                  </div>
-                  <div class="mock-card">
-                    <div class="mock-app">
-                      <div class="mock-icon">DK</div>
-                      <div>
-                        <div style="font-size: 13px; font-weight: 600">快捷设置 · 滚轮方向</div>
-                        <div style="font-size: 11px; color: var(--muted)">CoreGraphics FFI 0 延迟切换</div>
-                      </div>
-                    </div>
-                    <span class="pill blue">传统滚轮</span>
-                  </div>
-                </div>
-              </div>
+            <div class="tour-copy">
+              <h3>多个 Google 账号，一处管理</h3>
+              <p>每个账号绑定自己的 Chrome 个人资料，Gmail、Gemini、Drive、Calendar 等常用网站一点直达；2FA 验证码在本机生成。</p>
+              <ul><li>2FA 密钥 AES-256-GCM 加密，主密钥存在 macOS 钥匙串</li><li>右侧齿轮可排序、添加、修改快捷网站</li><li>支持标签筛选与拖拽排序</li></ul>
             </div>
           </div>
+          <div class="tour-stage portrait" role="tabpanel" data-panel="tray" hidden>
+            <div class="shot-frame">
+            <picture data-shot="tray">
+              <source srcset="./screenshots/tray-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img src="./screenshots/tray-light.webp" alt="OpenBox「菜单栏面板」界面截图" width="1920" height="1200" loading="lazy" />
+            </picture>
+            </div>
+            <div class="tour-copy">
+              <h3>菜单栏里的快捷面板</h3>
+              <p>点菜单栏图标即可开关局域网加速、局域网服务、防休眠，切换滚轮方向。</p>
+              <ul><li>悬停账号头像，快捷网站泡泡会从 Google 账号卡片旁沿 U 形依次弹出</li><li>不用打开主窗口就能直达常用网站</li></ul>
+            </div>
+          </div>
+          <div class="tour-stage" role="tabpanel" data-panel="discover" hidden>
+            <div class="shot-frame">
+            <picture data-shot="discover">
+              <source srcset="./screenshots/discover-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img src="./screenshots/discover-light.webp" alt="OpenBox「发现应用」界面截图" width="1920" height="1200" loading="lazy" />
+            </picture>
+            </div>
+            <div class="tour-copy">
+              <h3>一键安装常用软件</h3>
+              <p>「银河系 · 国内」与「河外星系 · 海外」两份精选清单共 121 款软件，按分类排好；也能搜索全部 Homebrew 软件，或从 GitHub Releases 自动挑选匹配芯片的安装包。</p>
+              <ul><li>已装的软件直接标出</li><li>最多 5 个任务并发，进度在顶部「安装队列」图标里查看</li></ul>
+            </div>
+          </div>
+          <div class="tour-stage" role="tabpanel" data-panel="starter" hidden>
+            <div class="shot-frame">
+            <picture data-shot="starter">
+              <source srcset="./screenshots/starter-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img src="./screenshots/starter-light.webp" alt="OpenBox「新机启航」界面截图" width="1920" height="1200" loading="lazy" />
+            </picture>
+            </div>
+            <div class="tour-copy">
+              <h3>新 Mac 的装机清单</h3>
+              <p>20 款装机必备软件按用途分组，自动勾选还没装的，点一次就批量装完。</p>
+              <ul><li>自动检测本机已装状态</li><li>清单顺序和 Dock 默认分组一致</li></ul>
+            </div>
+          </div>
+          <div class="tour-stage" role="tabpanel" data-panel="lanserver" hidden>
+            <div class="shot-frame">
+            <picture data-shot="lanserver">
+              <source srcset="./screenshots/lanserver-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img src="./screenshots/lanserver-light.webp" alt="OpenBox「局域网服务」界面截图" width="1920" height="1200" loading="lazy" />
+            </picture>
+            </div>
+            <div class="tour-copy">
+              <h3>和手机、Windows 电脑互传文件</h3>
+              <p>选一个文件夹共享出去，同一 Wi-Fi 下的设备扫二维码就能浏览、预览和下载，还可以互发文字。</p>
+              <ul><li>默认只读，可选允许上传</li><li>不需要在手机上装任何 App</li></ul>
+            </div>
+          </div>
+          <div class="tour-stage" role="tabpanel" data-panel="proxy" hidden>
+            <div class="shot-frame">
+            <picture data-shot="proxy">
+              <source srcset="./screenshots/proxy-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img src="./screenshots/proxy-light.webp" alt="OpenBox「局域网加速」界面截图" width="1920" height="1200" loading="lazy" />
+            </picture>
+            </div>
+            <div class="tour-copy">
+              <h3>借用局域网里的代理加速下载</h3>
+              <p>自动发现同一网络里开放的代理节点并测速，也能手动填写地址。</p>
+              <ul><li>只加速 OpenBox 自己的下载，不改系统全局网络</li></ul>
+            </div>
+          </div>
+          <div class="tour-stage" role="tabpanel" data-panel="dock" hidden>
+            <div class="shot-frame">
+            <picture data-shot="dock">
+              <source srcset="./screenshots/dock-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img src="./screenshots/dock-light.webp" alt="OpenBox「Dock 整理」界面截图" width="1920" height="1200" loading="lazy" />
+            </picture>
+            </div>
+            <div class="tour-copy">
+              <h3>拖拽整理 Dock</h3>
+              <p>首组固定常用系统应用，其余软件按分组拖拽排序，一键写入 Dock。</p>
+              <ul><li>每次应用前自动备份，最多保留 5 份，可一键还原</li></ul>
+            </div>
+          </div>
+          <div class="tour-stage" role="tabpanel" data-panel="tweaks" hidden>
+            <div class="shot-frame">
+            <picture data-shot="tweaks">
+              <source srcset="./screenshots/tweaks-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img src="./screenshots/tweaks-light.webp" alt="OpenBox「系统调优」界面截图" width="1920" height="1200" loading="lazy" />
+            </picture>
+            </div>
+            <div class="tour-copy">
+              <h3>常用系统设置，一个开关搞定</h3>
+              <p>滚轮方向、防休眠、键盘长按连续输入、触控板三指拖移、显示隐藏文件和扩展名等常用设置集中在一页。</p>
+              <ul><li>滚轮方向即时生效，不用注销</li><li>「应用修复」可一键解决第三方软件提示「已损坏，无法打开」</li></ul>
+            </div>
+          </div>
+          <div class="tour-stage" role="tabpanel" data-panel="settings" hidden>
+            <div class="shot-frame">
+            <picture data-shot="settings">
+              <source srcset="./screenshots/settings-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img src="./screenshots/settings-light.webp" alt="OpenBox「设置」界面截图" width="1920" height="1200" loading="lazy" />
+            </picture>
+            </div>
+            <div class="tour-copy">
+              <h3>设置与同步</h3>
+              <p>开机自启、安装并发数、应用内一键更新、菜单栏时间显示，以及通过 iCloud Drive 或 Google Drive 同步软件清单。</p>
+              <ul><li>左上角一键切换浅色 / 深色主题</li><li>同步只包含软件清单，不含账号密钥</li></ul>
+            </div>
+          </div>
+          <p class="tour-note">截图会跟随你的系统浅色 / 深色模式，也可以用页面顶部的开关切换。</p>
         </div>
       </section>
 
       <section id="features">
         <div class="container">
-          <h2 class="section-title">一站式解决 Mac 装机与软件管理痛点</h2>
-          <p class="section-sub">把命令行背后的繁琐步骤，变成普通用户一点即用的原生桌面体验</p>
+          <h2 class="section-title">核心功能</h2>
+          <p class="section-sub">把命令行背后的繁琐步骤，变成点一下就能用的原生桌面体验</p>
           <div class="features-grid">
             <div class="feature-card">
-              <div class="feature-icon">🌌</div>
-              <h3>五大软件源 · 九大统一分类</h3>
-              <p>整合「银河系 (21)」「河外星系 (38)」「OpenBox 私藏 (18)」、14,000+ Homebrew 全量索引与 GitHub Releases 架构智能直装，按 9 大标准分类清晰归档。</p>
+              <div class="feature-icon">📦</div>
+              <h3>软件中心 · 新机一键装机</h3>
+              <p>121 款国内外精选软件 + Homebrew 全量搜索 + GitHub Releases 按芯片直装；「新机启航」20 款必备软件批量安装，「我的应用」集中查看与更新。</p>
+            </div>
+            <div class="feature-card">
+              <div class="feature-icon">🔑</div>
+              <h3>Google 多账号 · 本地 2FA</h3>
+              <p>每个账号绑定独立 Chrome 个人资料，常用网站一点直达；2FA 验证码在本机生成，密钥加密保存，主密钥存在 macOS 钥匙串。</p>
+            </div>
+            <div class="feature-card">
+              <div class="feature-icon">🫧</div>
+              <h3>菜单栏快捷面板</h3>
+              <p>常用开关一键切换；悬停账号头像，快捷网站泡泡从账号卡片旁沿 U 形弹出，网站列表用齿轮统一管理。</p>
             </div>
             <div class="feature-card">
               <div class="feature-icon">📡</div>
-              <h3>局域网加速自动发现</h3>
-              <p>同 Wi-Fi / 局域网设备开启端口共享后，一键自动发现可用加速节点并验证真实连通延迟，仅加速下载不改系统全局网络。</p>
+              <h3>局域网加速 · 局域网服务</h3>
+              <p>自动发现局域网里的代理节点，只加速 OpenBox 自己的下载；把文件夹共享给手机和 Windows 电脑，扫码即可浏览、下载和互发文字。</p>
             </div>
             <div class="feature-card">
               <div class="feature-icon">🎯</div>
-              <h3>极简无名横条 Dock 拖拽整理</h3>
-              <p>第 1 组锁定 9 个核心系统应用（自动解析软链接消除 Safari 替身小箭头）；本机软件直接拖图标即可组内调序、跨组移动，空组自动清理，最多保留 5 条历史备份随时一键还原。</p>
+              <h3>Dock 拖拽整理</h3>
+              <p>首组固定常用系统应用，其余软件拖拽分组排序；自动解析替身消除 Safari 小箭头，每次应用前自动备份，最多保留 5 份可还原。</p>
             </div>
             <div class="feature-card">
               <div class="feature-icon">🖱️</div>
-              <h3>快捷设置 · 0 延迟鼠标滚轮反转</h3>
-              <p>通过 macOS CoreGraphics FFI 一键实时切换外接鼠标滚轮正逆向（无需注销）；支持 Finder 隐藏文件/后缀名/路径栏、Dock 零延迟秒弹、去截图黑影，以及 7 大系统设置面板一键直达。</p>
+              <h3>系统调优 · 浅色 / 深色</h3>
+              <p>滚轮方向即时切换、防休眠、键盘长按连续输入、三指拖移、Finder 显示隐藏文件等常用开关；界面支持浅色和深色主题，⌘K 快速跳转。</p>
             </div>
-            <div class="feature-card">
-              <div class="feature-icon">📦</div>
-              <h3>本机优先扫描 · Steam 本体穿透</h3>
-              <p>自动扫描 /Applications 与 ~/Applications 并提取原生高清 .icns 图标；智能识别 Steam 启动壳子并指向真实 .app 本体（不再弹出双图标）；安装任务支持进程组级随时强制终止。</p>
-            </div>
-            <div class="feature-card">
-              <div class="feature-icon">🎨</div>
-              <h3>自适应 Dock 窗口 · 三主题 · 世界时钟</h3>
-              <p>启动时窗口高度自动铺满工作区、宽度对齐本机 Dock；内置浅色 / 暖白护眼 / 深色三套主题、iCloud Drive 跨机同步、右侧快捷工具轨与菜单栏世界时钟。</p>
-            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="about">
+        <div class="container">
+          <h2 class="section-title">OpenBox 是什么？</h2>
+          <p class="section-sub">一句话：免费开源的 Mac 装机助手、软件中心和日常工具箱</p>
+          <dl class="facts">
+            <dt>是什么</dt>
+            <dd>一款 macOS 原生桌面应用，基于 Tauri v2 + Rust + React 构建，源码公开在 GitHub。</dd>
+            <dt>适合谁</dt>
+            <dd>刚换新 Mac、想一次装好常用软件的人；不熟悉终端和 Homebrew 的普通用户；同时用多个 Google 账号的人；需要在 Mac 和手机之间传文件的人。</dd>
+            <dt>能做什么</dt>
+            <dd>图形化安装与更新软件（Homebrew / GitHub Releases）、新机批量装机、Google 多账号与 2FA 管理、局域网加速和文件互传、Dock 整理、常用系统设置开关。</dd>
+            <dt>系统要求</dt>
+            <dd>macOS 12 及以上，Apple Silicon (M1–M4) 与 Intel 都有对应安装包。</dd>
+            <dt>价格</dt>
+            <dd>免费。</dd>
+            <dt>怎么安装</dt>
+            <dd>到 <a href="https://github.com/starbycove/OpenBox/releases/latest" style="text-decoration: underline">GitHub Releases</a> 下载对应芯片的 .dmg，拖入「应用程序」；之后可在应用内一键更新。</dd>
+            <dt>数据与隐私</dt>
+            <dd>账号数据保存在本机，敏感信息加密存储；云盘同步只同步软件清单。</dd>
+          </dl>
+
+          <table class="compare">
+            <thead>
+              <tr><th>常见做法</th><th>需要做什么</th><th>用 OpenBox</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>终端里用 Homebrew</td><td>装 Xcode 命令行工具、配镜像源、记命令</td><td>图形界面一键安装 Homebrew 和软件，镜像源点一下就能切换</td></tr>
+              <tr><td>逐个去官网下载</td><td>找官网、分辨芯片版本、拖进应用程序</td><td>按分类挑选，自动选对 arm64 / x86_64 安装包，批量安装</td></tr>
+              <tr><td>浏览器里切换 Google 账号</td><td>反复登录、手机上找验证码</td><td>每个账号独立 Chrome 资料，本机生成 2FA 验证码</td></tr>
+              <tr><td>用网盘或聊天软件传文件</td><td>上传再下载，受限速和大小限制</td><td>同一 Wi-Fi 下扫码直传，不经过云端</td></tr>
+            </tbody>
+          </table>
+
+          <div lang="en" style="margin-top: 28px; font-size: 13.5px; color: var(--muted)">
+            <strong style="color: var(--text)">In English:</strong> OpenBox is a free, open-source macOS app (Tauri + Rust) that lets you install Homebrew and popular Mac apps without the terminal, set up a new Mac with a one-click starter pack, manage multiple Google accounts with locally encrypted 2FA codes, speed up downloads through a LAN proxy, share files to phones over Wi-Fi, organize the Dock, and flip common macOS settings. macOS 12+, Apple Silicon and Intel. The interface is in Simplified Chinese.
           </div>
         </div>
       </section>
@@ -1286,7 +1495,7 @@
       <section id="faq">
         <div class="container">
           <h2 class="section-title">常见问题</h2>
-          <p class="section-sub">关于局域网加速、Dock 备份还原与日常使用的常见疑问</p>
+          <p class="section-sub">关于安装、隐私、局域网加速与 Dock 备份的常见疑问</p>
           <div class="faq-wrap">
             <details class="faq-item" open>
               <summary>
@@ -1308,11 +1517,29 @@
             </details>
             <details class="faq-item">
               <summary>
+                <span>Google 账号里的 2FA 密钥存在哪里？会同步到云端吗？</span>
+                <span>＋</span>
+              </summary>
+              <p>
+                2FA 密钥、Gmail 应用专用密码等敏感信息使用 AES-256-GCM 加密保存在本机，加密主密钥存放在 macOS 钥匙串中。iCloud Drive / Google Drive 同步和 JSON 导出都只包含软件清单与普通配置，不包含任何账号密钥。
+              </p>
+            </details>
+            <details class="faq-item">
+              <summary>
+                <span>怎么升级到新版本？</span>
+                <span>＋</span>
+              </summary>
+              <p>
+                有新版本时，在侧边栏底部或「设置」里点「一键更新」即可，OpenBox 会自动下载对应芯片的安装包、校验后替换并重启，不需要再手动下载 .dmg。
+              </p>
+            </details>
+            <details class="faq-item">
+              <summary>
                 <span>「Dock 整理」点击一键应用后，如果不喜欢怎么恢复原来的 Dock？</span>
                 <span>＋</span>
               </summary>
               <p>
-                每次点击「一键应用」前，OpenBox 都会自动将你当前的 Dock 完整导出为 .plist 备份（最多保留最近 5 条）。在「Dock 整理」页面底部点击任意一条备份右侧的「恢复此备份」即可一秒还原。
+                每次点击「一键应用」前，OpenBox 都会自动将你当前的 Dock 完整导出为 .plist 备份（最多保留最近 5 条）。在「Dock 整理」页面底部的「历史备份」里点击任意一条右侧的「恢复此备份」即可还原。
               </p>
             </details>
           </div>
@@ -1334,6 +1561,41 @@
     </footer>
 
     <script>
+      // Screenshot theme: follow system unless the visitor picks one
+      (function setupShots() {
+        const mq = window.matchMedia("(prefers-color-scheme: dark)");
+        let forced = null;
+        function apply() {
+          const theme = forced || (mq.matches ? "dark" : "light");
+          document.querySelectorAll("picture[data-shot]").forEach((pic) => {
+            const name = pic.dataset.shot;
+            const source = pic.querySelector("source");
+            const img = pic.querySelector("img");
+            if (forced) {
+              if (source) source.remove();
+              img.src = `./screenshots/${name}-${theme}.webp`;
+            }
+          });
+          document.querySelectorAll("[data-theme-btn]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeBtn === theme)));
+        }
+        document.querySelectorAll("[data-theme-btn]").forEach((b) =>
+          b.addEventListener("click", () => {
+            forced = b.dataset.themeBtn;
+            apply();
+          })
+        );
+        mq.addEventListener?.("change", apply);
+        apply();
+
+        const tabs = document.querySelectorAll("[data-tour]");
+        tabs.forEach((t) =>
+          t.addEventListener("click", () => {
+            tabs.forEach((x) => x.setAttribute("aria-selected", String(x === t)));
+            document.querySelectorAll("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== t.dataset.tour));
+          })
+        );
+      })();
+
       function copyCmd() {
         const text = document.getElementById("xattr-cmd").textContent;
         navigator.clipboard?.writeText(text).then(() => {

@@ -1,0 +1,55 @@
+# OpenBox — full description
+
+OpenBox is a free, open-source macOS desktop app built with Tauri v2, Rust and React. It gathers the chores of setting up and maintaining a Mac into one native window, so people do not need the terminal. The interface is in Simplified Chinese. Current version: 0.0.16.
+
+- Website: https://starbycove.github.io/OpenBox/
+- Source: https://github.com/starbycove/OpenBox
+- Download: https://github.com/starbycove/OpenBox/releases/latest
+- Requirements: macOS 12 or later. Apple Silicon (M1–M4, file *_aarch64.dmg) and Intel (file *_x64.dmg).
+- Price: free.
+
+## Who it is for
+
+- People setting up a new Mac who want their usual apps installed in one go
+- Users who want Homebrew's app catalog without learning terminal commands
+- People who use several Google accounts and need 2FA codes on the desktop
+- People who move files between a Mac and a phone or Windows PC on the same Wi-Fi
+
+## Features (sidebar groups in the app)
+
+### 账号管理 (Accounts)
+- Google 账号 (Google accounts): a local ledger of multiple Google accounts with labels, search and drag-to-reorder. Each account can be bound to its own Chrome profile and opens Gmail, Gemini, AI Studio, NotebookLM, YouTube, Drive, Calendar, Google Cloud, ChatGPT, Claude, GitHub and X in that profile; quick sites are managed from a gear button. Generates TOTP 2FA codes locally. Optional read-only Gmail IMAP inbox and Calendar .ics aggregation. Secrets are encrypted with AES-256-GCM; the master key lives in the macOS Keychain.
+
+### 软件中心 (Software)
+- 新机启航 (Starter pack): 20 must-have apps grouped by purpose; missing ones are pre-selected and installed in one batch.
+- 发现应用 (Discover): curated lists — 银河系 (42 apps popular in China) and 河外星系 (79 international apps) in 10 categories — plus full Homebrew search and GitHub Releases installs that pick the right arm64 / x86_64 asset.
+- 我的应用 (My apps): scans /Applications and ~/Applications, shows installed apps and available updates.
+- Install queue (header icon): up to 5 parallel installs with live progress, cancel and retry.
+
+### 局域网 (LAN)
+- 局域网加速 (LAN acceleration): discovers proxy nodes on the local network, measures latency, or accepts a manual HTTP / SOCKS5 address. Only OpenBox's own downloads use it; system network settings are untouched.
+- 局域网服务 (LAN server): shares a folder over HTTP with a QR code; phones and PCs on the same Wi-Fi can browse, preview, download, optionally upload, and exchange text. Read-only by default.
+
+### 工具 (Tools)
+- Dock 整理 (Dock organizer): locks a first group of core system apps, lets you drag other apps into groups, resolves symlinks to avoid alias arrows, and keeps the last 5 Dock backups for one-click restore.
+- 本机环境 (Environment): checks chip, Xcode Command Line Tools and Homebrew; installs them; switches Homebrew mirrors (Tsinghua, USTC, Aliyun, official); creates work folders.
+- 系统调优 (System tweaks): scroll direction (instant, no logout), keep awake, key repeat on long press, three-finger drag, compact menu bar spacing on notched Macs, Finder hidden files / extensions / path bar, no .DS_Store on USB and network drives, Dock auto-hide with zero delay, and a one-click Gatekeeper fix for third-party apps that macOS reports as "damaged".
+
+### Other
+- 设置 (Settings): launch at login, install concurrency, in-app one-click update, menu bar time display, JSON import/export, and app-list sync through iCloud Drive or Google Drive (no account secrets are synced).
+- Menu bar quick panel: toggles for LAN acceleration, LAN server, keep awake and scroll direction; hovering an account avatar pops out quick-site bubbles in a U shape starting beside the Google account card.
+- Light and dark themes (toggle at the top-left), ⌘K command palette.
+
+## Install
+
+1. Download the .dmg for your chip from https://github.com/starbycove/OpenBox/releases/latest
+2. Drag OpenBox.app into Applications.
+3. The build is not notarized with a paid Apple Developer ID. If macOS says the app is damaged or the developer cannot be verified, run: xattr -cr "/Applications/OpenBox.app"
+4. Later versions install from inside the app with one click.
+
+## How it compares
+
+- Versus Homebrew in the terminal: same Homebrew catalog, but installed through a GUI with one-click Homebrew setup and mirror switching.
+- Versus downloading from each vendor's site: picks the correct chip build and installs many apps in one batch.
+- Versus switching Google accounts in one browser: each account keeps its own Chrome profile and 2FA codes are generated on the Mac.
+- Versus sending files through cloud drives or chat apps: files go directly over the local Wi-Fi via a QR code.
