@@ -191,8 +191,11 @@ function buildPackedUAnchors(params: {
   centerOffset: number;
   diameter: number;
   iconSize: number;
+  /** Distance from the card's top edge where the chain's first bubble starts. */
+  chainTopOffset?: number;
 }): { anchors: BubbleAnchorPoint[]; counts: OrbitRingCounts } | null {
   const { count, cardRect, centerOffset, diameter, iconSize } = params;
+  const chainTopOffset = Math.max(0, params.chainTopOffset ?? 0);
   const counts: OrbitRingCounts = { left: 0, bottom: 0, right: 0 };
   if (count <= 0) return { anchors: [], counts };
 
@@ -202,7 +205,8 @@ function buildPackedUAnchors(params: {
   const leftX = cardRect.x - centerOffset;
   const rightX = cardRect.x + cardRect.width + centerOffset;
   const bottomY = cardRect.y + cardRect.height + centerOffset;
-  const topY = cardRect.y + radius; // first bubble's top lines up with the card's top
+  // First bubble's top lines up with the card's top (or with chainTopOffset below it).
+  const topY = Math.min(cardRect.y + chainTopOffset + radius, bottomY - pitch);
 
   // Side columns: evenly spaced from the top down to just above the corner.
   const sideIntervals = Math.max(1, Math.floor((bottomY - topY) / pitch));
@@ -236,7 +240,8 @@ function buildPackedUAnchors(params: {
 
 export function computeTrayBubbleLayout(
   count: number,
-  cardHeight: number
+  cardHeight: number,
+  chainTopOffset: number = 0
 ): TrayBubbleLayoutResult {
   const safeCount = Math.max(0, Math.floor(count));
   const safeCardHeight = Math.max(240, Math.round(cardHeight));
@@ -258,13 +263,12 @@ export function computeTrayBubbleLayout(
   const innerCenterOffset = innerEdgeGap + radius;
   const outerCenterOffset = innerCenterOffset + diameter + 8;
 
-  const packed = buildPackedUAnchors({
-    count: safeCount,
-    cardRect,
-    centerOffset: 16 + radius,
-    diameter,
-    iconSize,
-  });
+  const packedParams = { count: safeCount, cardRect, centerOffset: 16 + radius, diameter, iconSize };
+  // Start the chain at chainTopOffset (e.g. level with the accounts section); if the
+  // bubbles don't fit from there, fall back to starting at the card's top edge.
+  const packed =
+    (chainTopOffset > 0 ? buildPackedUAnchors({ ...packedParams, chainTopOffset }) : null) ??
+    buildPackedUAnchors(packedParams);
   if (packed) {
     distribution = { ringMode: "single", inner: packed.counts, outer: null };
   }

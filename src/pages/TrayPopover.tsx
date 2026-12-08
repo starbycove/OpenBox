@@ -258,6 +258,9 @@ export function TrayPopover() {
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
   const [pinnedAccountId, setPinnedAccountId] = useState<string | null>(null);
   const [cardHeight, setCardHeight] = useState(440);
+  // Offset of the "Google 账号" section from the card top: the bubble chain starts level with it.
+  const [accountsSectionTop, setAccountsSectionTop] = useState(0);
+  const accountsSectionRef = useRef<HTMLDivElement | null>(null);
   const [bubbleOrigin, setBubbleOrigin] = useState<{ x: number; y: number }>({
     x: TRAY_STAGE_SIDE_PADDING + 34,
     y: TRAY_STAGE_TOP_PADDING + 240,
@@ -291,8 +294,8 @@ export function TrayPopover() {
   );
 
   const layout = useMemo(
-    () => computeTrayBubbleLayout(bubbleItems.length, cardHeight),
-    [bubbleItems.length, cardHeight]
+    () => computeTrayBubbleLayout(bubbleItems.length, cardHeight, accountsSectionTop),
+    [accountsSectionTop, bubbleItems.length, cardHeight]
   );
 
   const safeZoneRect = useMemo(() => computeSafeZoneRect(layout), [layout]);
@@ -698,14 +701,21 @@ export function TrayPopover() {
     const el = cardRef.current;
     if (!el) return;
     const syncHeight = () => {
-      const h = Math.ceil(el.getBoundingClientRect().height);
+      const cardBox = el.getBoundingClientRect();
+      const h = Math.ceil(cardBox.height);
       if (h > 0) {
         setCardHeight((prev) => (Math.abs(h - prev) >= 1 ? h : prev));
+      }
+      const section = accountsSectionRef.current;
+      if (section) {
+        const top = Math.round(section.getBoundingClientRect().top - cardBox.top);
+        setAccountsSectionTop((prev) => (Math.abs(top - prev) >= 1 ? Math.max(0, top) : prev));
       }
     };
     syncHeight();
     const observer = new ResizeObserver(syncHeight);
     observer.observe(el);
+    if (accountsSectionRef.current) observer.observe(accountsSectionRef.current);
     return () => observer.disconnect();
   }, []);
 
@@ -1088,7 +1098,7 @@ export function TrayPopover() {
           </div>
 
           {/* 3. Google Account Quick Shortcuts */}
-          <div className="rounded-xl border border-border bg-card/70 p-2.5">
+          <div ref={accountsSectionRef} className="rounded-xl border border-border bg-card/70 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 <Chrome className="h-3.5 w-3.5 shrink-0 text-primary" />
