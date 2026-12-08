@@ -132,75 +132,46 @@ function buildRingAnchors(params: {
   const cardTop = cardRect.y;
   const cardBottom = cardRect.y + cardRect.height;
 
-  const sideBow = ring === 0 ? 6 : 8;
-  const bottomBow = ring === 0 ? 8 : 10;
-
   const sideTopY = ring === 0 ? cardTop + 34 : cardTop + 14;
   const sideBotY = ring === 0 ? cardBottom - 18 : cardBottom + 14;
   const botLeftX = ring === 0 ? cardLeft + 14 : cardLeft - 20;
   const botRightX = ring === 0 ? cardRight - 14 : cardRight + 20;
 
-  const baseLeftX = cardLeft - centerOffset;
-  const baseRightX = cardRight + centerOffset;
-  const baseBottomY = cardBottom + centerOffset;
+  // Straight U: every bubble on a side shares the same x (columns) or y (row),
+  // and bubbles are evenly spaced along each side.
+  const round = (v: number) => Math.round(v * 10) / 10;
+  const leftX = round(cardLeft - centerOffset);
+  const rightX = round(cardRight + centerOffset);
+  const bottomY = round(cardBottom + centerOffset);
 
   let seq = 0;
+  const push = (side: OrbitSide, x: number, y: number) => {
+    out.push({
+      index: startIndex + seq,
+      launchOrder: startIndex + seq,
+      ring,
+      side,
+      x,
+      y,
+      diameter,
+      iconSize,
+    });
+    seq += 1;
+  };
 
   // 1. Left column (top -> bottom)
   for (let i = 0; i < counts.left; i++) {
-    const t = counts.left <= 1 ? 0.5 : i / (counts.left - 1);
-    const y = sampleSpan(sideTopY, sideBotY, counts.left, i);
-    const bow = Math.sin(t * Math.PI) * sideBow;
-    const organic = Math.cos((i + 1) * 1.65 + ring * 0.9) * 1.6;
-    out.push({
-      index: startIndex + seq,
-      launchOrder: startIndex + seq,
-      ring,
-      side: "left",
-      x: Math.round((baseLeftX - bow + organic) * 10) / 10,
-      y: Math.round(y * 10) / 10,
-      diameter,
-      iconSize,
-    });
-    seq += 1;
+    push("left", leftX, round(sampleSpan(sideTopY, sideBotY, counts.left, i)));
   }
 
-  // 2. Bottom hammock arc (left -> right)
+  // 2. Bottom row (left -> right)
   for (let i = 0; i < counts.bottom; i++) {
-    const t = counts.bottom <= 1 ? 0.5 : i / (counts.bottom - 1);
-    const x = sampleSpan(botLeftX, botRightX, counts.bottom, i);
-    const bow = Math.sin(t * Math.PI) * bottomBow;
-    const organic = Math.sin((i + 1) * 1.45 + ring * 0.8) * 1.4;
-    out.push({
-      index: startIndex + seq,
-      launchOrder: startIndex + seq,
-      ring,
-      side: "bottom",
-      x: Math.round(x * 10) / 10,
-      y: Math.round((baseBottomY + bow + organic) * 10) / 10,
-      diameter,
-      iconSize,
-    });
-    seq += 1;
+    push("bottom", round(sampleSpan(botLeftX, botRightX, counts.bottom, i)), bottomY);
   }
 
-  // 3. Right column (bottom -> top for continuous U-flow)
+  // 3. Right column (bottom -> top, so the U flows continuously)
   for (let i = 0; i < counts.right; i++) {
-    const t = counts.right <= 1 ? 0.5 : i / (counts.right - 1);
-    const y = sampleSpan(sideBotY, sideTopY, counts.right, i);
-    const bow = Math.sin(t * Math.PI) * sideBow;
-    const organic = Math.cos((i + 2) * 1.65 + ring * 0.9) * 1.6;
-    out.push({
-      index: startIndex + seq,
-      launchOrder: startIndex + seq,
-      ring,
-      side: "right",
-      x: Math.round((baseRightX + bow - organic) * 10) / 10,
-      y: Math.round(y * 10) / 10,
-      diameter,
-      iconSize,
-    });
-    seq += 1;
+    push("right", rightX, round(sampleSpan(sideBotY, sideTopY, counts.right, i)));
   }
 
   return out;

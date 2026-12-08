@@ -616,7 +616,7 @@
       <section class="hero">
         <div class="glow"></div>
         <div class="container">
-          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.11 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
+          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.12 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
           <h1>
             不用敲一行命令，<br />
             <span class="gradient-text">优雅掌控你的 Mac 软件、Dock 与系统设置</span>
@@ -692,7 +692,7 @@
                       9 大统一分类 · 局域网加速中 (192.168.1.105:1082 · 42 ms)
                     </div>
                   </div>
-                  <span class="pill blue">Brew 就绪 · arm64 · v0.0.11</span>
+                  <span class="pill blue">Brew 就绪 · arm64 · v0.0.12</span>
                 </div>
                 <div class="mock-grid">
                   <div class="mock-card">
@@ -797,11 +797,11 @@
                   原生适配搭载 Apple M 系列芯片的 MacBook Air、MacBook Pro、Mac mini、iMac 与 Mac Studio。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-arm64">版本：v0.0.11</span>
+                  <span id="card-ver-arm64">版本：v0.0.12</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-arm64">OpenBox_0.0.11_aarch64.dmg</span>
+                  <span id="card-size-arm64">OpenBox_0.0.12_aarch64.dmg</span>
                 </div>
               </div>
               <a
@@ -826,11 +826,11 @@
                   适配 2020 年及更早搭载 Intel 处理器的 Mac 设备。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-x64">版本：v0.0.11</span>
+                  <span id="card-ver-x64">版本：v0.0.12</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-x64">OpenBox_0.0.11_x64.dmg</span>
+                  <span id="card-size-x64">OpenBox_0.0.12_x64.dmg</span>
                 </div>
               </div>
               <a
@@ -868,8 +868,27 @@
             <div class="release-card">
               <div class="release-head">
                 <div class="release-tag">
+                  <span>v0.0.12</span>
+                  <span class="pill blue">最新正式版 · 托盘快捷气泡笔直 U 形排布</span>
+                </div>
+                <span class="release-date">2026-12-08 · <a href="https://github.com/starbycove/OpenBox/releases/tag/v0.0.12" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
+              </div>
+              <div class="release-cols">
+                <div class="release-group">
+                  <h4>🫧 托盘快捷面板</h4>
+                  <ul>
+                    <li>账号悬停弹出的快捷气泡改为笔直的 U 形排布：左列自上而下、底行自左向右、右列自下而上。</li>
+                    <li>气泡等间距排列，去掉原来的弧度与抖动，不再遮挡面板。</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div class="release-card">
+              <div class="release-head">
+                <div class="release-tag">
                   <span>v0.0.11</span>
-                  <span class="pill blue">最新正式版 · 局域网快传访问码与安全加固</span>
+                  <span class="pill">局域网快传访问码与安全加固</span>
                 </div>
                 <span class="release-date">2026-12-08 · <a href="https://github.com/starbycove/OpenBox/releases/tag/v0.0.11" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
               </div>
@@ -1238,7 +1257,7 @@
           const res = await fetch("https://api.github.com/repos/starbycove/OpenBox/releases/latest");
           if (!res.ok) return;
           const data = await res.json();
-          const tag = data.tag_name || "v0.0.11";
+          const tag = data.tag_name || "v0.0.12";
           const badge = document.getElementById("hero-badge");
           if (badge) {
             badge.textContent = `✦ 最新正式版 ${tag} · Tauri v2 + React 19 + shadcn/ui + Rust`;
