@@ -11,6 +11,12 @@ import {
   TRAY_CLOCK_SETTINGS_CHANGED_EVENT,
   sanitizeTrayClockSettings,
 } from "@/lib/trayClockFormat";
+import {
+  DEFAULT_TRAY_BUBBLE_SETTINGS,
+  TRAY_BUBBLE_SETTINGS_CHANGED_EVENT,
+  TRAY_BUBBLE_STORAGE_KEY,
+  sanitizeTrayBubbleSettings,
+} from "@/lib/trayBubbleConfig";
 import type {
   ChromeProfileInfo,
   FeaturedCatalog,
@@ -25,6 +31,7 @@ import type {
   QuarantinedApp,
   SaveGoogleAccountInput,
   TotpCodeView,
+  TrayBubbleSettings,
   TrayClockSettings,
 } from "@/types";
 
@@ -106,6 +113,30 @@ function saveMockTrayClockSettings(next: TrayClockSettings): void {
 }
 
 let mockTrayClockSettings: TrayClockSettings = loadMockTrayClockSettings();
+
+function loadMockTrayBubbleSettings(): TrayBubbleSettings {
+  try {
+    const raw = localStorage.getItem(TRAY_BUBBLE_STORAGE_KEY);
+    if (raw) {
+      return sanitizeTrayBubbleSettings(
+        JSON.parse(raw) as Partial<TrayBubbleSettings>
+      );
+    }
+  } catch {
+    // ignore storage errors and fall back to defaults
+  }
+  return { ...DEFAULT_TRAY_BUBBLE_SETTINGS };
+}
+
+function saveMockTrayBubbleSettings(next: TrayBubbleSettings): void {
+  try {
+    localStorage.setItem(TRAY_BUBBLE_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors and keep memory state
+  }
+}
+
+let mockTrayBubbleSettings: TrayBubbleSettings = loadMockTrayBubbleSettings();
 
 const tweaksState: MacTweaksStatus = {
   natural_scroll: true,
@@ -630,6 +661,36 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     const snapshot = { ...sanitized };
     void emit(TRAY_CLOCK_SETTINGS_CHANGED_EVENT, snapshot).catch(() => {});
     return snapshot;
+  },
+  get_tray_bubble_settings: () => ({ ...mockTrayBubbleSettings }),
+  set_tray_bubble_settings: (args) => {
+    const raw = (args.settings ?? {}) as Partial<TrayBubbleSettings>;
+    const sanitized = sanitizeTrayBubbleSettings(raw);
+    mockTrayBubbleSettings = sanitized;
+    saveMockTrayBubbleSettings(sanitized);
+    const snapshot = { ...sanitized };
+    void emit(TRAY_BUBBLE_SETTINGS_CHANGED_EVENT, snapshot).catch(() => {});
+    return snapshot;
+  },
+  play_tray_bubble_sound: (args) => {
+    const win = window as unknown as {
+      __mockBubbleSoundCalls?: Array<{
+        kind: string;
+        preset?: string | null;
+        stepIndex?: number;
+        intensity?: number;
+      }>;
+    };
+    if (!Array.isArray(win.__mockBubbleSoundCalls)) {
+      win.__mockBubbleSoundCalls = [];
+    }
+    win.__mockBubbleSoundCalls.push({
+      kind: String(args.kind ?? "pop"),
+      preset: (args.preset as string | null) ?? null,
+      stepIndex: typeof args.stepIndex === "number" ? args.stepIndex : 0,
+      intensity: typeof args.intensity === "number" ? args.intensity : 1,
+    });
+    return Boolean(mockTrayBubbleSettings.bubbleSoundEnabled);
   },
   quit_app: () => null,
   get_autostart_enabled: () => false,

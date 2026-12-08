@@ -3,8 +3,6 @@ import { emit, listen } from "@tauri-apps/api/event";
 import {
   AlertCircle,
   ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
   Chrome,
   Coffee,
   Mouse,
@@ -13,10 +11,12 @@ import {
   QrCode,
   Rocket,
   SlidersHorizontal,
+  Volume2,
+  VolumeX,
   Zap,
 } from "lucide-react";
 import { api } from "@/api";
-import { GoogleServiceIcon } from "@/components/GoogleServiceIcons";
+import { TrayBubbleRing, type BubbleLaunchItem } from "@/components/TrayBubbleRing";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -31,6 +31,21 @@ import {
   isThemeMode,
   readStoredTheme,
 } from "@/lib/theme";
+import { primeBubbleAudio } from "@/lib/trayBubbleAudio";
+import {
+  DEFAULT_TRAY_BUBBLE_SETTINGS,
+  TRAY_BUBBLE_SETTINGS_CHANGED_EVENT,
+  TRAY_BUBBLE_STORAGE_KEY,
+  sanitizeTrayBubbleSettings,
+} from "@/lib/trayBubbleConfig";
+import {
+  TRAY_CARD_WIDTH,
+  TRAY_STAGE_SIDE_PADDING,
+  TRAY_STAGE_TOP_PADDING,
+  computeSafeZoneRect,
+  computeTrayBubbleLayout,
+  type TrayRect,
+} from "@/lib/trayBubbleLayout";
 import { cn } from "@/lib/utils";
 import type {
   GoogleAccountView,
@@ -39,49 +54,75 @@ import type {
   NavTab,
   ProxyConfig,
   ThemeMode,
+  TrayBubbleSettings,
   TrayTaskSummary,
 } from "@/types";
+
+const ACCOUNT_SWITCH_DWELL_MS = 140;
+const SAFE_ZONE_COLLAPSE_MS = 260;
 
 function shortProxyLabel(url: string | null | undefined): string {
   if (!url) return "未配置";
   return url.replace(/^[a-z0-9]+:\/\//i, "").replace(/\/+$/, "");
 }
 
-const ROW_COLLAPSE_HYSTERESIS_MS = 140;
+function isInsideRect(x: number, y: number, rect: TrayRect): boolean {
+  return (
+    x >= rect.x &&
+    x <= rect.x + rect.width &&
+    y >= rect.y &&
+    y <= rect.y + rect.height
+  );
+}
+
+function buildBubbleItems(targetCount: number): BubbleLaunchItem[] {
+  if (targetCount <= GOOGLE_BUILTIN_SERVICES.length) {
+    return GOOGLE_BUILTIN_SERVICES.slice(0, targetCount).map((service) => ({
+      id: service.key,
+      service,
+      iconKey: service.key,
+      displayLabel: service.label,
+    }));
+  }
+  const items: BubbleLaunchItem[] = [];
+  for (let i = 0; i < targetCount; i++) {
+    const base = GOOGLE_BUILTIN_SERVICES[i % GOOGLE_BUILTIN_SERVICES.length];
+    items.push({
+      id: i < GOOGLE_BUILTIN_SERVICES.length ? base.key : `${base.key}-extra-${i}`,
+      service: base,
+      iconKey: base.key,
+      displayLabel:
+        i < GOOGLE_BUILTIN_SERVICES.length ? base.label : `${base.label} #${i + 1}`,
+    });
+  }
+  return items;
+}
 
 interface TrayAccountRowProps {
   acc: GoogleAccountView;
   isExpanded: boolean;
   isPinned: boolean;
-  launchingKey: string | null;
+  registerAvatarRef: (accountId: string, el: HTMLButtonElement | null) => void;
   onAvatarMouseEnter: (accountId: string) => void;
-  onRowMouseEnter: (accountId: string) => void;
-  onRowMouseLeave: (accountId: string) => void;
+  onAvatarMouseLeave: (accountId: string) => void;
+  onAvatarPointerDown: (accountId: string) => void;
   onAvatarClick: (accountId: string) => void;
   onAvatarFocus: (accountId: string) => void;
-  onRowBlur: (accountId: string, e: React.FocusEvent<HTMLDivElement>) => void;
   onRowKeyDown: (accountId: string, e: React.KeyboardEvent<HTMLDivElement>) => void;
-  onOpenService: (acc: GoogleAccountView, service: GoogleBuiltinService) => void;
 }
 
 function TrayAccountRow({
   acc,
   isExpanded,
   isPinned,
-  launchingKey,
+  registerAvatarRef,
   onAvatarMouseEnter,
-  onRowMouseEnter,
-  onRowMouseLeave,
+  onAvatarMouseLeave,
+  onAvatarPointerDown,
   onAvatarClick,
   onAvatarFocus,
-  onRowBlur,
   onRowKeyDown,
-  onOpenService,
 }: TrayAccountRowProps) {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
-
   const accountDisplay = acc.label || acc.email;
   const profileDisplay = acc.chrome_profile_dir
     ? acc.chrome_profile_name || acc.chrome_profile_dir
@@ -89,95 +130,39 @@ function TrayAccountRow({
   const avatarInitial =
     (acc.label || acc.email || "G").trim().slice(0, 1).toUpperCase();
 
-  const updateScrollEdges = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const maxScroll = el.scrollWidth - el.clientWidth;
-    const nextLeft = el.scrollLeft > 2;
-    const nextRight = maxScroll - el.scrollLeft > 2;
-    setCanScrollLeft((prev) => (prev === nextLeft ? prev : nextLeft));
-    setCanScrollRight((prev) => (prev === nextRight ? prev : nextRight));
-  }, []);
-
-  // Reset scroll to the top-priority icons when a row opens and refresh edge masks
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    if (isExpanded) {
-      el.scrollLeft = 0;
-    }
-    updateScrollEdges();
-    const rafId = window.requestAnimationFrame(updateScrollEdges);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [isExpanded, updateScrollEdges]);
-
-  // Convert vertical mouse wheel to horizontal scroll without passive-listener warnings
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-
-    updateScrollEdges();
-
-    const handleWheel = (e: WheelEvent) => {
-      const hasOverflow = el.scrollWidth - el.clientWidth > 1;
-      if (!hasOverflow) return;
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.deltaY !== 0) {
-        e.preventDefault();
-        el.scrollLeft += e.deltaY;
-        updateScrollEdges();
-      }
-    };
-
-    el.addEventListener("wheel", handleWheel, { passive: false });
-
-    let resizeObserver: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== "undefined") {
-      resizeObserver = new ResizeObserver(updateScrollEdges);
-      resizeObserver.observe(el);
-    }
-
-    return () => {
-      el.removeEventListener("wheel", handleWheel);
-      resizeObserver?.disconnect();
-    };
-  }, [updateScrollEdges]);
-
-  const scrollStripBy = (delta: number) => {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.scrollBy({ left: delta, behavior: "smooth" });
-  };
-
   return (
     <div
       data-account-id={acc.id}
       data-expanded={isExpanded ? "true" : "false"}
-      onMouseEnter={() => onRowMouseEnter(acc.id)}
-      onMouseLeave={() => onRowMouseLeave(acc.id)}
-      onBlur={(e) => onRowBlur(acc.id, e)}
+      data-pinned={isPinned ? "true" : "false"}
       onKeyDown={(e) => onRowKeyDown(acc.id, e)}
       className={cn(
-        "relative flex h-[54px] items-center gap-2 rounded-lg border px-2 transition-colors",
+        "relative flex h-[54px] items-center gap-2.5 rounded-lg border px-2 transition-[border-color,background-color,box-shadow] duration-200",
         isExpanded
-          ? "border-primary/35 bg-muted/65"
+          ? "border-primary/45 bg-primary/[0.06] shadow-2xs"
           : "border-border/75 bg-muted/40 hover:border-border"
       )}
     >
       <button
+        ref={(el) => registerAvatarRef(acc.id, el)}
         type="button"
         data-testid={`account-avatar-${acc.id}`}
         aria-expanded={isExpanded}
+        aria-pressed={isPinned}
         aria-label={`${accountDisplay}（${acc.email}）快捷网站入口`}
+        title={isPinned ? "已钉住快捷泡泡，点击取消" : "悬停展开外圈快捷网站 · 点击可钉住"}
         onMouseEnter={() => onAvatarMouseEnter(acc.id)}
+        onMouseLeave={() => onAvatarMouseLeave(acc.id)}
+        onPointerDown={() => onAvatarPointerDown(acc.id)}
         onClick={() => onAvatarClick(acc.id)}
         onFocus={() => onAvatarFocus(acc.id)}
         className={cn(
-          "flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full transition-all duration-200 cursor-pointer",
+          "relative flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full transition-all duration-200 cursor-pointer",
           isExpanded
             ? isPinned
-              ? "scale-[1.03] ring-2 ring-primary/70"
-              : "scale-[1.03] ring-2 ring-primary/50"
-            : "hover:ring-2 hover:ring-primary/35"
+              ? "scale-[1.07] ring-2 ring-primary shadow-[0_0_0_4px_color-mix(in_oklab,var(--primary)_22%,transparent)]"
+              : "scale-[1.06] ring-2 ring-primary/80 shadow-[0_0_0_4px_color-mix(in_oklab,var(--primary)_16%,transparent)]"
+            : "hover:ring-2 hover:ring-primary/40"
         )}
       >
         {acc.avatar_data_url ? (
@@ -195,124 +180,37 @@ function TrayAccountRow({
             {avatarInitial}
           </div>
         )}
+        {isPinned && (
+          <span
+            aria-hidden="true"
+            className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-popover bg-primary"
+          />
+        )}
       </button>
 
-      <div className="relative h-full min-w-0 flex-1 overflow-hidden">
-        {/* Default compact single-row account info */}
-        <div
-          aria-hidden={isExpanded}
-          className={cn(
-            "absolute inset-0 flex items-center justify-between gap-2 transition-[opacity,transform] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
-            isExpanded
-              ? "pointer-events-none translate-x-2 opacity-0"
-              : "translate-x-0 opacity-100"
-          )}
-        >
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[11.5px] font-semibold leading-tight text-foreground">
-              {accountDisplay}
-            </div>
-            {acc.email && acc.label && acc.label !== acc.email && (
-              <div className="mt-0.5 truncate text-[10px] leading-tight text-muted-foreground">
-                {acc.email}
-              </div>
-            )}
+      {/* Account info & Chrome profile badge always stay visible */}
+      <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[11.5px] font-semibold leading-tight text-foreground">
+            {accountDisplay}
           </div>
-
-          {acc.chrome_profile_dir ? (
-            <span className="inline-flex max-w-[78px] shrink-0 items-center gap-1 rounded-md border border-border/70 bg-popover/80 px-1.5 py-0.5 text-[9.5px] font-medium text-muted-foreground">
-              <Chrome className="h-2.5 w-2.5 shrink-0 opacity-75" />
-              <span className="truncate">{profileDisplay}</span>
-            </span>
-          ) : (
-            <span className="shrink-0 rounded-md border border-dashed border-border px-1.5 py-0.5 text-[9.5px] text-muted-foreground">
-              默认浏览器
-            </span>
+          {acc.email && acc.label && acc.label !== acc.email && (
+            <div className="mt-0.5 truncate text-[10px] leading-tight text-muted-foreground">
+              {acc.email}
+            </div>
           )}
         </div>
 
-        {/* Option A inline horizontal slide-out strip (12 built-in sites) */}
-        <div
-          aria-hidden={!isExpanded}
-          className={cn(
-            "absolute inset-0 flex items-center transition-[opacity,transform] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
-            isExpanded
-              ? "pointer-events-auto translate-x-0 opacity-100"
-              : "pointer-events-none -translate-x-3 opacity-0"
-          )}
-        >
-          <div className="relative flex h-9 w-full items-center overflow-hidden rounded-lg border border-border/75 bg-popover shadow-2xs">
-            <div
-              ref={scrollRef}
-              data-testid={`account-shortcuts-${acc.id}`}
-              onScroll={updateScrollEdges}
-              className="no-scrollbar flex h-full w-full items-center gap-1 overflow-x-auto overflow-y-hidden px-1"
-            >
-              {GOOGLE_BUILTIN_SERVICES.map((svc) => {
-                const actionKey = `${acc.id}:${svc.key}`;
-                const isLaunching = launchingKey === actionKey;
-                const ariaLabel = profileDisplay
-                  ? `在 ${accountDisplay}（${profileDisplay}）中打开 ${svc.label}`
-                  : `在默认浏览器中为 ${accountDisplay} 打开 ${svc.label}`;
-
-                return (
-                  <button
-                    key={svc.key}
-                    type="button"
-                    tabIndex={isExpanded ? 0 : -1}
-                    disabled={Boolean(launchingKey)}
-                    data-service-key={svc.key}
-                    onClick={() => onOpenService(acc, svc)}
-                    title={svc.label}
-                    aria-label={ariaLabel}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-transparent text-foreground transition-[background-color,border-color,transform,box-shadow] duration-150 hover:scale-105 hover:border-border/80 hover:bg-accent hover:shadow-2xs active:scale-95 disabled:opacity-60 cursor-pointer"
-                  >
-                    {isLaunching ? (
-                      <Spinner className="h-3.5 w-3.5 text-primary" />
-                    ) : (
-                      <GoogleServiceIcon
-                        service={svc.key}
-                        className="h-4 w-4"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {canScrollLeft && (
-              <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex w-7 items-center justify-start bg-gradient-to-r from-popover via-popover/90 to-transparent pl-0.5">
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  data-testid={`scroll-left-${acc.id}`}
-                  aria-label="向左滚动快捷网站"
-                  title="向左滚动"
-                  onClick={() => scrollStripBy(-128)}
-                  className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-full border border-border/75 bg-popover/95 text-muted-foreground shadow-2xs transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
-                >
-                  <ChevronLeft className="h-3 w-3" />
-                </button>
-              </div>
-            )}
-
-            {canScrollRight && (
-              <div className="pointer-events-none absolute inset-y-0 right-0 z-10 flex w-7 items-center justify-end bg-gradient-to-l from-popover via-popover/90 to-transparent pr-0.5">
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  data-testid={`scroll-right-${acc.id}`}
-                  aria-label="向右滚动快捷网站"
-                  title="向右滚动"
-                  onClick={() => scrollStripBy(128)}
-                  className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-full border border-border/75 bg-popover/95 text-muted-foreground shadow-2xs transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
-                >
-                  <ChevronRight className="h-3 w-3" />
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+        {acc.chrome_profile_dir ? (
+          <span className="inline-flex max-w-[82px] shrink-0 items-center gap-1 rounded-md border border-border/70 bg-popover/85 px-1.5 py-0.5 text-[9.5px] font-medium text-muted-foreground">
+            <Chrome className="h-2.5 w-2.5 shrink-0 opacity-75" />
+            <span className="truncate">{profileDisplay}</span>
+          </span>
+        ) : (
+          <span className="shrink-0 rounded-md border border-dashed border-border px-1.5 py-0.5 text-[9.5px] text-muted-foreground">
+            默认浏览器
+          </span>
+        )}
       </div>
     </div>
   );
@@ -337,129 +235,307 @@ export function TrayPopover() {
   const [tweaks, setTweaks] = useState<MacTweaksStatus | null>(null);
   const [accounts, setAccounts] = useState<GoogleAccountView[]>([]);
   const [taskSummary, setTaskSummary] = useState<TrayTaskSummary | null>(null);
+  const [bubbleSettings, setBubbleSettings] = useState<TrayBubbleSettings>(
+    DEFAULT_TRAY_BUBBLE_SETTINGS
+  );
   const [busyToggle, setBusyToggle] = useState<string | null>(null);
   const [launchingKey, setLaunchingKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [previewHideAccounts, setPreviewHideAccounts] = useState(false);
+  const [previewSiteCount, setPreviewSiteCount] = useState(12);
   const [previewLastAction, setPreviewLastAction] = useState<string | null>(null);
+
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
   const [pinnedAccountId, setPinnedAccountId] = useState<string | null>(null);
+  const [cardHeight, setCardHeight] = useState(440);
+  const [bubbleOrigin, setBubbleOrigin] = useState<{ x: number; y: number }>({
+    x: TRAY_STAGE_SIDE_PADDING + 34,
+    y: TRAY_STAGE_TOP_PADDING + 240,
+  });
 
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const avatarRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const lastReportedHeightRef = useRef(0);
   const lastRefreshAtRef = useRef(0);
-  const closeTimerRef = useRef<number | null>(null);
-  const hoveredRowIdRef = useRef<string | null>(null);
+
+  const switchTimerRef = useRef<number | null>(null);
+  const collapseTimerRef = useRef<number | null>(null);
+  const hideAfterCollapseTimerRef = useRef<number | null>(null);
+  const hoveredAvatarIdRef = useRef<string | null>(null);
+  const pointerDownAvatarIdRef = useRef<string | null>(null);
+  const bubbleHoveredRef = useRef(false);
+  const bubbleDraggingRef = useRef(false);
+  const activeAccountIdRef = useRef<string | null>(null);
+  activeAccountIdRef.current = activeAccountId;
   const pinnedAccountIdRef = useRef<string | null>(null);
   pinnedAccountIdRef.current = pinnedAccountId;
 
-  const clearCloseTimer = useCallback(() => {
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
+  const bubbleItems = useMemo(
+    () => buildBubbleItems(isBrowserPreview ? previewSiteCount : 12),
+    [isBrowserPreview, previewSiteCount]
+  );
+
+  const layout = useMemo(
+    () => computeTrayBubbleLayout(bubbleItems.length, cardHeight),
+    [bubbleItems.length, cardHeight]
+  );
+
+  const safeZoneRect = useMemo(() => computeSafeZoneRect(layout), [layout]);
+  const safeZoneRectRef = useRef(safeZoneRect);
+  safeZoneRectRef.current = safeZoneRect;
+
+  const clearSwitchTimer = useCallback(() => {
+    if (switchTimerRef.current !== null) {
+      window.clearTimeout(switchTimerRef.current);
+      switchTimerRef.current = null;
     }
   }, []);
 
-  const scheduleClose = useCallback(
-    (accountId: string) => {
-      clearCloseTimer();
-      closeTimerRef.current = window.setTimeout(() => {
-        closeTimerRef.current = null;
-        if (
-          pinnedAccountIdRef.current === accountId ||
-          hoveredRowIdRef.current === accountId
-        ) {
-          return;
-        }
-        setActiveAccountId((curr) => (curr === accountId ? null : curr));
-      }, ROW_COLLAPSE_HYSTERESIS_MS);
-    },
-    [clearCloseTimer]
-  );
+  const clearCollapseTimer = useCallback(() => {
+    if (collapseTimerRef.current !== null) {
+      window.clearTimeout(collapseTimerRef.current);
+      collapseTimerRef.current = null;
+    }
+  }, []);
+
+  const clearAllTimers = useCallback(() => {
+    clearSwitchTimer();
+    clearCollapseTimer();
+    if (hideAfterCollapseTimerRef.current !== null) {
+      window.clearTimeout(hideAfterCollapseTimerRef.current);
+      hideAfterCollapseTimerRef.current = null;
+    }
+  }, [clearCollapseTimer, clearSwitchTimer]);
 
   useEffect(() => {
-    return () => clearCloseTimer();
-  }, [clearCloseTimer]);
+    return () => clearAllTimers();
+  }, [clearAllTimers]);
+
+  const scheduleCollapse = useCallback(() => {
+    clearCollapseTimer();
+    collapseTimerRef.current = window.setTimeout(() => {
+      collapseTimerRef.current = null;
+      if (
+        pinnedAccountIdRef.current !== null ||
+        bubbleHoveredRef.current ||
+        bubbleDraggingRef.current ||
+        hoveredAvatarIdRef.current !== null
+      ) {
+        return;
+      }
+      setActiveAccountId(null);
+    }, SAFE_ZONE_COLLAPSE_MS);
+  }, [clearCollapseTimer]);
+
+  const registerAvatarRef = useCallback(
+    (accountId: string, el: HTMLButtonElement | null) => {
+      if (el) {
+        avatarRefs.current.set(accountId, el);
+      } else {
+        avatarRefs.current.delete(accountId);
+      }
+    },
+    []
+  );
+
+  const measureAvatarOrigin = useCallback((accountId: string) => {
+    const stageEl = stageRef.current;
+    const avatarEl = avatarRefs.current.get(accountId);
+    if (stageEl && avatarEl) {
+      const stageRect = stageEl.getBoundingClientRect();
+      const avRect = avatarEl.getBoundingClientRect();
+      if (stageRect.width > 0 && avRect.width > 0) {
+        return {
+          x: Math.round((avRect.left - stageRect.left + avRect.width / 2) * 10) / 10,
+          y: Math.round((avRect.top - stageRect.top + avRect.height / 2) * 10) / 10,
+        };
+      }
+    }
+    return {
+      x: TRAY_STAGE_SIDE_PADDING + 34,
+      y: TRAY_STAGE_TOP_PADDING + 240,
+    };
+  }, []);
+
+  const activateAccount = useCallback(
+    (accountId: string, clearDifferentPin: boolean) => {
+      setBubbleOrigin(measureAvatarOrigin(accountId));
+      setActiveAccountId(accountId);
+      if (clearDifferentPin) {
+        setPinnedAccountId((prev) => (prev && prev !== accountId ? null : prev));
+      }
+    },
+    [measureAvatarOrigin]
+  );
 
   const handleAvatarMouseEnter = useCallback(
     (accountId: string) => {
-      clearCloseTimer();
-      hoveredRowIdRef.current = accountId;
-      setActiveAccountId(accountId);
-      setPinnedAccountId((prev) => (prev && prev !== accountId ? null : prev));
+      hoveredAvatarIdRef.current = accountId;
+      clearCollapseTimer();
+      clearSwitchTimer();
+      primeBubbleAudio();
+
+      if (activeAccountIdRef.current === null) {
+        activateAccount(accountId, true);
+        return;
+      }
+
+      if (activeAccountIdRef.current === accountId) {
+        return;
+      }
+
+      // Require 140ms dwell before switching away from another active account
+      switchTimerRef.current = window.setTimeout(() => {
+        switchTimerRef.current = null;
+        if (hoveredAvatarIdRef.current !== accountId) return;
+        setPinnedAccountId(null);
+        activateAccount(accountId, true);
+      }, ACCOUNT_SWITCH_DWELL_MS);
     },
-    [clearCloseTimer]
+    [activateAccount, clearCollapseTimer, clearSwitchTimer]
   );
 
-  const handleRowMouseEnter = useCallback(
+  const handleAvatarMouseLeave = useCallback(
     (accountId: string) => {
-      hoveredRowIdRef.current = accountId;
-      if (activeAccountId === accountId) {
-        clearCloseTimer();
+      if (hoveredAvatarIdRef.current === accountId) {
+        hoveredAvatarIdRef.current = null;
       }
+      clearSwitchTimer();
     },
-    [activeAccountId, clearCloseTimer]
+    [clearSwitchTimer]
   );
 
-  const handleRowMouseLeave = useCallback(
-    (accountId: string) => {
-      if (hoveredRowIdRef.current === accountId) {
-        hoveredRowIdRef.current = null;
+  const handleAvatarPointerDown = useCallback((accountId: string) => {
+    pointerDownAvatarIdRef.current = accountId;
+    primeBubbleAudio({ fromUserGesture: true });
+    window.setTimeout(() => {
+      if (pointerDownAvatarIdRef.current === accountId) {
+        pointerDownAvatarIdRef.current = null;
       }
-      if (pinnedAccountIdRef.current !== accountId) {
-        scheduleClose(accountId);
-      }
-    },
-    [scheduleClose]
-  );
+    }, 220);
+  }, []);
 
   const handleAvatarClick = useCallback(
     (accountId: string) => {
-      clearCloseTimer();
+      clearSwitchTimer();
+      clearCollapseTimer();
+      primeBubbleAudio({ fromUserGesture: true });
       if (pinnedAccountIdRef.current === accountId) {
         setPinnedAccountId(null);
         setActiveAccountId(null);
       } else {
         setPinnedAccountId(accountId);
-        setActiveAccountId(accountId);
+        activateAccount(accountId, false);
       }
     },
-    [clearCloseTimer]
+    [activateAccount, clearCollapseTimer, clearSwitchTimer]
   );
 
   const handleAvatarFocus = useCallback(
     (accountId: string) => {
-      clearCloseTimer();
-      setActiveAccountId(accountId);
-    },
-    [clearCloseTimer]
-  );
-
-  const handleRowBlur = useCallback(
-    (accountId: string, e: React.FocusEvent<HTMLDivElement>) => {
-      if (e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      if (pointerDownAvatarIdRef.current === accountId) {
         return;
       }
-      if (
-        pinnedAccountIdRef.current !== accountId &&
-        hoveredRowIdRef.current !== accountId
-      ) {
-        scheduleClose(accountId);
-      }
+      clearCollapseTimer();
+      activateAccount(accountId, true);
     },
-    [scheduleClose]
+    [activateAccount, clearCollapseTimer]
   );
 
   const handleRowKeyDown = useCallback(
     (accountId: string, e: React.KeyboardEvent<HTMLDivElement>) => {
-      if (e.key === "Escape" && activeAccountId === accountId) {
+      if (e.key === "Escape" && activeAccountIdRef.current === accountId) {
         e.stopPropagation();
-        clearCloseTimer();
+        clearAllTimers();
         setPinnedAccountId(null);
         setActiveAccountId(null);
       }
     },
-    [activeAccountId, clearCloseTimer]
+    [clearAllTimers]
+  );
+
+  const handleBubbleHoverChange = useCallback(
+    (hovered: boolean) => {
+      bubbleHoveredRef.current = hovered;
+      if (hovered) {
+        clearCollapseTimer();
+      }
+    },
+    [clearCollapseTimer]
+  );
+
+  const handleBubbleDragStateChange = useCallback(
+    (dragging: boolean) => {
+      bubbleDraggingRef.current = dragging;
+      if (dragging) {
+        clearCollapseTimer();
+      }
+    },
+    [clearCollapseTimer]
+  );
+
+  const handleStagePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!activeAccountIdRef.current) return;
+      if (
+        pinnedAccountIdRef.current !== null ||
+        bubbleHoveredRef.current ||
+        bubbleDraggingRef.current ||
+        hoveredAvatarIdRef.current !== null
+      ) {
+        clearCollapseTimer();
+        return;
+      }
+      const rect = stageRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      if (isInsideRect(sx, sy, safeZoneRectRef.current)) {
+        clearCollapseTimer();
+      } else if (collapseTimerRef.current === null) {
+        scheduleCollapse();
+      }
+    },
+    [clearCollapseTimer, scheduleCollapse]
+  );
+
+  const handleStagePointerLeave = useCallback(() => {
+    hoveredAvatarIdRef.current = null;
+    clearSwitchTimer();
+    if (
+      activeAccountIdRef.current &&
+      pinnedAccountIdRef.current === null &&
+      !bubbleDraggingRef.current
+    ) {
+      scheduleCollapse();
+    }
+  }, [clearSwitchTimer, scheduleCollapse]);
+
+  const handleStageBlankClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (cardRef.current?.contains(target)) return;
+      if (target.closest("[data-tray-bubble]")) return;
+
+      const hadBubbles = activeAccountIdRef.current !== null;
+      clearAllTimers();
+      setPinnedAccountId(null);
+      setActiveAccountId(null);
+
+      if (!isBrowserPreview) {
+        if (hadBubbles) {
+          hideAfterCollapseTimerRef.current = window.setTimeout(() => {
+            hideAfterCollapseTimerRef.current = null;
+            void api.hideTrayPopover().catch(() => {});
+          }, 140);
+        } else {
+          void api.hideTrayPopover().catch(() => {});
+        }
+      }
+    },
+    [clearAllTimers, isBrowserPreview]
   );
 
   useEffect(() => {
@@ -471,16 +547,18 @@ export function TrayPopover() {
     if (now - lastRefreshAtRef.current < 150) return;
     lastRefreshAtRef.current = now;
     try {
-      const [proxy, lan, macTweaks, accList] = await Promise.all([
+      const [proxy, lan, macTweaks, accList, bubblesCfg] = await Promise.all([
         api.getProxyConfig().catch(() => null),
         api.getLanServerStatus().catch(() => null),
         api.getMacTweaks().catch(() => null),
         api.listGoogleAccounts().catch(() => null),
+        api.getTrayBubbleSettings().catch(() => null),
       ]);
       if (proxy) setProxyConfig(proxy);
       if (lan) setLanStatus(lan);
       if (macTweaks) setTweaks(macTweaks);
       if (accList !== null) setAccounts(accList);
+      if (bubblesCfg) setBubbleSettings(sanitizeTrayBubbleSettings(bubblesCfg));
     } catch {
       // ignore
     }
@@ -491,17 +569,20 @@ export function TrayPopover() {
     void emit("tray-request-task-summary").catch(() => {});
   }, [refreshAllData]);
 
-  // Listen to cross-window Tauri events, window focus, and localStorage theme sync
+  // Listen to cross-window Tauri events, window focus, and localStorage sync
   useEffect(() => {
     const syncOnShow = (syncTheme: boolean) => {
       if (syncTheme) {
         setTheme(readStoredTheme());
       }
       setActionError(null);
-      clearCloseTimer();
-      hoveredRowIdRef.current = null;
+      clearAllTimers();
+      hoveredAvatarIdRef.current = null;
+      bubbleHoveredRef.current = false;
+      bubbleDraggingRef.current = false;
       setPinnedAccountId(null);
       setActiveAccountId(null);
+      primeBubbleAudio();
       void refreshAllData();
       void emit("tray-request-task-summary").catch(() => {});
     };
@@ -530,6 +611,12 @@ export function TrayPopover() {
     const unlistenTasks = listen<TrayTaskSummary>("tray-task-summary", (event) => {
       setTaskSummary(event.payload);
     });
+    const unlistenBubbles = listen<TrayBubbleSettings>(
+      TRAY_BUBBLE_SETTINGS_CHANGED_EVENT,
+      (event) => {
+        setBubbleSettings(sanitizeTrayBubbleSettings(event.payload));
+      }
+    );
 
     const onFocus = () => {
       syncOnShow(!isBrowserPreview);
@@ -538,12 +625,31 @@ export function TrayPopover() {
       if (e.key === THEME_STORAGE_KEY && isThemeMode(e.newValue)) {
         setTheme(e.newValue);
       }
+      if (e.key === TRAY_BUBBLE_STORAGE_KEY && e.newValue) {
+        try {
+          setBubbleSettings(
+            sanitizeTrayBubbleSettings(
+              JSON.parse(e.newValue) as Partial<TrayBubbleSettings>
+            )
+          );
+        } catch {
+          // ignore
+        }
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isBrowserPreview) {
+      if (e.key !== "Escape") return;
+      if (activeAccountIdRef.current !== null) {
+        clearAllTimers();
+        setPinnedAccountId(null);
+        setActiveAccountId(null);
+        return;
+      }
+      if (!isBrowserPreview) {
         void api.hideTrayPopover();
       }
     };
+
     window.addEventListener("focus", onFocus);
     window.addEventListener("storage", onStorage);
     window.addEventListener("keydown", onKeyDown);
@@ -556,33 +662,47 @@ export function TrayPopover() {
       unlistenTweaks.then((fn) => fn()).catch(() => {});
       unlistenKeepAwake.then((fn) => fn()).catch(() => {});
       unlistenTasks.then((fn) => fn()).catch(() => {});
+      unlistenBubbles.then((fn) => fn()).catch(() => {});
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [clearCloseTimer, isBrowserPreview, refreshAllData]);
+  }, [clearAllTimers, isBrowserPreview, refreshAllData]);
 
   const visibleAccounts = useMemo(
     () => (previewHideAccounts ? [] : accounts),
     [accounts, previewHideAccounts]
   );
 
-  // Auto-size native tray window cleanly to match content height
+  const activeAccount = useMemo(
+    () => visibleAccounts.find((a) => a.id === activeAccountId) ?? null,
+    [activeAccountId, visibleAccounts]
+  );
+
+  // Measure card height cleanly for U-ring geometry and native window sizing
   useEffect(() => {
-    if (isBrowserPreview || !containerRef.current) return;
-    const el = containerRef.current;
+    const el = cardRef.current;
+    if (!el) return;
     const syncHeight = () => {
       const h = Math.ceil(el.getBoundingClientRect().height);
-      if (h > 0 && Math.abs(h - lastReportedHeightRef.current) >= 2) {
-        lastReportedHeightRef.current = h;
-        void api.resizeTrayPopover(h).catch(() => {});
+      if (h > 0) {
+        setCardHeight((prev) => (Math.abs(h - prev) >= 1 ? h : prev));
       }
     };
     syncHeight();
     const observer = new ResizeObserver(syncHeight);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [isBrowserPreview]);
+  }, []);
+
+  useEffect(() => {
+    if (isBrowserPreview) return;
+    const h = Math.ceil(layout.stageHeight);
+    if (h > 0 && Math.abs(h - lastReportedHeightRef.current) >= 2) {
+      lastReportedHeightRef.current = h;
+      void api.resizeTrayPopover(h).catch(() => {});
+    }
+  }, [isBrowserPreview, layout.stageHeight]);
 
   const handleOpenMain = (tab?: NavTab) => {
     if (isBrowserPreview) {
@@ -591,6 +711,21 @@ export function TrayPopover() {
       );
     }
     void api.openMainWindowTab(tab ?? null).catch(() => {});
+  };
+
+  const handleToggleBubbleSound = async () => {
+    primeBubbleAudio({ fromUserGesture: true });
+    const next: TrayBubbleSettings = sanitizeTrayBubbleSettings({
+      ...bubbleSettings,
+      bubbleSoundEnabled: !bubbleSettings.bubbleSoundEnabled,
+    });
+    setBubbleSettings(next);
+    try {
+      const saved = await api.setTrayBubbleSettings(next);
+      setBubbleSettings(sanitizeTrayBubbleSettings(saved));
+    } catch {
+      // keep optimistic toggle
+    }
   };
 
   const handleToggleProxy = async () => {
@@ -695,6 +830,9 @@ export function TrayPopover() {
           `已在${targetEnv}中为 ${acc.email} 打开 ${service.label} (${targetUrl})`
         );
       }
+      clearAllTimers();
+      setPinnedAccountId(null);
+      setActiveAccountId(null);
       await api.hideTrayPopover().catch(() => {});
     } catch (e) {
       setActionError(`打开 ${service.label} 失败：${String(e)}`);
@@ -717,349 +855,409 @@ export function TrayPopover() {
   const keepAwakeOn = Boolean(tweaks?.keep_awake);
   const naturalScroll = tweaks?.natural_scroll ?? true;
 
-  const cardContent = (
+  const stageContent = (
     <div
-      ref={containerRef}
-      className={cn(
-        "w-[340px] select-none bg-popover text-popover-foreground",
-        isBrowserPreview
-          ? "overflow-hidden rounded-2xl border border-border shadow-float"
-          : "overflow-x-hidden"
-      )}
+      ref={stageRef}
+      data-testid="tray-bubble-stage"
+      onPointerMove={handleStagePointerMove}
+      onPointerLeave={handleStagePointerLeave}
+      onClick={handleStageBlankClick}
+      style={{
+        width: `${layout.stageWidth}px`,
+        height: `${layout.stageHeight}px`,
+      }}
+      className="relative shrink-0 select-none bg-transparent"
     >
-      {/* 1. Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-border/80 px-3.5 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <img
-            src="/app-icon.png"
-            alt="OpenBox"
-            draggable={false}
-            className="h-5 w-5 shrink-0 rounded-[5px] object-contain"
-          />
-          <span className="text-[13px] font-semibold tracking-tight text-foreground">
-            OpenBox
-          </span>
-          <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            快捷面板
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => handleOpenMain()}
-          className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11.5px] font-medium text-foreground shadow-soft transition-colors hover:bg-accent cursor-pointer"
-        >
-          打开主界面
-          <ArrowUpRight className="h-3 w-3 text-muted-foreground" />
-        </button>
-      </div>
-
-      <div className="space-y-2.5 p-3">
-        {actionError && (
-          <div className="flex items-center gap-1.5 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-[11px] text-destructive">
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{actionError}</span>
+      {/* Floating main tray card centered horizontally at top offset */}
+      <div
+        ref={cardRef}
+        data-testid="tray-main-card"
+        style={{
+          left: `${layout.cardRect.x}px`,
+          top: `${layout.cardRect.y}px`,
+          width: `${TRAY_CARD_WIDTH}px`,
+        }}
+        className="absolute z-10 overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-tray-card"
+      >
+        {/* 1. Header */}
+        <div className="flex items-center justify-between gap-2 border-b border-border/80 px-3.5 py-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <img
+              src="/app-icon.png"
+              alt="OpenBox"
+              draggable={false}
+              className="h-5 w-5 shrink-0 rounded-[5px] object-contain"
+            />
+            <span className="text-[13px] font-semibold tracking-tight text-foreground">
+              OpenBox
+            </span>
+            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+              快捷面板
+            </span>
           </div>
-        )}
-
-        {/* 2. 2×2 High-Frequency Quick Toggles */}
-        <div className="grid grid-cols-2 gap-2">
-          {/* Proxy */}
           <button
             type="button"
-            disabled={busyToggle === "proxy"}
-            onClick={() => void handleToggleProxy()}
-            className={cn(
-              "flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
-              proxyOn
-                ? "border-emerald-500/35 bg-emerald-500/10"
-                : "border-border bg-muted/45 hover:bg-muted/75"
-            )}
+            onClick={() => handleOpenMain()}
+            className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11.5px] font-medium text-foreground shadow-soft transition-colors hover:bg-accent cursor-pointer"
           >
-            <div className="flex w-full items-center justify-between gap-1">
-              <div className="flex items-center gap-1.5">
-                {busyToggle === "proxy" ? (
-                  <Spinner className="h-3.5 w-3.5 text-primary" />
-                ) : (
-                  <Zap
-                    className={cn(
-                      "h-3.5 w-3.5",
-                      proxyOn ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"
-                    )}
-                  />
-                )}
-                <span className="text-xs font-semibold text-foreground">代理加速</span>
-              </div>
-              <span
-                className={cn(
-                  "h-2 w-2 rounded-full",
-                  proxyOn ? "bg-emerald-500" : "bg-muted-foreground/35"
-                )}
-              />
-            </div>
-            <div className="w-full truncate font-mono text-[10.5px] text-muted-foreground">
-              {proxyConfig?.url
-                ? `${proxyOn ? "已开启" : "已停用"} · ${shortProxyLabel(proxyConfig.url)}`
-                : "点击前往配置"}
-            </div>
-          </button>
-
-          {/* LAN Server */}
-          <button
-            type="button"
-            disabled={busyToggle === "lan"}
-            onClick={() => void handleToggleLan()}
-            className={cn(
-              "flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
-              lanOn
-                ? "border-emerald-500/35 bg-emerald-500/10"
-                : "border-border bg-muted/45 hover:bg-muted/75"
-            )}
-          >
-            <div className="flex w-full items-center justify-between gap-1">
-              <div className="flex items-center gap-1.5">
-                {busyToggle === "lan" ? (
-                  <Spinner className="h-3.5 w-3.5 text-primary" />
-                ) : (
-                  <QrCode
-                    className={cn(
-                      "h-3.5 w-3.5",
-                      lanOn ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"
-                    )}
-                  />
-                )}
-                <span className="text-xs font-semibold text-foreground">局域网快传</span>
-              </div>
-              <span
-                className={cn(
-                  "h-2 w-2 rounded-full",
-                  lanOn ? "bg-emerald-500" : "bg-muted-foreground/35"
-                )}
-              />
-            </div>
-            <div className="w-full truncate font-mono text-[10.5px] text-muted-foreground">
-              {lanOn
-                ? `运行中 · :${lanStatus?.port ?? 8080}`
-                : lanStatus?.root_dir
-                ? `已停止 · :${lanStatus.port || 8080}`
-                : "点击选择目录"}
-            </div>
-          </button>
-
-          {/* Keep Awake */}
-          <button
-            type="button"
-            disabled={!tweaks || busyToggle === "keep_awake"}
-            onClick={() => void handleToggleKeepAwake()}
-            className={cn(
-              "flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
-              keepAwakeOn
-                ? "border-primary/40 bg-primary/10"
-                : "border-border bg-muted/45 hover:bg-muted/75"
-            )}
-          >
-            <div className="flex w-full items-center justify-between gap-1">
-              <div className="flex items-center gap-1.5">
-                {busyToggle === "keep_awake" ? (
-                  <Spinner className="h-3.5 w-3.5 text-primary" />
-                ) : (
-                  <Coffee
-                    className={cn(
-                      "h-3.5 w-3.5",
-                      keepAwakeOn ? "text-primary" : "text-muted-foreground"
-                    )}
-                  />
-                )}
-                <span className="text-xs font-semibold text-foreground">防休眠</span>
-              </div>
-              <span
-                className={cn(
-                  "h-2 w-2 rounded-full",
-                  keepAwakeOn ? "bg-primary" : "bg-muted-foreground/35"
-                )}
-              />
-            </div>
-            <div className="w-full truncate text-[10.5px] text-muted-foreground">
-              {keepAwakeOn ? "常亮防休眠中" : "已关闭 · 点击开启"}
-            </div>
-          </button>
-
-          {/* Scroll Direction */}
-          <button
-            type="button"
-            disabled={!tweaks || busyToggle === "natural_scroll"}
-            onClick={() => void handleToggleNaturalScroll()}
-            className={cn(
-              "flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
-              !naturalScroll
-                ? "border-primary/40 bg-primary/10"
-                : "border-border bg-muted/45 hover:bg-muted/75"
-            )}
-          >
-            <div className="flex w-full items-center justify-between gap-1">
-              <div className="flex items-center gap-1.5">
-                {busyToggle === "natural_scroll" ? (
-                  <Spinner className="h-3.5 w-3.5 text-primary" />
-                ) : (
-                  <Mouse
-                    className={cn(
-                      "h-3.5 w-3.5",
-                      !naturalScroll ? "text-primary" : "text-muted-foreground"
-                    )}
-                  />
-                )}
-                <span className="text-xs font-semibold text-foreground">滚轮方向</span>
-              </div>
-              <span className="text-[10px] font-medium text-muted-foreground">切换</span>
-            </div>
-            <div className="w-full truncate text-[10.5px] text-muted-foreground">
-              当前：{naturalScroll ? "自然滚动" : "传统滚轮"}
-            </div>
+            打开主界面
+            <ArrowUpRight className="h-3 w-3 text-muted-foreground" />
           </button>
         </div>
 
-        {/* 3. Google Account Quick Shortcuts */}
-        <div className="rounded-xl border border-border bg-card/70 p-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <Chrome className="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span className="text-[11.5px] font-semibold text-foreground">
-                Google 账号
-              </span>
-              <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-primary">
-                {visibleAccounts.length}
-              </span>
-              {visibleAccounts.length > 0 && (
-                <span className="truncate text-[10px] text-muted-foreground/75">
-                  悬停头像展开
-                </span>
-              )}
+        <div className="space-y-2.5 p-3">
+          {actionError && (
+            <div className="flex items-center gap-1.5 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-[11px] text-destructive">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{actionError}</span>
             </div>
+          )}
+
+          {/* 2. 2×2 High-Frequency Quick Toggles */}
+          <div className="grid grid-cols-2 gap-2">
+            {/* Proxy */}
             <button
               type="button"
-              onClick={() => handleOpenMain("google_accounts")}
-              className="shrink-0 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+              disabled={busyToggle === "proxy"}
+              onClick={() => void handleToggleProxy()}
+              className={cn(
+                "flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
+                proxyOn
+                  ? "border-emerald-500/35 bg-emerald-500/10"
+                  : "border-border bg-muted/45 hover:bg-muted/75"
+              )}
             >
-              管理账号
+              <div className="flex w-full items-center justify-between gap-1">
+                <div className="flex items-center gap-1.5">
+                  {busyToggle === "proxy" ? (
+                    <Spinner className="h-3.5 w-3.5 text-primary" />
+                  ) : (
+                    <Zap
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        proxyOn
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-muted-foreground"
+                      )}
+                    />
+                  )}
+                  <span className="text-xs font-semibold text-foreground">代理加速</span>
+                </div>
+                <span
+                  className={cn(
+                    "h-2 w-2 rounded-full",
+                    proxyOn ? "bg-emerald-500" : "bg-muted-foreground/35"
+                  )}
+                />
+              </div>
+              <div className="w-full truncate font-mono text-[10.5px] text-muted-foreground">
+                {proxyConfig?.url
+                  ? `${proxyOn ? "已开启" : "已停用"} · ${shortProxyLabel(proxyConfig.url)}`
+                  : "点击前往配置"}
+              </div>
+            </button>
+
+            {/* LAN Server */}
+            <button
+              type="button"
+              disabled={busyToggle === "lan"}
+              onClick={() => void handleToggleLan()}
+              className={cn(
+                "flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
+                lanOn
+                  ? "border-emerald-500/35 bg-emerald-500/10"
+                  : "border-border bg-muted/45 hover:bg-muted/75"
+              )}
+            >
+              <div className="flex w-full items-center justify-between gap-1">
+                <div className="flex items-center gap-1.5">
+                  {busyToggle === "lan" ? (
+                    <Spinner className="h-3.5 w-3.5 text-primary" />
+                  ) : (
+                    <QrCode
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        lanOn
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-muted-foreground"
+                      )}
+                    />
+                  )}
+                  <span className="text-xs font-semibold text-foreground">局域网快传</span>
+                </div>
+                <span
+                  className={cn(
+                    "h-2 w-2 rounded-full",
+                    lanOn ? "bg-emerald-500" : "bg-muted-foreground/35"
+                  )}
+                />
+              </div>
+              <div className="w-full truncate font-mono text-[10.5px] text-muted-foreground">
+                {lanOn
+                  ? `运行中 · :${lanStatus?.port ?? 8080}`
+                  : lanStatus?.root_dir
+                  ? `已停止 · :${lanStatus.port || 8080}`
+                  : "点击选择目录"}
+              </div>
+            </button>
+
+            {/* Keep Awake */}
+            <button
+              type="button"
+              disabled={!tweaks || busyToggle === "keep_awake"}
+              onClick={() => void handleToggleKeepAwake()}
+              className={cn(
+                "flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
+                keepAwakeOn
+                  ? "border-primary/40 bg-primary/10"
+                  : "border-border bg-muted/45 hover:bg-muted/75"
+              )}
+            >
+              <div className="flex w-full items-center justify-between gap-1">
+                <div className="flex items-center gap-1.5">
+                  {busyToggle === "keep_awake" ? (
+                    <Spinner className="h-3.5 w-3.5 text-primary" />
+                  ) : (
+                    <Coffee
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        keepAwakeOn ? "text-primary" : "text-muted-foreground"
+                      )}
+                    />
+                  )}
+                  <span className="text-xs font-semibold text-foreground">防休眠</span>
+                </div>
+                <span
+                  className={cn(
+                    "h-2 w-2 rounded-full",
+                    keepAwakeOn ? "bg-primary" : "bg-muted-foreground/35"
+                  )}
+                />
+              </div>
+              <div className="w-full truncate text-[10.5px] text-muted-foreground">
+                {keepAwakeOn ? "常亮防休眠中" : "已关闭 · 点击开启"}
+              </div>
+            </button>
+
+            {/* Scroll Direction */}
+            <button
+              type="button"
+              disabled={!tweaks || busyToggle === "natural_scroll"}
+              onClick={() => void handleToggleNaturalScroll()}
+              className={cn(
+                "flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
+                !naturalScroll
+                  ? "border-primary/40 bg-primary/10"
+                  : "border-border bg-muted/45 hover:bg-muted/75"
+              )}
+            >
+              <div className="flex w-full items-center justify-between gap-1">
+                <div className="flex items-center gap-1.5">
+                  {busyToggle === "natural_scroll" ? (
+                    <Spinner className="h-3.5 w-3.5 text-primary" />
+                  ) : (
+                    <Mouse
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        !naturalScroll ? "text-primary" : "text-muted-foreground"
+                      )}
+                    />
+                  )}
+                  <span className="text-xs font-semibold text-foreground">滚轮方向</span>
+                </div>
+                <span className="text-[10px] font-medium text-muted-foreground">切换</span>
+              </div>
+              <div className="w-full truncate text-[10.5px] text-muted-foreground">
+                当前：{naturalScroll ? "自然滚动" : "传统滚轮"}
+              </div>
             </button>
           </div>
 
-          {visibleAccounts.length === 0 ? (
-            <div className="mt-2 flex items-center justify-between gap-2.5 rounded-lg border border-dashed border-border bg-muted/35 px-2.5 py-2">
-              <div className="min-w-0">
-                <div className="truncate text-[11.5px] font-medium text-foreground">
-                  尚未添加 Google 账号
-                </div>
-                <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                  添加后可一键直达各账号常用服务
-                </div>
+          {/* 3. Google Account Quick Shortcuts */}
+          <div className="rounded-xl border border-border bg-card/70 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Chrome className="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span className="text-[11.5px] font-semibold text-foreground">
+                  Google 账号
+                </span>
+                <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-primary">
+                  {visibleAccounts.length}
+                </span>
+                {visibleAccounts.length > 0 && (
+                  <span className="truncate text-[10px] text-muted-foreground/75">
+                    {pinnedAccountId ? "已钉住泡泡" : "悬停头像弹出泡泡"}
+                  </span>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={() => handleOpenMain("google_accounts")}
-                className="shrink-0 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 cursor-pointer"
-              >
-                去添加
-              </button>
-            </div>
-          ) : (
-            <div className="mt-2 max-h-[268px] space-y-1.5 overflow-y-auto pr-0.5">
-              {visibleAccounts.map((acc) => (
-                <TrayAccountRow
-                  key={acc.id}
-                  acc={acc}
-                  isExpanded={activeAccountId === acc.id}
-                  isPinned={pinnedAccountId === acc.id}
-                  launchingKey={launchingKey}
-                  onAvatarMouseEnter={handleAvatarMouseEnter}
-                  onRowMouseEnter={handleRowMouseEnter}
-                  onRowMouseLeave={handleRowMouseLeave}
-                  onAvatarClick={handleAvatarClick}
-                  onAvatarFocus={handleAvatarFocus}
-                  onRowBlur={handleRowBlur}
-                  onRowKeyDown={handleRowKeyDown}
-                  onOpenService={(account, svc) =>
-                    void handleOpenGoogleService(account, svc)
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="tray-bubble-sound-toggle"
+                  aria-pressed={!bubbleSettings.bubbleSoundEnabled}
+                  aria-label={
+                    bubbleSettings.bubbleSoundEnabled
+                      ? "静音泡泡音效"
+                      : "开启泡泡音效"
                   }
-                />
-              ))}
+                  title={
+                    bubbleSettings.bubbleSoundEnabled
+                      ? "泡泡音效已开启 · 点击静音"
+                      : "泡泡音效已静音 · 点击开启"
+                  }
+                  onClick={() => void handleToggleBubbleSound()}
+                  className={cn(
+                    "inline-flex h-5.5 w-5.5 items-center justify-center rounded-md border transition-colors cursor-pointer",
+                    bubbleSettings.bubbleSoundEnabled
+                      ? "border-border/75 bg-muted/55 text-foreground/80 hover:bg-accent hover:text-foreground"
+                      : "border-border/60 bg-muted/35 text-muted-foreground/65 hover:bg-accent hover:text-foreground"
+                  )}
+                >
+                  {bubbleSettings.bubbleSoundEnabled ? (
+                    <Volume2 className="h-3 w-3" />
+                  ) : (
+                    <VolumeX className="h-3 w-3" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenMain("google_accounts")}
+                  className="shrink-0 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                >
+                  管理账号
+                </button>
+              </div>
             </div>
+
+            {visibleAccounts.length === 0 ? (
+              <div className="mt-2 flex items-center justify-between gap-2.5 rounded-lg border border-dashed border-border bg-muted/35 px-2.5 py-2">
+                <div className="min-w-0">
+                  <div className="truncate text-[11.5px] font-medium text-foreground">
+                    尚未添加 Google 账号
+                  </div>
+                  <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                    添加后可一键直达各账号常用服务
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenMain("google_accounts")}
+                  className="shrink-0 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 cursor-pointer"
+                >
+                  去添加
+                </button>
+              </div>
+            ) : (
+              <div className="mt-2 max-h-[252px] space-y-1.5 overflow-y-auto pr-0.5">
+                {visibleAccounts.map((acc) => (
+                  <TrayAccountRow
+                    key={acc.id}
+                    acc={acc}
+                    isExpanded={activeAccountId === acc.id}
+                    isPinned={pinnedAccountId === acc.id}
+                    registerAvatarRef={registerAvatarRef}
+                    onAvatarMouseEnter={handleAvatarMouseEnter}
+                    onAvatarMouseLeave={handleAvatarMouseLeave}
+                    onAvatarPointerDown={handleAvatarPointerDown}
+                    onAvatarClick={handleAvatarClick}
+                    onAvatarFocus={handleAvatarFocus}
+                    onRowKeyDown={handleRowKeyDown}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 4. Conditional Real-Time Task Progress */}
+          {taskSummary && taskSummary.active_count > 0 && (
+            <button
+              type="button"
+              onClick={() => handleOpenMain("queue")}
+              className="w-full space-y-1.5 rounded-xl border border-primary/30 bg-primary/8 p-2.5 text-left transition-colors hover:bg-primary/12 cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex min-w-0 items-center gap-1.5 font-medium text-primary">
+                  <Spinner className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    {taskSummary.items[0]?.app_name
+                      ? `正在处理 ${taskSummary.items[0].app_name}`
+                      : `${taskSummary.active_count} 个安装任务进行中`}
+                  </span>
+                </div>
+                <span className="shrink-0 font-mono text-[11px] font-semibold text-primary tabular-nums">
+                  {taskSummary.active_count} 项 · {taskSummary.average_progress}%
+                </span>
+              </div>
+              <Progress value={taskSummary.average_progress} className="h-1.5" />
+            </button>
           )}
         </div>
 
-        {/* 4. Conditional Real-Time Task Progress */}
-        {taskSummary && taskSummary.active_count > 0 && (
+        {/* 5. Footer: Quick Navigation & Quit */}
+        <div className="flex items-center justify-between gap-2 border-t border-border/80 bg-muted/30 px-2.5 py-2">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => handleOpenMain("starter")}
+              className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground cursor-pointer"
+            >
+              <Rocket className="h-3 w-3" />
+              新机启航
+            </button>
+            <button
+              type="button"
+              onClick={() => handleOpenMain("apps")}
+              className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground cursor-pointer"
+            >
+              <Package className="h-3 w-3" />
+              我的应用
+            </button>
+            <button
+              type="button"
+              onClick={() => handleOpenMain("tweaks")}
+              className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground cursor-pointer"
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              系统调优
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => handleOpenMain("queue")}
-            className="w-full space-y-1.5 rounded-xl border border-primary/30 bg-primary/8 p-2.5 text-left transition-colors hover:bg-primary/12 cursor-pointer"
+            onClick={() => void api.quitApp()}
+            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive cursor-pointer"
           >
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <div className="flex min-w-0 items-center gap-1.5 font-medium text-primary">
-                <Spinner className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">
-                  {taskSummary.items[0]?.app_name
-                    ? `正在处理 ${taskSummary.items[0].app_name}`
-                    : `${taskSummary.active_count} 个安装任务进行中`}
-                </span>
-              </div>
-              <span className="shrink-0 font-mono text-[11px] font-semibold text-primary tabular-nums">
-                {taskSummary.active_count} 项 · {taskSummary.average_progress}%
-              </span>
-            </div>
-            <Progress value={taskSummary.average_progress} className="h-1.5" />
-          </button>
-        )}
-      </div>
-
-      {/* 5. Footer: Quick Navigation & Quit */}
-      <div className="flex items-center justify-between gap-2 border-t border-border/80 bg-muted/30 px-2.5 py-2">
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => handleOpenMain("starter")}
-            className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground cursor-pointer"
-          >
-            <Rocket className="h-3 w-3" />
-            新机启航
-          </button>
-          <button
-            type="button"
-            onClick={() => handleOpenMain("apps")}
-            className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground cursor-pointer"
-          >
-            <Package className="h-3 w-3" />
-            我的应用
-          </button>
-          <button
-            type="button"
-            onClick={() => handleOpenMain("tweaks")}
-            className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground cursor-pointer"
-          >
-            <SlidersHorizontal className="h-3 w-3" />
-            系统调优
+            <Power className="h-3 w-3" />
+            退出
           </button>
         </div>
-        <button
-          type="button"
-          onClick={() => void api.quitApp()}
-          className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-        >
-          <Power className="h-3 w-3" />
-          退出
-        </button>
       </div>
+
+      {/* Outer U-shaped elastic gravity bubble orbit */}
+      <TrayBubbleRing
+        account={activeAccount}
+        items={bubbleItems}
+        layout={layout}
+        origin={bubbleOrigin}
+        settings={bubbleSettings}
+        theme={theme}
+        launchingKey={launchingKey}
+        onOpenService={(account, svc) => void handleOpenGoogleService(account, svc)}
+        onBubbleHoverChange={handleBubbleHoverChange}
+        onDragStateChange={handleBubbleDragStateChange}
+        stageRef={stageRef}
+      />
     </div>
   );
 
   if (!isBrowserPreview) {
-    return cardContent;
+    return stageContent;
   }
 
   return (
-    <div className="flex h-full w-screen flex-col items-center justify-center gap-3 overflow-y-auto bg-background p-6 text-foreground">
-      {cardContent}
+    <div className="flex min-h-full w-screen flex-col items-center justify-center gap-3 overflow-y-auto bg-background px-4 py-5 text-foreground">
+      {stageContent}
 
-      {/* Dev-only browser preview controls outside the 340px popover card */}
+      {/* Dev-only browser preview controls outside the 604px transparent stage */}
       <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs shadow-soft">
         <span className="font-medium text-muted-foreground">预览调试：</span>
         {(
@@ -1083,6 +1281,25 @@ export function TrayPopover() {
             {label}
           </button>
         ))}
+
+        <span className="mx-0.5 h-3.5 w-px bg-border" />
+        <span className="text-muted-foreground">站点数：</span>
+        {([12, 18, 24, 30] as const).map((cnt) => (
+          <button
+            key={cnt}
+            type="button"
+            onClick={() => setPreviewSiteCount(cnt)}
+            className={cn(
+              "rounded-md px-2 py-1 font-mono text-xs font-medium cursor-pointer",
+              previewSiteCount === cnt
+                ? "bg-primary/15 text-primary ring-1 ring-primary/35"
+                : "bg-muted text-muted-foreground hover:text-foreground"
+            )}
+          >
+            {cnt}
+          </button>
+        ))}
+
         <button
           type="button"
           onClick={() =>

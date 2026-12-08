@@ -28,6 +28,10 @@ async function boot() {
     }
   }
 
+  if (isTrayWindow && !isPreviewTray) {
+    document.documentElement.classList.add("tray-transparent-window");
+  }
+
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       {isTrayWindow ? (

@@ -19,6 +19,7 @@ import {
   Sun,
 } from "lucide-react";
 import { api } from "@/api";
+import { TrayBubbleSettingsCard } from "@/components/TrayBubbleSettingsCard";
 import { TrayClockSettingsCard } from "@/components/TrayClockSettingsCard";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -491,6 +492,8 @@ export function SettingsPage({
               </Card>
 
               <TrayClockSettingsCard theme={theme} />
+
+              <TrayBubbleSettingsCard theme={theme} />
             </div>
           )}
 
