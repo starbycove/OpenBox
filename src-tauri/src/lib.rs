@@ -175,6 +175,8 @@ fn toggle_tray_popover(
     }
 
     position_tray_window(&win, click_pos, rect);
+    #[cfg(target_os = "macos")]
+    refresh_macos_tray_window_shadow(&win);
     let _ = win.show();
     let _ = win.set_focus();
     let _ = app.emit_to("tray", "tray-popover-opened", ());
@@ -233,6 +235,9 @@ fn resize_tray_popover(app: tauri::AppHandle, height: f64) {
             let _ = win.set_position(tauri::LogicalPosition::new(clamped_x, clamped_y));
         }
     }
+
+    #[cfg(target_os = "macos")]
+    refresh_macos_tray_window_shadow(&win);
 }
 
 #[tauri::command]
@@ -287,11 +292,25 @@ fn play_tray_bubble_sound(
 }
 
 #[cfg(target_os = "macos")]
+fn refresh_macos_tray_window_shadow(tray_win: &WebviewWindow) {
+    let tray_win_clone = tray_win.clone();
+    let _ = tray_win_clone.with_webview(|wv| {
+        use objc2_app_kit::NSWindow;
+        let ns_window_ptr = wv.ns_window() as *mut NSWindow;
+        if let Some(ns_win) = unsafe { ns_window_ptr.as_ref() } {
+            ns_win.setHasShadow(false);
+            ns_win.invalidateShadow();
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
 fn configure_macos_transparent_tray_window(tray_win: &WebviewWindow) {
-    // Note: wry 0.57 defaults `autoplay: true` and calls
-    // `WKWebViewConfiguration.setMediaTypesRequiringUserActionForPlayback(WKAudiovisualMediaTypes::None)`
-    // during webview construction. Combined with `BackgroundThrottlingPolicy::Disabled` and the
-    // native `NSSound` fallback (`play_tray_bubble_sound`), first-hover audio remains reliable.
+    // Dispatch runtime clear background color so wry sets KVC `drawsBackground = NO`
+    // directly on the WKWebView instance and clears `underPageBackgroundColor` (macOS 12+),
+    // complementing build-time `WKWebViewConfiguration` settings and `autoplay = true`.
+    let _ = tray_win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+
     let tray_win_clone = tray_win.clone();
     let _ = tray_win_clone.with_webview(|wv| {
         use objc2_app_kit::{NSColor, NSWindow};
@@ -301,6 +320,7 @@ fn configure_macos_transparent_tray_window(tray_win: &WebviewWindow) {
             let clear = NSColor::clearColor();
             ns_win.setBackgroundColor(Some(&clear));
             ns_win.setHasShadow(false);
+            ns_win.invalidateShadow();
         }
     });
 }
