@@ -228,6 +228,20 @@
   display: none;
 }
 
+html.tray-transparent-window,
+html.tray-transparent-window body,
+html.tray-transparent-window #root {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+.shadow-tray-card {
+  box-shadow:
+    0 0 0 1px hsl(var(--shadow-color) / 0.08),
+    0 18px 42px -10px hsl(var(--shadow-color) / 0.28),
+    0 6px 14px -4px hsl(var(--shadow-color) / 0.14);
+}
+
 @keyframes sb-fade-up {
   from {
     opacity: 0;

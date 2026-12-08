@@ -498,3 +498,13 @@ export interface TrayClockSettings {
   format_preset: TrayClockFormatPreset;
   custom_format: string;
 }
+
+export type BubbleSoundPreset = "droplet" | "marimba";
+
+export type BubbleSoundEventKind = "pop" | "hover" | "collide" | "click";
+
+export interface TrayBubbleSettings {
+  bubbleStaggerMs: number;
+  bubbleSoundEnabled: boolean;
+  bubbleSoundPreset: BubbleSoundPreset;
+}

@@ -1,5 +1,6 @@
 mod commands;
 mod models;
+mod tray_bubbles;
 mod tray_clock;
 
 use commands::{catalog, dock, env, google, installer, lan_server, profile, proxy, tweaks};
@@ -11,10 +12,11 @@ use tauri::{
     Emitter, Manager, PhysicalPosition, WebviewWindow, WindowEvent,
 };
 
-const TRAY_POPOVER_WIDTH: f64 = 340.0;
-const TRAY_POPOVER_DEFAULT_HEIGHT: f64 = 470.0;
-const TRAY_POPOVER_MIN_HEIGHT: f64 = 260.0;
-const TRAY_POPOVER_MAX_HEIGHT: f64 = 640.0;
+const TRAY_POPOVER_WIDTH: f64 = 604.0;
+const TRAY_POPOVER_DEFAULT_HEIGHT: f64 = 600.0;
+const TRAY_POPOVER_MIN_HEIGHT: f64 = 416.0;
+const TRAY_POPOVER_MAX_HEIGHT: f64 = 720.0;
+const TRAY_STAGE_TOP_PADDING: f64 = 16.0;
 
 static LAST_TRAY_BLUR_AT: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
 
@@ -87,12 +89,12 @@ fn compute_tray_popover_position(
     };
 
     let mut x = anchor_center_x - win_w / 2.0;
-    let mut y = anchor_bottom_y + 6.0;
+    let mut y = anchor_bottom_y + 6.0 - TRAY_STAGE_TOP_PADDING;
 
     if let Some(work) = work_area {
         let min_x = work.x + 8.0;
         let max_x = (work.x + work.width - win_w - 8.0).max(min_x);
-        let min_y = work.y + 4.0;
+        let min_y = work.y;
         let max_y = (work.y + work.height - win_h - 8.0).max(min_y);
         x = x.clamp(min_x, max_x);
         y = y.clamp(min_y, max_y);
@@ -173,6 +175,8 @@ fn toggle_tray_popover(
     }
 
     position_tray_window(&win, click_pos, rect);
+    #[cfg(target_os = "macos")]
+    refresh_macos_tray_window_shadow(&win);
     let _ = win.show();
     let _ = win.set_focus();
     let _ = app.emit_to("tray", "tray-popover-opened", ());
@@ -221,12 +225,19 @@ fn resize_tray_popover(app: tauri::AppHandle, height: f64) {
         let pos = outer_pos.to_logical::<f64>(scale);
         let work_pos = monitor.work_area().position.to_logical::<f64>(scale);
         let work_size = monitor.work_area().size.to_logical::<f64>(scale);
-        let min_y = work_pos.y + 4.0;
+        let min_x = work_pos.x + 8.0;
+        let max_x = (work_pos.x + work_size.width - TRAY_POPOVER_WIDTH - 8.0).max(min_x);
+        let min_y = work_pos.y;
         let max_y = (work_pos.y + work_size.height - clamped - 8.0).max(min_y);
-        if pos.y > max_y {
-            let _ = win.set_position(tauri::LogicalPosition::new(pos.x, max_y));
+        let clamped_x = pos.x.clamp(min_x, max_x);
+        let clamped_y = pos.y.clamp(min_y, max_y);
+        if (clamped_x - pos.x).abs() > 0.5 || (clamped_y - pos.y).abs() > 0.5 {
+            let _ = win.set_position(tauri::LogicalPosition::new(clamped_x, clamped_y));
         }
     }
+
+    #[cfg(target_os = "macos")]
+    refresh_macos_tray_window_shadow(&win);
 }
 
 #[tauri::command]
@@ -250,6 +261,70 @@ fn set_tray_clock_settings(
     tray_clock::apply_settings(&app, settings)
 }
 
+#[tauri::command]
+fn get_tray_bubble_settings() -> tray_bubbles::TrayBubbleSettings {
+    tray_bubbles::current_settings()
+}
+
+#[tauri::command]
+fn set_tray_bubble_settings(
+    app: tauri::AppHandle,
+    settings: tray_bubbles::TrayBubbleSettings,
+) -> Result<tray_bubbles::TrayBubbleSettings, String> {
+    tray_bubbles::apply_settings(&app, settings)
+}
+
+#[tauri::command]
+fn play_tray_bubble_sound(
+    app: tauri::AppHandle,
+    kind: String,
+    preset: Option<tray_bubbles::BubbleSoundPreset>,
+    step_index: Option<u32>,
+    intensity: Option<f32>,
+) -> bool {
+    tray_bubbles::play_native_sound(
+        &app,
+        &kind,
+        preset,
+        step_index.unwrap_or(0),
+        intensity.unwrap_or(1.0),
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn refresh_macos_tray_window_shadow(tray_win: &WebviewWindow) {
+    let tray_win_clone = tray_win.clone();
+    let _ = tray_win_clone.with_webview(|wv| {
+        use objc2_app_kit::NSWindow;
+        let ns_window_ptr = wv.ns_window() as *mut NSWindow;
+        if let Some(ns_win) = unsafe { ns_window_ptr.as_ref() } {
+            ns_win.setHasShadow(false);
+            ns_win.invalidateShadow();
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn configure_macos_transparent_tray_window(tray_win: &WebviewWindow) {
+    // Dispatch runtime clear background color so wry sets KVC `drawsBackground = NO`
+    // directly on the WKWebView instance and clears `underPageBackgroundColor` (macOS 12+),
+    // complementing build-time `WKWebViewConfiguration` settings and `autoplay = true`.
+    let _ = tray_win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+
+    let tray_win_clone = tray_win.clone();
+    let _ = tray_win_clone.with_webview(|wv| {
+        use objc2_app_kit::{NSColor, NSWindow};
+        let ns_window_ptr = wv.ns_window() as *mut NSWindow;
+        if let Some(ns_win) = unsafe { ns_window_ptr.as_ref() } {
+            ns_win.setOpaque(false);
+            let clear = NSColor::clearColor();
+            ns_win.setBackgroundColor(Some(&clear));
+            ns_win.setHasShadow(false);
+            ns_win.invalidateShadow();
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -261,8 +336,8 @@ pub fn run() {
                 let _ = win.set_focus();
             }
 
-            // Lightweight native menu bar popover window (created hidden, toggled on tray left-click)
-            let _tray_win = tauri::WebviewWindowBuilder::new(
+            // Transparent extended canvas popover window (created hidden, toggled on tray left-click)
+            let tray_win = tauri::WebviewWindowBuilder::new(
                 app,
                 "tray",
                 tauri::WebviewUrl::App("index.html".into()),
@@ -271,13 +346,20 @@ pub fn run() {
             .inner_size(TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT)
             .resizable(false)
             .decorations(false)
+            .transparent(true)
+            .background_color(tauri::window::Color(0, 0, 0, 0))
+            .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+            .initialization_script("document.documentElement.classList.add('tray-transparent-window');")
             .always_on_top(true)
             .skip_taskbar(true)
             .visible(false)
             .focused(false)
-            .shadow(true)
+            .shadow(false)
             .visible_on_all_workspaces(true)
             .build()?;
+
+            #[cfg(target_os = "macos")]
+            configure_macos_transparent_tray_window(&tray_win);
 
             // Right-click context menu on tray icon
             let initial_clock_settings = tray_clock::load_settings();
@@ -381,6 +463,9 @@ pub fn run() {
             quit_app,
             get_tray_clock_settings,
             set_tray_clock_settings,
+            get_tray_bubble_settings,
+            set_tray_bubble_settings,
+            play_tray_bubble_sound,
             env::get_env_status,
             env::set_brew_mirror,
             env::install_homebrew,
@@ -490,13 +575,13 @@ mod tests {
         let (x, y) = compute_tray_popover_position(
             (920.0, 12.0),
             tray_rect,
-            (340.0, 470.0),
+            (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
             Some(work),
         );
-        // center = 935.5, left = 935.5 - 170 = 765.5
-        assert_eq!(x, 765.5);
-        // top = 24 + 6 = 30.0
-        assert_eq!(y, 30.0);
+        // center = 935.5, left = 935.5 - 302 = 633.5
+        assert_eq!(x, 633.5);
+        // 24 + 6 - 16 = 14 clamped to work.y = 25.0
+        assert_eq!(y, 25.0);
     }
 
     #[test]
@@ -507,7 +592,7 @@ mod tests {
             width: 1440.0,
             height: 875.0,
         };
-        // Wide item near right edge would overflow without clamping
+        // Wide item near right edge would clip outer bubbles without clamping the extended canvas
         let right_tray = LogicalRect {
             x: 1360.0,
             y: 0.0,
@@ -517,11 +602,11 @@ mod tests {
         let (rx, ry) = compute_tray_popover_position(
             (1380.0, 12.0),
             right_tray,
-            (340.0, 470.0),
+            (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
             Some(work),
         );
-        assert_eq!(rx, 1440.0 - 340.0 - 8.0);
-        assert_eq!(ry, 30.0);
+        assert_eq!(rx, 1440.0 - TRAY_POPOVER_WIDTH - 8.0);
+        assert_eq!(ry, 25.0);
 
         // Item near left edge clamps to min_x = work.x + 8.0
         let left_tray = LogicalRect {
@@ -533,7 +618,7 @@ mod tests {
         let (lx, _) = compute_tray_popover_position(
             (40.0, 12.0),
             left_tray,
-            (340.0, 470.0),
+            (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
             Some(work),
         );
         assert_eq!(lx, 8.0);
@@ -556,12 +641,12 @@ mod tests {
         let (sx, sy) = compute_tray_popover_position(
             (2650.0, 12.0),
             tray_rect,
-            (340.0, 470.0),
+            (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
             Some(secondary_work),
         );
-        // max_x = 1440 + 1280 - 340 - 8 = 2372.0
-        assert_eq!(sx, 2372.0);
-        assert_eq!(sy, 30.0);
+        // max_x = 1440 + 1280 - 604 - 8 = 2108.0
+        assert_eq!(sx, 2108.0);
+        assert_eq!(sy, 25.0);
 
         // Zero-size rect falls back to click position
         let zero_rect = LogicalRect {
@@ -573,11 +658,11 @@ mod tests {
         let (fx, fy) = compute_tray_popover_position(
             (2000.0, 18.0),
             zero_rect,
-            (340.0, 470.0),
+            (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
             Some(secondary_work),
         );
-        assert_eq!(fx, 2000.0 - 170.0);
-        assert_eq!(fy, 29.0);
+        assert_eq!(fx, 2000.0 - TRAY_POPOVER_WIDTH / 2.0);
+        assert_eq!(fy, 25.0);
     }
 
     #[test]
@@ -598,12 +683,12 @@ mod tests {
         let (cx, cy) = compute_tray_popover_position(
             (840.0, 12.0),
             wide_tray,
-            (340.0, 470.0),
+            (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
             Some(work),
         );
-        // center = 820 + 84 = 904, left = 904 - 170 = 734.0
-        assert_eq!(cx, 734.0);
-        assert_eq!(cy, 30.0);
+        // center = 820 + 84 = 904, left = 904 - 302 = 602.0
+        assert_eq!(cx, 602.0);
+        assert_eq!(cy, 25.0);
 
         // Extra-wide item positioned near right edge must stay within screen margin
         let right_wide_tray = LogicalRect {
@@ -615,10 +700,10 @@ mod tests {
         let (rx, ry) = compute_tray_popover_position(
             (1300.0, 12.0),
             right_wide_tray,
-            (340.0, 470.0),
+            (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
             Some(work),
         );
-        assert_eq!(rx, 1440.0 - 340.0 - 8.0);
-        assert_eq!(ry, 30.0);
+        assert_eq!(rx, 1440.0 - TRAY_POPOVER_WIDTH - 8.0);
+        assert_eq!(ry, 25.0);
     }
 }

@@ -320,6 +320,24 @@ export const api = {
     invoke<import("./types").TrayClockSettings>("set_tray_clock_settings", {
       settings,
     }),
+  getTrayBubbleSettings: () =>
+    invoke<import("./types").TrayBubbleSettings>("get_tray_bubble_settings"),
+  setTrayBubbleSettings: (settings: import("./types").TrayBubbleSettings) =>
+    invoke<import("./types").TrayBubbleSettings>("set_tray_bubble_settings", {
+      settings,
+    }),
+  playTrayBubbleSound: (params: {
+    kind: import("./types").BubbleSoundEventKind;
+    preset?: import("./types").BubbleSoundPreset;
+    stepIndex?: number;
+    intensity?: number;
+  }) =>
+    invoke<boolean>("play_tray_bubble_sound", {
+      kind: params.kind,
+      preset: params.preset ?? null,
+      stepIndex: params.stepIndex ?? 0,
+      intensity: params.intensity ?? 1,
+    }),
   quitApp: () => invoke<void>("quit_app"),
 
   openExternal: async (url: string) => {
