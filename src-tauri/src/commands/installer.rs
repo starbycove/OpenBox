@@ -172,53 +172,140 @@ pub fn find_existing_app(candidates: &[String]) -> Option<String> {
     None
 }
 
+/// Lists the entry names of a Homebrew folder such as `Caskroom` or `Cellar`.
+/// Each entry is one installed cask/formula, the same as `brew list -1`, without
+/// starting a Ruby process (~0.3 s each).
+fn list_brew_dir(dir: &Path) -> HashSet<String> {
+    let mut out = HashSet::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if !name.starts_with('.') {
+                out.insert(name);
+            }
+        }
+    }
+    out
+}
+
+/// Fingerprint of the installed versions (`Caskroom/<token>/<version>` and
+/// `Cellar/<formula>/<version>`), so the cached `brew outdated` result is dropped
+/// as soon as anything is installed, upgraded or removed.
+fn brew_versions_signature(prefix: &Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut names: Vec<String> = Vec::new();
+    for root in ["Caskroom", "Cellar"] {
+        let Ok(entries) = std::fs::read_dir(prefix.join(root)) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let pkg = e.file_name().to_string_lossy().to_string();
+            if pkg.starts_with('.') {
+                continue;
+            }
+            if let Ok(vers) = std::fs::read_dir(e.path()) {
+                for v in vers.flatten() {
+                    names.push(format!("{root}/{pkg}/{}", v.file_name().to_string_lossy()));
+                }
+            }
+        }
+    }
+    names.sort();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    names.hash(&mut h);
+    h.finish()
+}
+
+struct OutdatedCache {
+    signature: u64,
+    fetched_at: std::time::Instant,
+    set: HashSet<String>,
+}
+
+fn outdated_cache() -> &'static std::sync::Mutex<Option<OutdatedCache>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<OutdatedCache>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// `brew outdated` only changes when installed versions change or the local
+/// Homebrew API data is refreshed, so a result is reused for this long.
+const OUTDATED_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+async fn fetch_brew_outdated(brew: &str) -> HashSet<String> {
+    let mut set = HashSet::new();
+    if let Ok(out) = Command::new(brew)
+        .env("HOMEBREW_NO_AUTO_UPDATE", "1")
+        .args(["outdated", "--quiet"])
+        .output()
+        .await
+    {
+        if out.status.success() {
+            for line in String::from_utf8_lossy(&out.stdout).lines() {
+                let t = line.trim();
+                if !t.is_empty() {
+                    set.insert(t.to_string());
+                }
+            }
+        }
+    }
+    set
+}
+
+/// Drops the cached `brew outdated` result so the next scan asks brew again.
+pub fn invalidate_brew_outdated_cache() {
+    if let Ok(mut guard) = outdated_cache().lock() {
+        *guard = None;
+    }
+}
+
 async fn get_brew_installed_sets() -> (HashSet<String>, HashSet<String>, HashSet<String>) {
-    let mut casks = HashSet::new();
-    let mut formulas = HashSet::new();
-    let mut outdated = HashSet::new();
-
     let Some(brew) = find_brew_path() else {
-        return (casks, formulas, outdated);
+        return (HashSet::new(), HashSet::new(), HashSet::new());
     };
+    // `<prefix>/bin/brew` -> `<prefix>`
+    let prefix = Path::new(&brew)
+        .parent()
+        .and_then(|p| p.parent())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("/opt/homebrew"));
 
-    let (c_out, f_out, o_out) = tokio::join!(
-        Command::new(&brew).args(["list", "--cask", "-1"]).output(),
-        Command::new(&brew).args(["list", "--formula", "-1"]).output(),
-        Command::new(&brew).args(["outdated", "--quiet"]).output()
-    );
+    let casks = list_brew_dir(&prefix.join("Caskroom"));
+    let formulas = list_brew_dir(&prefix.join("Cellar"));
+    let signature = brew_versions_signature(&prefix);
 
-    if let Ok(out) = c_out {
-        if out.status.success() {
-            for line in String::from_utf8_lossy(&out.stdout).lines() {
-                let t = line.trim();
-                if !t.is_empty() {
-                    casks.insert(t.to_string());
-                }
+    let read_cache = || {
+        outdated_cache().lock().ok().and_then(|guard| {
+            guard.as_ref().and_then(|c| {
+                (c.signature == signature && c.fetched_at.elapsed() < OUTDATED_TTL)
+                    .then(|| c.set.clone())
+            })
+        })
+    };
+    // Scans started together (several pages at app launch) share one `brew outdated`.
+    static FETCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let mut cached = read_cache();
+    let _fetch_guard = if cached.is_none() {
+        let guard = FETCH_LOCK.lock().await;
+        cached = read_cache();
+        Some(guard)
+    } else {
+        None
+    };
+    let outdated = match cached {
+        Some(set) => set,
+        None => {
+            let set = fetch_brew_outdated(&brew).await;
+            if let Ok(mut guard) = outdated_cache().lock() {
+                *guard = Some(OutdatedCache {
+                    signature,
+                    fetched_at: std::time::Instant::now(),
+                    set: set.clone(),
+                });
             }
+            set
         }
-    }
-
-    if let Ok(out) = f_out {
-        if out.status.success() {
-            for line in String::from_utf8_lossy(&out.stdout).lines() {
-                let t = line.trim();
-                if !t.is_empty() {
-                    formulas.insert(t.to_string());
-                }
-            }
-        }
-    }
-
-    if let Ok(out) = o_out {
-        if out.status.success() {
-            for line in String::from_utf8_lossy(&out.stdout).lines() {
-                let t = line.trim();
-                if !t.is_empty() {
-                    outdated.insert(t.to_string());
-                }
-            }
-        }
-    }
+    };
 
     (casks, formulas, outdated)
 }
@@ -396,7 +483,13 @@ pub(crate) async fn extract_app_icon_data_url(app_id: &str, app_path: &str) -> O
 }
 
 #[tauri::command]
-pub async fn scan_installed_apps(apps: Vec<AppItem>) -> Result<Vec<InstalledInfo>, String> {
+pub async fn scan_installed_apps(
+    apps: Vec<AppItem>,
+    force: Option<bool>,
+) -> Result<Vec<InstalledInfo>, String> {
+    if force == Some(true) {
+        invalidate_brew_outdated_cache();
+    }
     let (brew_casks, brew_formulas, outdated_set) = get_brew_installed_sets().await;
 
     let mut results = Vec::with_capacity(apps.len());

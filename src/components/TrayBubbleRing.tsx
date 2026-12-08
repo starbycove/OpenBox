@@ -256,18 +256,12 @@ export function TrayBubbleRing({
     if (theme === "dark") {
       return "bg-[#262630]/88 border-white/18 ring-1 ring-white/10 text-[#f4f4f8] shadow-[0_10px_24px_-4px_rgba(0,0,0,0.52),0_2px_6px_-1px_rgba(0,0,0,0.32),inset_0_1px_0_rgba(255,255,255,0.14)] hover:border-primary/70 hover:bg-[#2f2f3c]/95";
     }
-    if (theme === "warm") {
-      return "bg-[#fffdf7]/90 border-[#fffcf5]/95 ring-1 ring-[#6c553b]/[0.11] text-[#1c1b18] shadow-[0_8px_20px_-4px_rgba(68,46,24,0.18),0_2px_6px_-1px_rgba(68,46,24,0.08),inset_0_1px_0_rgba(255,255,255,0.92)] hover:border-primary/55 hover:bg-[#fffef9]";
-    }
     return "bg-white/88 border-white/95 ring-1 ring-black/[0.06] text-zinc-900 shadow-[0_8px_20px_-4px_rgba(15,23,42,0.18),0_2px_6px_-1px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.95)] hover:border-primary/55 hover:bg-white";
   }, [theme]);
 
   const tooltipClass = useMemo(() => {
     if (theme === "dark") {
       return "bg-[#f4f4f7]/96 text-[#141419] border-white/80 shadow-[0_8px_24px_rgba(0,0,0,0.45)]";
-    }
-    if (theme === "warm") {
-      return "bg-[#241f1a]/94 text-[#fffdf7] border-[#473d33]/70 shadow-[0_8px_24px_rgba(36,28,18,0.28)]";
     }
     return "bg-zinc-900/94 text-white border-white/15 shadow-[0_8px_24px_rgba(15,23,42,0.24)]";
   }, [theme]);

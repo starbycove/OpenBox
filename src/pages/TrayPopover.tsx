@@ -6,11 +6,9 @@ import {
   Chrome,
   Coffee,
   Mouse,
-  Package,
   Power,
   QrCode,
-  Rocket,
-  SlidersHorizontal,
+  Settings,
   Volume2,
   VolumeX,
   Zap,
@@ -941,7 +939,7 @@ export function TrayPopover() {
                       )}
                     />
                   )}
-                  <span className="text-xs font-semibold text-foreground">代理加速</span>
+                  <span className="text-xs font-semibold text-foreground">局域网加速</span>
                 </div>
                 <span
                   className={cn(
@@ -983,7 +981,7 @@ export function TrayPopover() {
                       )}
                     />
                   )}
-                  <span className="text-xs font-semibold text-foreground">局域网快传</span>
+                  <span className="text-xs font-semibold text-foreground">局域网服务</span>
                 </div>
                 <span
                   className={cn(
@@ -1193,34 +1191,16 @@ export function TrayPopover() {
           )}
         </div>
 
-        {/* 5. Footer: Quick Navigation & Quit */}
+        {/* 5. Footer: Settings & Quit */}
         <div className="flex items-center justify-between gap-2 border-t border-border/80 bg-muted/30 px-2.5 py-2">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => handleOpenMain("starter")}
-              className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground cursor-pointer"
-            >
-              <Rocket className="h-3 w-3" />
-              新机启航
-            </button>
-            <button
-              type="button"
-              onClick={() => handleOpenMain("apps")}
-              className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground cursor-pointer"
-            >
-              <Package className="h-3 w-3" />
-              我的应用
-            </button>
-            <button
-              type="button"
-              onClick={() => handleOpenMain("tweaks")}
-              className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground cursor-pointer"
-            >
-              <SlidersHorizontal className="h-3 w-3" />
-              系统调优
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => handleOpenMain("settings")}
+            className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground cursor-pointer"
+          >
+            <Settings className="h-3 w-3" />
+            设置
+          </button>
           <button
             type="button"
             onClick={() => void api.quitApp()}
@@ -1263,7 +1243,6 @@ export function TrayPopover() {
         {(
           [
             ["light", "浅色"],
-            ["warm", "暖白"],
             ["dark", "深色"],
           ] as const
         ).map(([id, label]) => (

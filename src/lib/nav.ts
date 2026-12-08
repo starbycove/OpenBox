@@ -27,13 +27,13 @@ export const NAV_LABELS: Record<NavTab, string> = {
   starter: "新机启航",
   discover: "发现应用",
   apps: "我的应用",
-  proxy: "代理加速",
-  lan_server: "局域网快传",
+  proxy: "局域网加速",
+  lan_server: "局域网服务",
   google_accounts: "Google 账号",
   dock: "Dock 整理",
   tweaks: "系统调优",
   env: "本机环境",
-  settings: "偏好设置",
+  settings: "设置",
   queue: "安装队列",
 };
 
@@ -42,6 +42,11 @@ export function navLabel(tab: NavTab): string {
 }
 
 export const NAV_GROUPS: NavGroup[] = [
+  {
+    id: "account",
+    label: "账号管理",
+    items: [{ id: "google_accounts", label: NAV_LABELS.google_accounts, icon: KeyRound }],
+  },
   {
     id: "software",
     label: "软件中心",
@@ -52,21 +57,20 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: "network",
-    label: "网络与账号",
+    id: "lan",
+    label: "局域网",
     items: [
       { id: "proxy", label: NAV_LABELS.proxy, icon: Zap },
       { id: "lan_server", label: NAV_LABELS.lan_server, icon: QrCode },
-      { id: "google_accounts", label: NAV_LABELS.google_accounts, icon: KeyRound },
     ],
   },
   {
-    id: "system",
-    label: "桌面与系统",
+    id: "tools",
+    label: "工具",
     items: [
       { id: "dock", label: NAV_LABELS.dock, icon: PanelBottom },
-      { id: "tweaks", label: NAV_LABELS.tweaks, icon: SlidersHorizontal },
       { id: "env", label: NAV_LABELS.env, icon: Cpu },
+      { id: "tweaks", label: NAV_LABELS.tweaks, icon: SlidersHorizontal },
     ],
   },
 ];
@@ -76,6 +80,7 @@ export const NAV_ORDER: NavTab[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => 
 
 export function navShortcut(tab: NavTab): string | null {
   if (tab === "settings") return "⌘,";
+  if (tab === "queue") return "⌘J";
   const idx = NAV_ORDER.indexOf(tab);
   return idx >= 0 && idx < 9 ? `⌘${idx + 1}` : null;
 }

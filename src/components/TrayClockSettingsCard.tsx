@@ -351,15 +351,11 @@ export function TrayClockSettingsCard({
   const menubarShellClass =
     theme === "dark"
       ? "border-[#2e2e38] bg-gradient-to-b from-[#202029] to-[#16161d] text-[#f4f4f7]"
-      : theme === "warm"
-      ? "border-[#ddd5c5] bg-gradient-to-b from-[#ede8dc] to-[#f4f0e6] text-[#1c1b18]"
       : "border-slate-300/80 bg-gradient-to-b from-slate-200/85 to-slate-100/95 text-slate-900";
 
   const trayChipClass =
     theme === "dark"
       ? "border-primary/40 bg-primary/18 text-white"
-      : theme === "warm"
-      ? "border-primary/35 bg-primary/12 text-[#1c1b18]"
       : "border-primary/30 bg-white/90 text-slate-900 shadow-2xs";
 
   return (

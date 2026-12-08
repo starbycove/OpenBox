@@ -288,15 +288,11 @@ export function TrayBubbleSettingsCard({
   const miniStageBgClass =
     theme === "dark"
       ? "border-[#2b2b36] bg-gradient-to-b from-[#17171e] to-[#121217]"
-      : theme === "warm"
-      ? "border-[#e3ddd0] bg-gradient-to-b from-[#f4efe4] to-[#ece6d9]"
       : "border-slate-200/90 bg-gradient-to-b from-slate-100/90 to-slate-200/75";
 
   const miniBubbleClass =
     theme === "dark"
       ? "border-white/20 bg-[#272732]/90 shadow-md"
-      : theme === "warm"
-      ? "border-[#fffdf8] bg-[#fffdf7]/95 shadow-md ring-1 ring-[#6c553b]/10"
       : "border-white bg-white/92 shadow-md ring-1 ring-black/5";
 
   const launchSummary = formatBubbleLaunchSummary(settings.bubbleStaggerMs, 12);

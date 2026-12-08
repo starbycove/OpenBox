@@ -47,7 +47,7 @@ export function StatusBar({
       : env?.arch || "macOS";
 
   return (
-    <footer className="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-sidebar-border bg-background px-3.5 text-[11px] text-muted-foreground select-none">
+    <footer className="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-sidebar-border bg-background px-[22px] text-[11px] text-muted-foreground select-none">
       {/* Left: Breadcrumb */}
       <div className="flex shrink-0 items-center gap-1">
         <span className="font-medium text-foreground/80">{navLabel(activeTab)}</span>
@@ -109,7 +109,7 @@ export function StatusBar({
             <button
               type="button"
               onClick={() => onSelectTab("proxy")}
-              title={`当前代理加速通道：${proxyConfig.url}`}
+              title={`当前局域网加速通道：${proxyConfig.url}`}
               className="flex items-center gap-1 text-emerald-600 hover:underline dark:text-emerald-400 cursor-pointer"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
@@ -126,7 +126,7 @@ export function StatusBar({
             <button
               type="button"
               onClick={() => onSelectTab("lan_server")}
-              title={`局域网快传服务运行中：${lanServerStatus.primary_url || `:${lanServerStatus.port}`}`}
+              title={`局域网服务运行中：${lanServerStatus.primary_url || `:${lanServerStatus.port}`}`}
               className="flex items-center gap-1 text-emerald-600 hover:underline dark:text-emerald-400 cursor-pointer"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />

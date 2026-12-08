@@ -277,7 +277,7 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
       {/* Top Bar */}
       <header data-tauri-drag-region className="page-header justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <h2 className="text-base font-semibold tracking-tight">局域网快传</h2>
+          <h2 className="text-base font-semibold tracking-tight">局域网服务</h2>
           {isRunning ? (
             <Badge variant="success">运行中 · :{status?.port}</Badge>
           ) : (

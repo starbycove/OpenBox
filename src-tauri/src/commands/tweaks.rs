@@ -69,13 +69,6 @@ pub struct QuarantineFixResult {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MaintenanceResult {
-    pub action: String,
-    pub ok: bool,
-    pub message: String,
-}
-
 async fn read_defaults_bool(domain: &str, key: &str, default_val: bool) -> bool {
     let Ok(output) = Command::new("defaults")
         .args(["read", domain, key])
@@ -138,19 +131,6 @@ async fn write_defaults_int(domain: &str, key: &str, val: i64) -> Result<(), Str
     let val_str = val.to_string();
     let status = Command::new("defaults")
         .args(["write", domain, key, "-int", &val_str])
-        .status()
-        .await
-        .map_err(|e| format!("执行 defaults write 失败: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("写入 {domain} {key} 失败"))
-    }
-}
-
-async fn write_defaults_string(domain: &str, key: &str, val: &str) -> Result<(), String> {
-    let status = Command::new("defaults")
-        .args(["write", domain, key, "-string", val])
         .status()
         .await
         .map_err(|e| format!("执行 defaults write 失败: {e}"))?;
@@ -473,50 +453,6 @@ pub async fn set_mac_tweak(
     Ok(status)
 }
 
-#[tauri::command]
-pub async fn set_screenshot_config(
-    app: AppHandle,
-    format: Option<String>,
-    location: Option<String>,
-    reset_location: Option<bool>,
-) -> Result<MacTweaksStatus, String> {
-    if let Some(fmt) = format {
-        let normalized = fmt.trim().to_lowercase();
-        if !matches!(normalized.as_str(), "png" | "jpg" | "webp") {
-            return Err(format!("不支持的截屏格式: {fmt}"));
-        }
-        write_defaults_string("com.apple.screencapture", "type", &normalized).await?;
-    }
-
-    if reset_location == Some(true) {
-        delete_defaults_key("com.apple.screencapture", "location").await;
-    } else if let Some(loc) = location {
-        let trimmed = loc.trim();
-        if trimmed.is_empty() || trimmed.contains('\0') || trimmed.contains('\n') || trimmed.contains('\r') {
-            return Err("截屏保存路径无效".to_string());
-        }
-        let expanded = expand_tilde_path(trimmed);
-        let meta = std::fs::metadata(&expanded)
-            .map_err(|_| format!("所选目录不存在或无法访问: {}", expanded.display()))?;
-        if !meta.is_dir() {
-            return Err(format!("所选路径不是有效目录: {}", expanded.display()));
-        }
-        let resolved = expanded.to_string_lossy().to_string();
-        write_defaults_string("com.apple.screencapture", "location", &resolved).await?;
-    }
-
-    let _ = Command::new("/usr/bin/killall")
-        .arg("SystemUIServer")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .await;
-
-    let status = get_mac_tweaks().await?;
-    let _ = app.emit("mac-tweaks-changed", &status);
-    Ok(status)
-}
-
 fn validate_quarantine_app_path_with_home(raw: &str, home: &Path) -> Result<PathBuf, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
@@ -823,106 +759,6 @@ pub async fn resolve_app_bundle_by_name(app_name: String) -> Result<Option<Strin
         }
     }
     Ok(None)
-}
-
-#[tauri::command]
-pub async fn run_maintenance_action(action: String) -> Result<MaintenanceResult, String> {
-    match action.as_str() {
-        "flush_dns" => {
-            let flush_ok = Command::new("/usr/bin/dscacheutil")
-                .arg("-flushcache")
-                .status()
-                .await
-                .map(|s| s.success())
-                .unwrap_or(false);
-            let mdns_out = Command::new("/usr/bin/killall")
-                .args(["-HUP", "mDNSResponder"])
-                .output()
-                .await;
-
-            if flush_ok && mdns_out.as_ref().map(|o| o.status.success()).unwrap_or(false) {
-                return Ok(MaintenanceResult {
-                    action,
-                    ok: true,
-                    message: "DNS 缓存已刷新".to_string(),
-                });
-            }
-
-            let admin_out = run_tweaks_admin_shell(
-                "/usr/bin/dscacheutil -flushcache && /usr/bin/killall -HUP mDNSResponder",
-            )
-            .await?;
-            if admin_out.status.success() {
-                Ok(MaintenanceResult {
-                    action,
-                    ok: true,
-                    message: "已通过管理员授权刷新 DNS 缓存".to_string(),
-                })
-            } else {
-                let err = String::from_utf8_lossy(&admin_out.stderr).trim().to_string();
-                if is_user_cancelled_auth(&err) {
-                    Err("已取消管理员授权，未刷新 DNS 缓存".to_string())
-                } else {
-                    Err(if err.is_empty() {
-                        "刷新 DNS 缓存失败".to_string()
-                    } else {
-                        format!("刷新 DNS 缓存失败: {err}")
-                    })
-                }
-            }
-        }
-        "restart_finder" => {
-            let out = Command::new("/usr/bin/killall")
-                .arg("Finder")
-                .output()
-                .await
-                .map_err(|e| format!("重启访达失败: {e}"))?;
-            if out.status.success() {
-                Ok(MaintenanceResult {
-                    action,
-                    ok: true,
-                    message: "访达（Finder）已重启".to_string(),
-                })
-            } else {
-                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                if err.contains("No matching processes") {
-                    let _ = Command::new("/usr/bin/open")
-                        .args(["-a", "Finder"])
-                        .status()
-                        .await;
-                    Ok(MaintenanceResult {
-                        action,
-                        ok: true,
-                        message: "已拉起访达（Finder）".to_string(),
-                    })
-                } else {
-                    Err(format!("重启访达失败: {err}"))
-                }
-            }
-        }
-        "restart_dock" => {
-            let out = Command::new("/usr/bin/killall")
-                .arg("Dock")
-                .output()
-                .await
-                .map_err(|e| format!("重启程序坞失败: {e}"))?;
-            if out.status.success() {
-                Ok(MaintenanceResult {
-                    action,
-                    ok: true,
-                    message: "程序坞（Dock）已重启".to_string(),
-                })
-            } else {
-                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                Err(if err.is_empty() {
-                    "重启程序坞失败".to_string()
-                } else {
-                    format!("重启程序坞失败: {err}")
-                })
-            }
-        }
-        _ => Err(format!("未知维护操作: {action}")),
-    }
 }
 
 #[tauri::command]

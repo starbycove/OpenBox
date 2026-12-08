@@ -25,7 +25,6 @@ import type {
   LanServerStatus,
   MacTweakKey,
   MacTweaksStatus,
-  MaintenanceAction,
   OpenBoxProfile,
   ProxyConfig,
   QuarantinedApp,
@@ -580,19 +579,6 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     void emit("mac-tweaks-changed", { ...tweaksState }).catch(() => {});
     return tweaksState.keep_awake;
   },
-  set_screenshot_config: (args) => {
-    if (typeof args.format === "string" && args.format) {
-      tweaksState.screenshot_format = args.format;
-    }
-    if (args.resetLocation === true) {
-      tweaksState.screenshot_location = DEFAULT_SCREENSHOT_DIR;
-    } else if (typeof args.location === "string" && args.location.trim()) {
-      tweaksState.screenshot_location = args.location.trim();
-    }
-    const snapshot = { ...tweaksState };
-    void emit("mac-tweaks-changed", snapshot).catch(() => {});
-    return snapshot;
-  },
   scan_quarantined_apps: () => [...quarantinedApps],
   remove_app_quarantine: (args) => {
     const appPath = String(args.appPath || "").trim();
@@ -609,19 +595,6 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     const name = String(args.appName || "").trim();
     if (!name.toLowerCase().endsWith(".app")) return null;
     return `/Applications/${name}`;
-  },
-  run_maintenance_action: (args) => {
-    const action = String(args.action || "") as MaintenanceAction;
-    const messages: Record<MaintenanceAction, string> = {
-      flush_dns: "DNS 缓存已刷新",
-      restart_finder: "访达（Finder）已重启",
-      restart_dock: "程序坞（Dock）已重启",
-    };
-    return {
-      action,
-      ok: true,
-      message: messages[action] ?? "系统维护操作已完成",
-    };
   },
   open_system_pane: () => null,
   open_folder_in_finder: () => null,

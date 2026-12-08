@@ -51,8 +51,9 @@ export const api = {
       forceRefresh,
     }),
 
-  scanInstalledApps: (apps: AppItem[]) =>
-    invoke<InstalledInfo[]>("scan_installed_apps", { apps }),
+  /** `force` drops the cached `brew outdated` result for a fully fresh check. */
+  scanInstalledApps: (apps: AppItem[], force = false) =>
+    invoke<InstalledInfo[]>("scan_installed_apps", { apps, force }),
 
   installApp: (taskId: string, item: AppItem, mirrorPreset: string) =>
     invoke<void>("install_app", { taskId, item, mirrorPreset }),
@@ -191,16 +192,6 @@ export const api = {
   getKeepAwakeStatus: () => invoke<boolean>("get_keep_awake_status"),
   setKeepAwake: (enabled: boolean) =>
     invoke<boolean>("set_keep_awake", { enabled }),
-  setScreenshotConfig: (params: {
-    format?: import("./types").ScreenshotFormat;
-    location?: string;
-    resetLocation?: boolean;
-  }) =>
-    invoke<import("./types").MacTweaksStatus>("set_screenshot_config", {
-      format: params.format ?? null,
-      location: params.location ?? null,
-      resetLocation: params.resetLocation ?? null,
-    }),
   scanQuarantinedApps: () =>
     invoke<import("./types").QuarantinedApp[]>("scan_quarantined_apps"),
   removeAppQuarantine: (appPath: string) =>
@@ -209,10 +200,6 @@ export const api = {
     }),
   resolveAppBundleByName: (appName: string) =>
     invoke<string | null>("resolve_app_bundle_by_name", { appName }),
-  runMaintenanceAction: (action: import("./types").MaintenanceAction) =>
-    invoke<import("./types").MaintenanceResult>("run_maintenance_action", {
-      action,
-    }),
   openSystemPane: (pane: string) =>
     invoke<void>("open_system_pane", { pane }),
 

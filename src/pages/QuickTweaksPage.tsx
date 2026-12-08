@@ -4,27 +4,21 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   AlertCircle,
   ArrowUpRight,
-  Camera,
   CheckCircle2,
   Coffee,
   FileCode2,
   FolderOpen,
   HardDrive,
   Keyboard,
-  Monitor,
   Mouse,
   PanelBottom,
   PanelBottomClose,
   PanelTop,
   RefreshCw,
-  RotateCcw,
-  Shield,
   ShieldAlert,
   ShieldCheck,
-  SlidersHorizontal,
   Touchpad,
   Upload,
-  Wifi,
   Wrench,
 } from "lucide-react";
 import { api } from "@/api";
@@ -44,12 +38,10 @@ import { cn } from "@/lib/utils";
 import type {
   MacTweakKey,
   MacTweaksStatus,
-  MaintenanceAction,
   QuarantinedApp,
-  ScreenshotFormat,
 } from "@/types";
 
-type TweaksTab = "input" | "finder" | "repair" | "panes";
+type TweaksTab = "input" | "finder" | "repair";
 
 interface TweakItemConfig {
   key: MacTweakKey;
@@ -139,59 +131,6 @@ const FINDER_DOCK_TWEAKS: TweakItemConfig[] = [
   },
 ];
 
-const SCREENSHOT_SHADOW_TWEAK: TweakItemConfig = {
-  key: "screencapture_no_shadow",
-  title: "窗口截图去除四周大黑影",
-  desc: "使用 Cmd+Shift+4+空格 截取单个窗口时，自动去掉四周巨大的透明阴影边框",
-  icon: Camera,
-};
-
-const SCREENSHOT_FORMATS: { id: ScreenshotFormat; label: string }[] = [
-  { id: "png", label: "PNG" },
-  { id: "jpg", label: "JPG" },
-  { id: "webp", label: "WebP" },
-];
-
-const MAINTENANCE_ACTIONS: {
-  id: MaintenanceAction;
-  title: string;
-  desc: string;
-  buttonLabel: string;
-  icon: typeof Wifi;
-}[] = [
-  {
-    id: "flush_dns",
-    title: "刷新 DNS 缓存",
-    desc: "执行 dscacheutil -flushcache 并重载 mDNSResponder，解决改 hosts 或切换网络后域名不生效问题（可能需要管理员授权）",
-    buttonLabel: "刷新 DNS",
-    icon: Wifi,
-  },
-  {
-    id: "restart_finder",
-    title: "重启访达（Finder）",
-    desc: "重新加载访达进程，快速解决文件图标不更新、侧栏卡顿或预览无响应",
-    buttonLabel: "重启访达",
-    icon: FolderOpen,
-  },
-  {
-    id: "restart_dock",
-    title: "重启程序坞（Dock）",
-    desc: "刷新桌面 Dock 与调度中心状态，使桌面或 Dock 布局改动立即生效",
-    buttonLabel: "重启 Dock",
-    icon: PanelBottomClose,
-  },
-];
-
-const SYSTEM_PANES = [
-  { id: "mouse", label: "鼠标设置", desc: "轨迹速度、滚轮速度与副键", icon: Mouse },
-  { id: "trackpad", label: "触控板", desc: "轻点点按、三指手势与缩放", icon: Touchpad },
-  { id: "keyboard", label: "键盘与快捷键", desc: "按键重复速率、修饰键与输入法", icon: Keyboard },
-  { id: "displays", label: "显示器", desc: "分辨率缩放、刷新率与多屏排列", icon: Monitor },
-  { id: "privacy", label: "隐私与安全性", desc: "辅助功能、完全磁盘访问与安全性授权", icon: Shield },
-  { id: "login_items", label: "登录项与后台扩展", desc: "管理开机自启软件与后台常驻服务", icon: SlidersHorizontal },
-  { id: "network", label: "网络与 Wi-Fi", desc: "DNS、硬件代理与防火墙配置", icon: Wifi },
-];
-
 function extractFilePathsFromDrop(e: DragEvent<HTMLDivElement>): {
   paths: string[];
   appNames: string[];
@@ -241,7 +180,6 @@ export function QuickTweaksPage() {
   const [tab, setTab] = useState<TweaksTab>("input");
   const [status, setStatus] = useState<MacTweaksStatus | null>(null);
   const [busyKey, setBusyKey] = useState<MacTweakKey | null>(null);
-  const [screenshotBusy, setScreenshotBusy] = useState(false);
   const [tweaksError, setTweaksError] = useState<string | null>(null);
 
   const [quarantinedApps, setQuarantinedApps] = useState<QuarantinedApp[]>([]);
@@ -254,12 +192,6 @@ export function QuickTweaksPage() {
     type: "success" | "warning" | "destructive";
     text: string;
     showPrivacyLink?: boolean;
-  } | null>(null);
-
-  const [busyMaintenance, setBusyMaintenance] = useState<MaintenanceAction | null>(null);
-  const [maintenanceNotice, setMaintenanceNotice] = useState<{
-    type: "success" | "destructive";
-    text: string;
   } | null>(null);
 
   const tabRef = useRef<TweaksTab>(tab);
@@ -393,53 +325,6 @@ export function QuickTweaksPage() {
     }
   };
 
-  const handleScreenshotFormatChange = async (format: ScreenshotFormat) => {
-    if (!status || screenshotBusy || status.screenshot_format === format) return;
-    setScreenshotBusy(true);
-    setTweaksError(null);
-    try {
-      const updated = await api.setScreenshotConfig({ format });
-      setStatus(updated);
-    } catch (e) {
-      setTweaksError(String(e));
-    } finally {
-      setScreenshotBusy(false);
-    }
-  };
-
-  const handlePickScreenshotLocation = async () => {
-    if (!status || screenshotBusy) return;
-    try {
-      const picked = await api.pickDirectoryDialog(
-        status.screenshot_location,
-        "选择系统截图默认保存目录"
-      );
-      if (!picked) return;
-      setScreenshotBusy(true);
-      setTweaksError(null);
-      const updated = await api.setScreenshotConfig({ location: picked });
-      setStatus(updated);
-    } catch (e) {
-      setTweaksError(String(e));
-    } finally {
-      setScreenshotBusy(false);
-    }
-  };
-
-  const handleResetScreenshotLocation = async () => {
-    if (!status || screenshotBusy) return;
-    setScreenshotBusy(true);
-    setTweaksError(null);
-    try {
-      const updated = await api.setScreenshotConfig({ resetLocation: true });
-      setStatus(updated);
-    } catch (e) {
-      setTweaksError(String(e));
-    } finally {
-      setScreenshotBusy(false);
-    }
-  };
-
   const handlePickAndFixApp = async () => {
     if (fixingPath || fixingAll) return;
     try {
@@ -533,26 +418,6 @@ export function QuickTweaksPage() {
     });
   };
 
-  const handleRunMaintenance = async (action: MaintenanceAction) => {
-    if (busyMaintenance) return;
-    setBusyMaintenance(action);
-    setMaintenanceNotice(null);
-    try {
-      const res = await api.runMaintenanceAction(action);
-      setMaintenanceNotice({
-        type: res.ok ? "success" : "destructive",
-        text: res.message,
-      });
-    } catch (e) {
-      setMaintenanceNotice({
-        type: "destructive",
-        text: String(e),
-      });
-    } finally {
-      setBusyMaintenance(null);
-    }
-  };
-
   const renderTweakRow = (item: TweakItemConfig) => {
     const Icon = item.icon;
     const enabled = Boolean(status?.[item.key]);
@@ -603,9 +468,8 @@ export function QuickTweaksPage() {
           {(
             [
               ["input", "键鼠与屏幕"],
-              ["finder", "访达与截图"],
-              ["repair", "应用修复与维护"],
-              ["panes", "系统直达"],
+              ["finder", "访达与程序坞"],
+              ["repair", "应用修复"],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -652,385 +516,198 @@ export function QuickTweaksPage() {
           )}
 
           {tab === "finder" && (
-            <>
-              <Card>
-                <CardHeader>
-                  <CardTitle>访达（Finder）与程序坞</CardTitle>
-                  <CardDescription>
-                    切换后会自动刷新访达或 Dock 使其立即生效
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {FINDER_DOCK_TWEAKS.map(renderTweakRow)}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>系统截图设置</CardTitle>
-                  <CardDescription>
-                    自定义系统原生截图（Cmd+Shift+3 / 4）的窗口阴影、图片格式与默认保存目录，改动后自动重载生效
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {renderTweakRow(SCREENSHOT_SHADOW_TWEAK)}
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-3.5">
-                    <div className="flex items-start gap-2.5">
-                      <Camera className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                      <div>
-                        <div className="text-sm font-medium">截屏默认格式</div>
-                        <div className="text-xs text-muted-foreground">
-                          PNG 无损清晰；JPG / WebP 体积更小，适合快速分享到微信或网页
-                        </div>
-                      </div>
-                    </div>
-                    <div className="inline-flex shrink-0 items-center rounded-[10px] bg-foreground/[0.06] p-[3px]">
-                      {SCREENSHOT_FORMATS.map((fmt) => {
-                        const active = (status?.screenshot_format || "png") === fmt.id;
-                        return (
-                          <button
-                            key={fmt.id}
-                            type="button"
-                            disabled={!status || screenshotBusy}
-                            onClick={() => void handleScreenshotFormatChange(fmt.id)}
-                            className={cn(
-                              "min-w-12 rounded-[7px] px-2.5 py-1 text-xs font-medium transition-all cursor-pointer disabled:opacity-50",
-                              active
-                                ? "bg-card text-foreground shadow-lift"
-                                : "text-muted-foreground hover:text-foreground"
-                            )}
-                          >
-                            {fmt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-3.5">
-                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                      <FolderOpen className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium">截屏默认保存目录</div>
-                        <div className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-                          {status?.screenshot_location || "~/Desktop"}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={!status?.screenshot_location}
-                        onClick={() =>
-                          status?.screenshot_location &&
-                          void api.openFolderInFinder(status.screenshot_location)
-                        }
-                      >
-                        打开目录
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!status || screenshotBusy}
-                        onClick={() => void handlePickScreenshotLocation()}
-                      >
-                        {screenshotBusy && <Spinner className="h-3.5 w-3.5" />}
-                        选择目录
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={!status || screenshotBusy}
-                        onClick={() => void handleResetScreenshotLocation()}
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        恢复默认桌面
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </>
-          )}
-
-          {tab === "repair" && (
-            <>
-              <Card>
-                <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <CardTitle className="flex items-center gap-2">
-                      <span>Gatekeeper 一键修复</span>
-                      <Badge variant={quarantinedApps.length > 0 ? "warning" : "success"}>
-                        {quarantinedApps.length > 0
-                          ? `发现 ${quarantinedApps.length} 款受隔离应用`
-                          : "本机状态正常"}
-                      </Badge>
-                    </CardTitle>
-                    <CardDescription className="mt-1">
-                      清除 macOS 附加的 com.apple.quarantine 隔离属性（xattr -cr），解决第三方软件提示「已损坏，无法打开」
-                    </CardDescription>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={scanningQuarantine || fixingAll}
-                      onClick={() => void scanQuarantined()}
-                    >
-                      {scanningQuarantine ? (
-                        <Spinner className="h-3.5 w-3.5" />
-                      ) : (
-                        <RefreshCw className="h-3.5 w-3.5" />
-                      )}
-                      重新扫描
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={Boolean(fixingPath) || fixingAll}
-                      onClick={() => void handlePickAndFixApp()}
-                    >
-                      <Upload className="h-3.5 w-3.5" />
-                      选择 .app 修复
-                    </Button>
-                    {quarantinedApps.length > 0 && (
-                      <Button
-                        size="sm"
-                        disabled={fixingAll || Boolean(fixingPath)}
-                        onClick={() => void handleFixAllQuarantined()}
-                      >
-                        {fixingAll ? (
-                          <Spinner className="h-3.5 w-3.5" />
-                        ) : (
-                          <Wrench className="h-3.5 w-3.5" />
-                        )}
-                        一键修复全部 ({quarantinedApps.length})
-                      </Button>
-                    )}
-                  </div>
-                </CardHeader>
-
-                <CardContent className="space-y-3.5">
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => void handlePickAndFixApp()}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        void handlePickAndFixApp();
-                      }
-                    }}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (!dragOverApp) setDragOverApp(true);
-                    }}
-                    onDragLeave={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setDragOverApp(false);
-                    }}
-                    onDrop={(e) => void handleDropApp(e)}
-                    className={cn(
-                      "flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-5 text-center transition-all cursor-pointer",
-                      dragOverApp
-                        ? "border-primary bg-primary/8 ring-2 ring-primary/25"
-                        : "border-border bg-muted/30 hover:border-primary/45 hover:bg-muted/50"
-                    )}
-                  >
-                    <ShieldCheck className="h-6 w-6 text-primary" />
-                    <div className="text-sm font-medium text-foreground">
-                      将 .app 应用拖入此处，或点击直接选择文件解除隔离
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      自动校验路径安全并执行 xattr -cr；/Applications 下的系统级应用会按需拉起管理员授权
-                    </div>
-                  </div>
-
-                  {repairNotice && (
-                    <Alert variant={repairNotice.type}>
-                      {repairNotice.type === "success" ? (
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                      ) : (
-                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                      )}
-                      <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
-                        <AlertDescription className="mt-0">
-                          {repairNotice.text}
-                        </AlertDescription>
-                        {repairNotice.showPrivacyLink && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs"
-                            onClick={() => void api.openSystemPane("privacy")}
-                          >
-                            前往隐私与安全性
-                            <ArrowUpRight className="h-3 w-3" />
-                          </Button>
-                        )}
-                      </div>
-                    </Alert>
-                  )}
-
-                  {scanningQuarantine && quarantinedApps.length === 0 ? (
-                    <div className="flex items-center justify-center gap-2 rounded-lg border border-border bg-muted/25 py-8 text-xs text-muted-foreground">
-                      <Spinner className="h-4 w-4" />
-                      正在扫描 /Applications 与 ~/Applications 中的隔离标记...
-                    </div>
-                  ) : quarantinedApps.length === 0 ? (
-                    <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 px-4 py-3.5 text-xs text-muted-foreground">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
-                      <span>
-                        未在 /Applications 与 ~/Applications 中发现带有 com.apple.quarantine 隔离标记的应用；如有刚解压的应用，可直接拖入上方区域修复。
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {quarantinedApps.map((app) => {
-                        const isFixing = fixingPath === app.app_path || fixingAll;
-                        return (
-                          <div
-                            key={app.app_path}
-                            className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-3"
-                          >
-                            <div className="flex min-w-0 items-center gap-3">
-                              <AppIcon
-                                name={app.name}
-                                nativeIcon={app.icon_data_url}
-                                size="sm"
-                              />
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="truncate text-sm font-medium text-foreground">
-                                    {app.name}
-                                  </span>
-                                  {app.quarantine_info && (
-                                    <Badge variant="warning" className="text-[10px]">
-                                      <ShieldAlert className="h-2.5 w-2.5" />
-                                      {app.quarantine_info}
-                                    </Badge>
-                                  )}
-                                </div>
-                                <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-                                  {app.app_path}
-                                </div>
-                              </div>
-                            </div>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="shrink-0"
-                              disabled={isFixing || Boolean(fixingPath)}
-                              onClick={() => void fixSingleAppPath(app.app_path)}
-                            >
-                              {isFixing && <Spinner className="h-3.5 w-3.5" />}
-                              立即修复
-                            </Button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>快捷系统维护</CardTitle>
-                  <CardDescription>
-                    常用一次性系统维护命令，快速恢复网络解析、访达窗口与程序坞响应
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {maintenanceNotice && (
-                    <Alert variant={maintenanceNotice.type}>
-                      {maintenanceNotice.type === "success" ? (
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                      ) : (
-                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                      )}
-                      <AlertDescription className="mt-0">
-                        {maintenanceNotice.text}
-                      </AlertDescription>
-                    </Alert>
-                  )}
-
-                  {MAINTENANCE_ACTIONS.map((item) => {
-                    const Icon = item.icon;
-                    const isBusy = busyMaintenance === item.id;
-                    return (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-3.5"
-                      >
-                        <div className="flex min-w-0 items-start gap-2.5">
-                          <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                          <div className="min-w-0">
-                            <div className="text-sm font-medium">{item.title}</div>
-                            <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                              {item.desc}
-                            </div>
-                          </div>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="shrink-0"
-                          disabled={Boolean(busyMaintenance)}
-                          onClick={() => void handleRunMaintenance(item.id)}
-                        >
-                          {isBusy && <Spinner className="h-3.5 w-3.5" />}
-                          {item.buttonLabel}
-                        </Button>
-                      </div>
-                    );
-                  })}
-                </CardContent>
-              </Card>
-            </>
-          )}
-
-          {tab === "panes" && (
             <Card>
               <CardHeader>
-                <CardTitle>系统设置面板一键直达</CardTitle>
+                <CardTitle>访达（Finder）与程序坞</CardTitle>
                 <CardDescription>
-                  无需在 macOS「系统设置」里层层翻找，点击直接唤起对应设置面板
+                  切换后会自动刷新访达或 Dock 使其立即生效
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                {SYSTEM_PANES.map((pane) => {
-                  const Icon = pane.icon;
-                  return (
-                    <div
-                      key={pane.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-3.5"
+                {FINDER_DOCK_TWEAKS.map(renderTweakRow)}
+              </CardContent>
+            </Card>
+          )}
+
+          {tab === "repair" && (
+            <Card>
+              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+                <div>
+                  <CardTitle className="flex items-center gap-2">
+                    <span>Gatekeeper 一键修复</span>
+                    <Badge variant={quarantinedApps.length > 0 ? "warning" : "success"}>
+                      {quarantinedApps.length > 0
+                        ? `发现 ${quarantinedApps.length} 款受隔离应用`
+                        : "本机状态正常"}
+                    </Badge>
+                  </CardTitle>
+                  <CardDescription className="mt-1">
+                    清除 macOS 附加的 com.apple.quarantine 隔离属性（xattr -cr），解决第三方软件提示「已损坏，无法打开」
+                  </CardDescription>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={scanningQuarantine || fixingAll}
+                    onClick={() => void scanQuarantined()}
+                  >
+                    {scanningQuarantine ? (
+                      <Spinner className="h-3.5 w-3.5" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    重新扫描
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={Boolean(fixingPath) || fixingAll}
+                    onClick={() => void handlePickAndFixApp()}
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    选择 .app 修复
+                  </Button>
+                  {quarantinedApps.length > 0 && (
+                    <Button
+                      size="sm"
+                      disabled={fixingAll || Boolean(fixingPath)}
+                      onClick={() => void handleFixAllQuarantined()}
                     >
-                      <div className="flex items-start gap-2.5">
-                        <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                        <div>
-                          <div className="text-sm font-medium">{pane.label}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {pane.desc}
-                          </div>
-                        </div>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="shrink-0"
-                        onClick={() => api.openSystemPane(pane.id)}
-                      >
-                        打开
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                      </Button>
+                      {fixingAll ? (
+                        <Spinner className="h-3.5 w-3.5" />
+                      ) : (
+                        <Wrench className="h-3.5 w-3.5" />
+                      )}
+                      一键修复全部 ({quarantinedApps.length})
+                    </Button>
+                  )}
+                </div>
+              </CardHeader>
+
+              <CardContent className="space-y-3.5">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => void handlePickAndFixApp()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      void handlePickAndFixApp();
+                    }
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!dragOverApp) setDragOverApp(true);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragOverApp(false);
+                  }}
+                  onDrop={(e) => void handleDropApp(e)}
+                  className={cn(
+                    "flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-5 text-center transition-all cursor-pointer",
+                    dragOverApp
+                      ? "border-primary bg-primary/8 ring-2 ring-primary/25"
+                      : "border-border bg-muted/30 hover:border-primary/45 hover:bg-muted/50"
+                  )}
+                >
+                  <ShieldCheck className="h-6 w-6 text-primary" />
+                  <div className="text-sm font-medium text-foreground">
+                    将 .app 应用拖入此处，或点击直接选择文件解除隔离
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    自动校验路径安全并执行 xattr -cr；/Applications 下的系统级应用会按需拉起管理员授权
+                  </div>
+                </div>
+
+                {repairNotice && (
+                  <Alert variant={repairNotice.type}>
+                    {repairNotice.type === "success" ? (
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                    ) : (
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    )}
+                    <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
+                      <AlertDescription className="mt-0">
+                        {repairNotice.text}
+                      </AlertDescription>
+                      {repairNotice.showPrivacyLink && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
+                          onClick={() => void api.openSystemPane("privacy")}
+                        >
+                          前往隐私与安全性
+                          <ArrowUpRight className="h-3 w-3" />
+                        </Button>
+                      )}
                     </div>
-                  );
-                })}
+                  </Alert>
+                )}
+
+                {scanningQuarantine && quarantinedApps.length === 0 ? (
+                  <div className="flex items-center justify-center gap-2 rounded-lg border border-border bg-muted/25 py-8 text-xs text-muted-foreground">
+                    <Spinner className="h-4 w-4" />
+                    正在扫描 /Applications 与 ~/Applications 中的隔离标记...
+                  </div>
+                ) : quarantinedApps.length === 0 ? (
+                  <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 px-4 py-3.5 text-xs text-muted-foreground">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                    <span>
+                      未在 /Applications 与 ~/Applications 中发现带有 com.apple.quarantine 隔离标记的应用；如有刚解压的应用，可直接拖入上方区域修复。
+                    </span>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {quarantinedApps.map((app) => {
+                      const isFixing = fixingPath === app.app_path || fixingAll;
+                      return (
+                        <div
+                          key={app.app_path}
+                          className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-3"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <AppIcon
+                              name={app.name}
+                              nativeIcon={app.icon_data_url}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="truncate text-sm font-medium text-foreground">
+                                  {app.name}
+                                </span>
+                                {app.quarantine_info && (
+                                  <Badge variant="warning" className="text-[10px]">
+                                    <ShieldAlert className="h-2.5 w-2.5" />
+                                    {app.quarantine_info}
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                                {app.app_path}
+                              </div>
+                            </div>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="shrink-0"
+                            disabled={isFixing || Boolean(fixingPath)}
+                            onClick={() => void fixSingleAppPath(app.app_path)}
+                          >
+                            {isFixing && <Spinner className="h-3.5 w-3.5" />}
+                            立即修复
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </CardContent>
             </Card>
           )}

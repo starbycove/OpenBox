@@ -1,7 +1,6 @@
 import {
   Activity,
   ArrowUpRight,
-  BookOpen,
   Download,
   Moon,
   PanelLeftClose,
@@ -85,6 +84,14 @@ export function Sidebar({
   const settingsLabel = navLabel("settings");
   const settingsShortcut = navShortcut("settings");
 
+  const queueButton = onOpenActivity ? (
+    <QueueButton
+      count={activeTaskCount}
+      progress={activeTaskProgress}
+      onClick={onOpenActivity}
+    />
+  ) : null;
+
   return (
     <aside
       className={cn(
@@ -95,24 +102,26 @@ export function Sidebar({
       {/* Title-bar strip: room for the macOS traffic lights, drags the window. */}
       <div data-tauri-drag-region className="h-[38px] shrink-0" />
 
-      {/* Lightweight OpenBox brand bar */}
+      {/* Brand bar: logo + name, theme toggle on the right column */}
       {collapsed ? (
         <div
           data-tauri-drag-region
-          title="OpenBox"
-          className="flex shrink-0 items-center justify-center px-3 pb-2.5"
+          className="flex shrink-0 flex-col items-center gap-1.5 px-3 pb-2.5"
         >
           <img
             src="/app-icon-64.png"
             alt="OpenBox"
+            title="OpenBox"
             draggable={false}
             className="pointer-events-none h-[22px] w-[22px] shrink-0 rounded-[5px] object-contain"
           />
+          <ThemeToggle theme={theme} onChangeTheme={onChangeTheme} />
+          {queueButton}
         </div>
       ) : (
         <div
           data-tauri-drag-region
-          className="flex shrink-0 items-center gap-2 px-3.5 pb-2.5"
+          className="flex h-7 shrink-0 items-center gap-[7px] pr-[15px] pl-5 mb-2.5"
         >
           <img
             src="/app-icon-64.png"
@@ -123,9 +132,11 @@ export function Sidebar({
           <span className="pointer-events-none truncate text-[13.5px] font-semibold tracking-tight text-sidebar-foreground">
             OpenBox
           </span>
-          <span className="pointer-events-none ml-auto shrink-0 font-mono text-[10.5px] text-sidebar-foreground/45">
-            v{updateInfo?.current_version || __APP_VERSION__}
-          </span>
+          <span className="ml-auto" />
+          <div className="flex shrink-0 items-center gap-1">
+            {queueButton}
+            <ThemeToggle theme={theme} onChangeTheme={onChangeTheme} />
+          </div>
         </div>
       )}
 
@@ -137,11 +148,11 @@ export function Sidebar({
             onClick={onOpenCommandPalette}
             title="搜索与快速跳转 (⌘K)"
             className={cn(
-              "group flex h-8 w-full items-center gap-2 rounded-lg border border-sidebar-border bg-card/70 text-[12.5px] text-muted-foreground shadow-soft transition-colors hover:bg-card hover:text-foreground cursor-pointer",
-              collapsed ? "justify-center px-0" : "px-2.5"
+              "group flex h-8 w-full items-center rounded-lg border border-sidebar-border bg-card/70 text-[12.5px] text-muted-foreground shadow-soft transition-colors hover:bg-card hover:text-foreground cursor-pointer",
+              collapsed ? "justify-center px-0" : "gap-2.5 px-[9px]"
             )}
           >
-            <Search className="h-3.5 w-3.5 shrink-0" />
+            <Search className="h-[17px] w-[17px] shrink-0" strokeWidth={1.9} />
             {!collapsed && (
               <>
                 <span className="flex-1 text-left">搜索或跳转…</span>
@@ -265,97 +276,62 @@ export function Sidebar({
         </div>
       )}
 
-      {/* Footer: settings · live tasks · theme · collapse */}
-      <div className="space-y-2 border-t border-sidebar-border px-3 py-2.5">
-        <div className="flex flex-col gap-0.5">
+      {/* Footer: settings · collapse */}
+      <div
+        className={cn(
+          "flex border-t border-sidebar-border py-2.5",
+          collapsed ? "flex-col items-center gap-1.5 px-3" : "items-center gap-1 pr-[15px] pl-3"
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => onSelectTab("settings")}
+          aria-current={settingsActive ? "page" : undefined}
+          title={
+            collapsed
+              ? `${settingsLabel}${settingsShortcut ? `  ${settingsShortcut}` : ""}`
+              : undefined
+          }
+          className={cn(
+            "group/nav relative flex h-8 items-center gap-2.5 rounded-lg text-[13px] font-medium transition-colors outline-none cursor-pointer",
+            collapsed ? "w-full justify-center px-0" : "min-w-0 flex-1 px-2.5",
+            settingsActive
+              ? "bg-sidebar-active text-foreground shadow-soft"
+              : "text-sidebar-foreground/70 hover:bg-foreground/[0.05] hover:text-sidebar-foreground"
+          )}
+        >
+          <Settings
+            className={cn(
+              "h-[17px] w-[17px] shrink-0 transition-colors",
+              settingsActive
+                ? "text-primary"
+                : "text-sidebar-foreground/55 group-hover/nav:text-sidebar-foreground/80"
+            )}
+            strokeWidth={settingsActive ? 2.2 : 1.9}
+          />
+          {!collapsed && (
+            <>
+              <span className="flex-1 truncate text-left">{settingsLabel}</span>
+              {settingsShortcut && (
+                <kbd className="ml-auto shrink-0 font-sans text-[10.5px] font-medium text-muted-foreground/75">
+                  {settingsShortcut}
+                </kbd>
+              )}
+            </>
+          )}
+        </button>
+
+        {onToggleCollapsed && (
           <button
             type="button"
-            onClick={() => onSelectTab("settings")}
-            aria-current={settingsActive ? "page" : undefined}
-            title={
-              collapsed
-                ? `${settingsLabel}${settingsShortcut ? `  ${settingsShortcut}` : ""}`
-                : undefined
-            }
-            className={cn(
-              "group/nav relative flex h-8 w-full items-center gap-2.5 rounded-lg text-[13px] font-medium transition-colors outline-none cursor-pointer",
-              collapsed ? "justify-center px-0" : "px-2.5",
-              settingsActive
-                ? "bg-sidebar-active text-foreground shadow-soft"
-                : "text-sidebar-foreground/70 hover:bg-foreground/[0.05] hover:text-sidebar-foreground"
-            )}
+            onClick={onToggleCollapsed}
+            title={collapsed ? "展开侧栏 (⌘B)" : "收起侧栏 (⌘B)"}
+            aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground cursor-pointer"
           >
-            <Settings
-              className={cn(
-                "h-[17px] w-[17px] shrink-0 transition-colors",
-                settingsActive
-                  ? "text-primary"
-                  : "text-sidebar-foreground/55 group-hover/nav:text-sidebar-foreground/80"
-              )}
-              strokeWidth={settingsActive ? 2.2 : 1.9}
-            />
-            {!collapsed && (
-              <>
-                <span className="flex-1 truncate text-left">{settingsLabel}</span>
-                {settingsShortcut && (
-                  <kbd className="ml-auto shrink-0 font-sans text-[10.5px] font-medium text-muted-foreground/75">
-                    {settingsShortcut}
-                  </kbd>
-                )}
-              </>
-            )}
+            {collapsed ? <PanelLeftOpen className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}
           </button>
-
-          {onOpenActivity && (
-            <button
-              type="button"
-              onClick={onOpenActivity}
-              title={collapsed ? "实时任务  ⌘J" : "实时任务 (⌘J)"}
-              className={cn(
-                "relative flex h-8 w-full items-center gap-2.5 overflow-hidden rounded-lg text-[13px] font-medium transition-colors cursor-pointer",
-                collapsed ? "justify-center px-0" : "px-2.5",
-                activeTaskCount > 0
-                  ? "bg-primary/10 text-primary hover:bg-primary/15"
-                  : "text-sidebar-foreground/70 hover:bg-foreground/[0.05] hover:text-sidebar-foreground"
-              )}
-            >
-              {activeTaskCount > 0 ? (
-                <Spinner className="h-[17px] w-[17px] shrink-0" />
-              ) : (
-                <Activity className="h-[17px] w-[17px] shrink-0 text-sidebar-foreground/55" strokeWidth={1.9} />
-              )}
-              {!collapsed && (
-                <>
-                  <span className="flex-1 truncate text-left">
-                    {activeTaskCount > 0 ? `${activeTaskCount} 个任务进行中` : "实时任务"}
-                  </span>
-                  <kbd className="ml-auto shrink-0 font-sans text-[10.5px] text-muted-foreground/75">⌘J</kbd>
-                </>
-              )}
-              {activeTaskCount > 0 && (
-                <span
-                  className="absolute bottom-0 left-0 h-0.5 bg-primary transition-[width] duration-500"
-                  style={{ width: `${Math.max(4, Math.min(100, activeTaskProgress))}%` }}
-                />
-              )}
-            </button>
-          )}
-        </div>
-
-        <div className={cn("flex items-center gap-1.5", collapsed && "flex-col")}>
-          <ThemeSwitch theme={theme} onChangeTheme={onChangeTheme} collapsed={collapsed} />
-          {onToggleCollapsed && (
-            <button
-              type="button"
-              onClick={onToggleCollapsed}
-              title={collapsed ? "展开侧栏 (⌘B)" : "收起侧栏 (⌘B)"}
-              aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground cursor-pointer"
-            >
-              {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
-            </button>
-          )}
-        </div>
+        )}
       </div>
     </aside>
   );
@@ -382,59 +358,58 @@ function NavBadge({ text, tone }: { text?: string; tone: "muted" | "accent" | "l
   );
 }
 
-const THEMES: { mode: ThemeMode; label: string; icon: typeof Sun }[] = [
-  { mode: "light", label: "浅色", icon: Sun },
-  { mode: "dark", label: "深色", icon: Moon },
-  { mode: "warm", label: "暖白", icon: BookOpen },
-];
+function QueueButton({
+  count,
+  progress,
+  onClick,
+}: {
+  count: number;
+  progress: number;
+  onClick: () => void;
+}) {
+  const running = count > 0;
+  const label = running
+    ? `任务队列：${count} 个进行中（${Math.round(progress)}%）  ⌘J`
+    : "任务队列  ⌘J";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className={cn(
+        "titlebar-no-drag relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-foreground/[0.06] cursor-pointer",
+        running ? "text-primary" : "text-muted-foreground hover:text-foreground"
+      )}
+    >
+      {running ? <Spinner className="h-3.5 w-3.5" /> : <Activity className="h-3.5 w-3.5" />}
+      {running && (
+        <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-[3px] text-[9px] font-semibold leading-none text-primary-foreground tabular-nums ring-2 ring-sidebar">
+          {count > 9 ? "9+" : count}
+        </span>
+      )}
+    </button>
+  );
+}
 
-function ThemeSwitch({
+function ThemeToggle({
   theme,
   onChangeTheme,
-  collapsed,
 }: {
   theme: ThemeMode;
   onChangeTheme: (theme: ThemeMode) => void;
-  collapsed: boolean;
 }) {
-  if (collapsed) {
-    const idx = Math.max(0, THEMES.findIndex((t) => t.mode === theme));
-    const current = THEMES[idx];
-    const next = THEMES[(idx + 1) % THEMES.length];
-    const Icon = current.icon;
-    return (
-      <button
-        type="button"
-        onClick={() => onChangeTheme(next.mode)}
-        title={`外观：${current.label}（点击切换为${next.label}）`}
-        className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground cursor-pointer"
-      >
-        <Icon className="h-3.5 w-3.5" />
-      </button>
-    );
-  }
+  const dark = theme === "dark";
+  const label = dark ? "切换到浅色" : "切换到深色";
   return (
-    <div role="radiogroup" aria-label="外观主题" className="flex flex-1 items-center rounded-lg bg-foreground/[0.05] p-0.5">
-      {THEMES.map((t) => {
-        const Icon = t.icon;
-        const active = theme === t.mode;
-        return (
-          <button
-            key={t.mode}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            title={t.label}
-            onClick={() => onChangeTheme(t.mode)}
-            className={cn(
-              "flex h-6 flex-1 items-center justify-center rounded-md transition-all cursor-pointer",
-              active ? "bg-sidebar-active text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <Icon className="h-3.5 w-3.5" />
-          </button>
-        );
-      })}
-    </div>
+    <button
+      type="button"
+      onClick={() => onChangeTheme(dark ? "light" : "dark")}
+      title={label}
+      aria-label={label}
+      className="titlebar-no-drag flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground cursor-pointer"
+    >
+      {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+    </button>
   );
 }

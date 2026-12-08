@@ -1,5 +1,6 @@
 mod commands;
 mod fs_util;
+mod main_window_state;
 mod models;
 mod tray_bubbles;
 mod tray_clock;
@@ -246,6 +247,9 @@ fn quit_app(app: tauri::AppHandle) {
     tray_clock::shutdown();
     lan_server::shutdown_if_running();
     tweaks::shutdown_keep_awake();
+    if let Some(win) = app.get_webview_window("main") {
+        main_window_state::save_now(&win);
+    }
     app.exit(0);
 }
 
@@ -333,6 +337,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             if let Some(win) = app.get_webview_window("main") {
+                // Size and place it while still hidden, so it does not jump on screen.
+                main_window_state::apply_initial_frame(&win);
                 let _ = win.show();
                 let _ = win.set_focus();
             }
@@ -404,6 +410,9 @@ pub fn run() {
                         tray_clock::shutdown();
                         lan_server::shutdown_if_running();
                         tweaks::shutdown_keep_awake();
+                        if let Some(win) = app.get_webview_window("main") {
+                            main_window_state::save_now(&win);
+                        }
                         app.exit(0);
                     }
                     _ => {}
@@ -435,12 +444,21 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match window.label() {
-            "main" => {
-                if let WindowEvent::CloseRequested { api, .. } = event {
+            "main" => match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    if let Some(win) = window.app_handle().get_webview_window("main") {
+                        main_window_state::save_now(&win);
+                    }
                     let _ = window.hide();
                     api.prevent_close();
                 }
-            }
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                    if let Some(win) = window.app_handle().get_webview_window("main") {
+                        main_window_state::schedule_save(&win);
+                    }
+                }
+                _ => {}
+            },
             "tray" => match event {
                 WindowEvent::Focused(false) => {
                     let _ = window.hide();
@@ -511,11 +529,9 @@ pub fn run() {
             tweaks::set_mac_tweak,
             tweaks::get_keep_awake_status,
             tweaks::set_keep_awake,
-            tweaks::set_screenshot_config,
             tweaks::scan_quarantined_apps,
             tweaks::remove_app_quarantine,
             tweaks::resolve_app_bundle_by_name,
-            tweaks::run_maintenance_action,
             tweaks::open_system_pane,
             google::list_google_accounts,
             google::sync_google_accounts_from_chrome,

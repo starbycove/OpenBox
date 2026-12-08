@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   AlertCircle,
   ArrowUpRight,
-  BookOpen,
   Check,
   CheckCircle2,
   CloudDownload,
@@ -112,22 +111,6 @@ const THEMES: {
       primary: "#3b82f6",
       text: "#f4f4f5",
       muted: "#32323d",
-    },
-  },
-  {
-    id: "warm",
-    name: "暖白",
-    subtitle: "护眼纸张风",
-    desc: "低蓝光羊皮纸底色配陶土橘主色调，长时间阅读与整理软件更护眼。",
-    icon: BookOpen,
-    preview: {
-      bg: "#faf9f5",
-      sidebar: "#f5f4ed",
-      card: "#fffefa",
-      border: "#e5e2d7",
-      primary: "#d97757",
-      text: "#141413",
-      muted: "#ddd9cc",
     },
   },
 ];
@@ -289,7 +272,7 @@ export function SettingsPage({
     <div className="flex h-full flex-col">
       {/* Top Bar with Centered Category Switcher */}
       <header data-tauri-drag-region className="page-header relative justify-between">
-        <h2 className="text-base font-semibold tracking-tight">偏好设置</h2>
+        <h2 className="text-base font-semibold tracking-tight">设置</h2>
 
         <div className="absolute left-1/2 -translate-x-1/2 inline-flex items-center rounded-[10px] bg-foreground/[0.06] p-[3px]">
           {(
@@ -506,7 +489,7 @@ export function SettingsPage({
                   切换后实时生效并自动保存，同时同步到顶部菜单栏快捷面板。
                 </p>
               </div>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {THEMES.map((item) => {
                   const Icon = item.icon;
                   const active = theme === item.id;

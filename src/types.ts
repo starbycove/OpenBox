@@ -180,7 +180,7 @@ export interface InstallTask {
   proxy_url?: string | null;
 }
 
-export type ThemeMode = "light" | "warm" | "dark";
+export type ThemeMode = "light" | "dark";
 
 export type NavTab =
   | "starter"
@@ -238,14 +238,6 @@ export interface QuarantineFixResult {
   app_path: string;
   app_name: string;
   used_admin: boolean;
-  message: string;
-}
-
-export type MaintenanceAction = "flush_dns" | "restart_finder" | "restart_dock";
-
-export interface MaintenanceResult {
-  action: MaintenanceAction | string;
-  ok: boolean;
   message: string;
 }
 

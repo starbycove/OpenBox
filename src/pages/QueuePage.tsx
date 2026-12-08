@@ -185,7 +185,7 @@ export function QueuePage({
           <button
             type="button"
             onClick={onGoProxy}
-            title={`${activeProxyInfo.fullLabel} · 点击前往「代理加速」切换`}
+            title={`${activeProxyInfo.fullLabel} · 点击前往「局域网加速」切换`}
             className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
               activeProxyInfo.kind === "direct"
                 ? "border-border bg-muted/60 text-muted-foreground hover:text-foreground"

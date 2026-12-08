@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
-  CheckCircle2,
   ExternalLink,
   RefreshCw,
   Rocket,
@@ -12,7 +11,6 @@ import { AppIcon } from "@/components/AppIcon";
 import { SourceBadge, resolveAppSource } from "@/components/SourceBadge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { STARTER_PACK_CATEGORIES, STAR_VAULT_APPS } from "@/lib/starVault";
 import { cn } from "@/lib/utils";
@@ -50,6 +48,40 @@ function toAppItem(f: FeaturedApp): AppItem {
   };
 }
 
+const SCAN_CACHE_KEY = "openbox-starter-scan-v1";
+
+/** Last scan result, kept across page visits so reopening renders at once. */
+let memoryScanCache: Record<string, InstalledInfo> | null = null;
+
+function readScanCache(): Record<string, InstalledInfo> | null {
+  if (memoryScanCache) return memoryScanCache;
+  try {
+    const raw = localStorage.getItem(SCAN_CACHE_KEY);
+    if (raw) return JSON.parse(raw) as Record<string, InstalledInfo>;
+  } catch {
+    // ignore a broken cache
+  }
+  return null;
+}
+
+function writeScanCache(map: Record<string, InstalledInfo>) {
+  memoryScanCache = map;
+  try {
+    // Icons are large base64 strings; the disk copy keeps only the status.
+    const slim: Record<string, InstalledInfo> = {};
+    for (const [id, info] of Object.entries(map)) {
+      slim[id] = { ...info, icon_data_url: null };
+    }
+    localStorage.setItem(SCAN_CACHE_KEY, JSON.stringify(slim));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function missingIdsOf(map: Record<string, InstalledInfo>): Set<string> {
+  return new Set(STAR_VAULT_APPS.filter((f) => !map[f.id]?.installed).map((f) => f.id));
+}
+
 export function StarterPackPage({
   embedded = false,
   env,
@@ -59,12 +91,16 @@ export function StarterPackPage({
   onAddAppsBatch,
   onGoEnv,
 }: StarterPackPageProps) {
+  // Render from the last result right away; a fresh scan then runs quietly.
+  const [initialCache] = useState(readScanCache);
   const [installedMap, setInstalledMap] = useState<Record<string, InstalledInfo>>(
-    {}
+    () => initialCache ?? {}
   );
   const [scanning, setScanning] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const didInitSelectionRef = useRef(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() =>
+    initialCache ? missingIdsOf(initialCache) : new Set()
+  );
+  const didInitSelectionRef = useRef(initialCache !== null);
 
   const allAppItems = useMemo(
     () => STAR_VAULT_APPS.map((f) => toAppItem(f)),
@@ -77,20 +113,18 @@ export function StarterPackPage({
     return map;
   }, [allAppItems]);
 
-  const runScan = useCallback(async () => {
+  const runScan = useCallback(async (force = false) => {
     setScanning(true);
     try {
-      const list = await api.scanInstalledApps(allAppItems);
+      const list = await api.scanInstalledApps(allAppItems, force);
       const map: Record<string, InstalledInfo> = {};
       for (const info of list) map[info.id] = info;
       setInstalledMap(map);
+      writeScanCache(map);
 
       if (!didInitSelectionRef.current) {
         didInitSelectionRef.current = true;
-        const missing = STAR_VAULT_APPS.filter(
-          (f) => !map[f.id]?.installed
-        ).map((f) => f.id);
-        setSelectedIds(new Set(missing));
+        setSelectedIds(missingIdsOf(map));
       } else {
         setSelectedIds((prev) => {
           const next = new Set(prev);
@@ -108,7 +142,7 @@ export function StarterPackPage({
   }, [allAppItems]);
 
   useEffect(() => {
-    runScan();
+    void runScan();
   }, [runScan, scanVersion]);
 
   const activeTaskByAppId = useMemo(() => {
@@ -208,9 +242,6 @@ export function StarterPackPage({
     onInstallApps([item]);
   };
 
-  const progressPct =
-    totalCount > 0 ? Math.round((installedCount / totalCount) * 100) : 0;
-
   const actionButtons = (
     <div className="flex shrink-0 flex-wrap items-center gap-2">
       <Button
@@ -218,7 +249,7 @@ export function StarterPackPage({
         variant="ghost"
         className="h-8 text-xs"
         disabled={scanning}
-        onClick={runScan}
+        onClick={() => void runScan(true)}
       >
         <RefreshCw className={cn("h-3.5 w-3.5", scanning && "animate-spin")} />
         {scanning ? "检测中..." : "重新检测"}
@@ -253,42 +284,8 @@ export function StarterPackPage({
 
   const mainContent = (
     <div className="mx-auto max-w-6xl space-y-6">
-      {/* Progress Banner */}
-      <div className="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {missingApps.length === 0 && !scanning ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-            ) : (
-              <Rocket className="h-4 w-4 text-primary" />
-            )}
-            <span className="text-sm font-semibold text-foreground">
-              {missingApps.length === 0 && !scanning
-                ? "初始装机清单已全部就绪"
-                : `装机进度 ${progressPct}%`}
-            </span>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              已装 {installedCount} · 待装 {missingApps.length}
-              {selectedItems.length > 0
-                ? ` · 已选 ${selectedItems.length}`
-                : ""}
-            </span>
-          </div>
-
-          {embedded ? (
-            actionButtons
-          ) : (
-            scanning && (
-              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Spinner className="h-3 w-3" />
-                正在检测本机安装状态...
-              </span>
-            )
-          )}
-        </div>
-
-        <Progress value={progressPct} className="h-1.5" />
-      </div>
+      {/* Embedded mode has no page header, so the actions sit on top. */}
+      {embedded && <div className="flex justify-end">{actionButtons}</div>}
 
           {/* Brew Prerequisite Alert */}
           {env && !env.brew_installed && (
