@@ -58,7 +58,7 @@ fn save_config_to_disk(cfg: &ProxyConfig) -> Result<(), String> {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }
     let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| format!("写入代理配置失败: {e}"))
+    crate::fs_util::atomic_write(&path, json, None).map_err(|e| format!("写入代理配置失败: {e}"))
 }
 
 fn state_lock() -> &'static RwLock<ProxyConfig> {

@@ -883,7 +883,7 @@ export function TrayPopover() {
         <div className="flex items-center justify-between gap-2 border-b border-border/80 px-3.5 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <img
-              src="/app-icon.png"
+              src="/app-icon-64.png"
               alt="OpenBox"
               draggable={false}
               className="h-5 w-5 shrink-0 rounded-[5px] object-contain"

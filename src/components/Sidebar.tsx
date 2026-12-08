@@ -103,7 +103,7 @@ export function Sidebar({
           className="flex shrink-0 items-center justify-center px-3 pb-2.5"
         >
           <img
-            src="/app-icon.png"
+            src="/app-icon-64.png"
             alt="OpenBox"
             draggable={false}
             className="pointer-events-none h-[22px] w-[22px] shrink-0 rounded-[5px] object-contain"
@@ -115,7 +115,7 @@ export function Sidebar({
           className="flex shrink-0 items-center gap-2 px-3.5 pb-2.5"
         >
           <img
-            src="/app-icon.png"
+            src="/app-icon-64.png"
             alt="OpenBox"
             draggable={false}
             className="pointer-events-none h-[22px] w-[22px] shrink-0 rounded-[5px] object-contain"

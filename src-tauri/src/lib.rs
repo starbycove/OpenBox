@@ -1,4 +1,5 @@
 mod commands;
+mod fs_util;
 mod models;
 mod tray_bubbles;
 mod tray_clock;

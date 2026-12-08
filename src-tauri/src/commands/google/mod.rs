@@ -23,19 +23,32 @@ use storage::{
 };
 use totp::{get_totp_codes_impl, TotpCodeView};
 
+/// These commands touch the disk, spawn `security`/Chrome processes or scan
+/// profile folders synchronously. Run them on tokio's blocking pool so they
+/// don't stall the async worker threads that serve other IPC calls.
+async fn run_blocking<T, F>(f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("后台任务异常退出: {e}"))?
+}
+
 #[tauri::command]
 pub async fn list_google_accounts() -> Result<Vec<GoogleAccountView>, String> {
-    list_google_accounts_impl()
+    run_blocking(list_google_accounts_impl).await
 }
 
 #[tauri::command]
 pub async fn sync_google_accounts_from_chrome() -> Result<ChromeSyncResult, String> {
-    sync_google_accounts_from_chrome_impl()
+    run_blocking(sync_google_accounts_from_chrome_impl).await
 }
 
 #[tauri::command]
 pub async fn sync_google_accounts_from_chrome_path(path: String) -> Result<ChromeSyncResult, String> {
-    sync_google_accounts_from_chrome_path_impl(&path)
+    run_blocking(move || sync_google_accounts_from_chrome_path_impl(&path)).await
 }
 
 #[tauri::command]
@@ -47,34 +60,34 @@ pub async fn get_chrome_picker_default_dir() -> Result<String, String> {
 pub async fn save_google_account(
     input: SaveGoogleAccountInput,
 ) -> Result<GoogleAccountView, String> {
-    save_google_account_impl(input)
+    run_blocking(move || save_google_account_impl(input)).await
 }
 
 #[tauri::command]
 pub async fn delete_google_account(id: String) -> Result<(), String> {
-    delete_google_account_impl(&id)
+    run_blocking(move || delete_google_account_impl(&id)).await
 }
 
 #[tauri::command]
 pub async fn reorder_google_accounts(
     ordered_ids: Vec<String>,
 ) -> Result<Vec<GoogleAccountView>, String> {
-    reorder_google_accounts_impl(ordered_ids)
+    run_blocking(move || reorder_google_accounts_impl(ordered_ids)).await
 }
 
 #[tauri::command]
 pub async fn scan_chrome_profiles() -> Result<Vec<ChromeProfileInfo>, String> {
-    scan_chrome_profiles_impl()
+    run_blocking(scan_chrome_profiles_impl).await
 }
 
 #[tauri::command]
 pub async fn open_in_chrome_profile(profile_dir: String, url: String) -> Result<(), String> {
-    open_in_chrome_profile_impl(&profile_dir, &url)
+    run_blocking(move || open_in_chrome_profile_impl(&profile_dir, &url)).await
 }
 
 #[tauri::command]
 pub async fn get_totp_codes() -> Result<Vec<TotpCodeView>, String> {
-    get_totp_codes_impl()
+    run_blocking(get_totp_codes_impl).await
 }
 
 #[tauri::command]
@@ -106,7 +119,7 @@ pub async fn fetch_google_calendars(days_ahead: Option<i64>) -> Result<CalendarF
 
 #[tauri::command]
 pub async fn scan_google_drives() -> Result<Vec<LocalGoogleDrive>, String> {
-    Ok(scan_google_drives_impl())
+    run_blocking(|| Ok(scan_google_drives_impl())).await
 }
 
 #[tauri::command]

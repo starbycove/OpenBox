@@ -615,8 +615,9 @@ fn parse_semver(v: &str) -> (u32, u32, u32) {
 }
 
 #[tauri::command]
-pub async fn check_app_update() -> Result<UpdateCheckResult, String> {
-    let current = env!("CARGO_PKG_VERSION").to_string();
+pub async fn check_app_update(app: AppHandle) -> Result<UpdateCheckResult, String> {
+    // Version comes from tauri.conf.json, which reads package.json: the single source of truth.
+    let current = app.package_info().version.to_string();
     let client = crate::commands::proxy::build_http_client(Duration::from_secs(12))
         .map_err(|e| e.to_string())?;
 

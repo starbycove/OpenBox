@@ -955,8 +955,11 @@
       return false;
     }
 
+    // Copied links are opened on other devices that lack our cookie, so they carry the access token.
     function absFileUrl(href) {
-      return new URL(href, window.location.href).href;
+      const url = new URL(href, window.location.href);
+      if (DATA.access_token) url.searchParams.set("t", DATA.access_token);
+      return url.href;
     }
 
     function formatBytes(bytes) {

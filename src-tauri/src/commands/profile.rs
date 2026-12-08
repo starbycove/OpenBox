@@ -312,7 +312,7 @@ pub async fn save_profile(mut profile: OpenBoxProfile) -> Result<OpenBoxProfile,
     }
     let json = serde_json::to_string_pretty(&profile)
         .map_err(|e| format!("序列化配置失败: {e}"))?;
-    std::fs::write(&path, json).map_err(|e| format!("保存配置失败: {e}"))?;
+    crate::fs_util::atomic_write(&path, json, None).map_err(|e| format!("保存配置失败: {e}"))?;
     Ok(profile)
 }
 

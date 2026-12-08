@@ -490,7 +490,7 @@ export function TrayClockSettingsCard({
                   </span>
                 )}
                 <img
-                  src="/app-icon.png"
+                  src="/app-icon-64.png"
                   alt="OpenBox"
                   draggable={false}
                   className="h-3.5 w-3.5 shrink-0 rounded-[3px] object-contain"

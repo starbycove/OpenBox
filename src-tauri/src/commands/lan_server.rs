@@ -22,6 +22,7 @@ const MAX_RECENT_LOGS: usize = 120;
 const MAX_NOTES: usize = 50;
 const STREAM_CHUNK_SIZE: usize = 64 * 1024;
 const WEB_UI_TEMPLATE: &str = include_str!("lan_web_ui.html");
+const UNAUTHORIZED_HTML: &str = "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>需要访问码</title></head><body style=\"font-family:-apple-system,sans-serif;max-width:480px;margin:15vh auto;padding:0 24px;color:#333\"><h2>需要访问码</h2><p>请扫描 OpenBox 中显示的二维码，或使用其中显示的完整链接（含 <code>?t=</code> 访问码）打开。</p></body></html>";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LanServerConfig {
@@ -92,6 +93,9 @@ struct ServerRuntime {
     notes: VecDeque<LanNoteItem>,
     shutdown_tx: Option<watch::Sender<bool>>,
     accept_handle: Option<JoinHandle<()>>,
+    /// Random per-start access token. Every HTTP request must carry it, either
+    /// as `?t=<token>` or via the cookie set after the first visit.
+    access_token: Option<String>,
 }
 
 impl ServerRuntime {
@@ -109,6 +113,7 @@ impl ServerRuntime {
             notes: VecDeque::with_capacity(MAX_NOTES),
             shutdown_tx: None,
             accept_handle: None,
+            access_token: None,
         }
     }
 
@@ -155,7 +160,7 @@ fn save_config_to_disk(cfg: &LanServerConfig) -> Result<(), String> {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }
     let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| format!("保存局域网服务器配置失败: {e}"))
+    crate::fs_util::atomic_write(&path, json, None).map_err(|e| format!("保存局域网服务器配置失败: {e}"))
 }
 
 fn runtime_state() -> &'static Arc<RwLock<ServerRuntime>> {
@@ -212,6 +217,7 @@ async fn stop_running_server_internal() {
         guard.urls.clear();
         guard.primary_url = None;
         guard.started_at = None;
+        guard.access_token = None;
         (guard.shutdown_tx.take(), guard.accept_handle.take())
     };
 
@@ -223,18 +229,42 @@ async fn stop_running_server_internal() {
     }
 }
 
-async fn build_access_urls(port: u16) -> (Vec<String>, Option<String>) {
+async fn build_access_urls(port: u16, token: &str) -> (Vec<String>, Option<String>) {
     let lan_ips = detect_local_lan_ipv4s().await;
     let mut urls: Vec<String> = lan_ips
         .into_iter()
-        .map(|ip| format!("http://{ip}:{port}"))
+        .map(|ip| format!("http://{ip}:{port}/?t={token}"))
         .collect();
-    let primary = urls
-        .first()
-        .cloned()
-        .or_else(|| Some(format!("http://127.0.0.1:{port}")));
-    urls.push(format!("http://127.0.0.1:{port}"));
+    let local = format!("http://127.0.0.1:{port}/?t={token}");
+    let primary = urls.first().cloned().or_else(|| Some(local.clone()));
+    urls.push(local);
     (urls, primary)
+}
+
+fn generate_access_token() -> Result<String, String> {
+    use ring::rand::SecureRandom;
+    let mut bytes = [0u8; 12];
+    ring::rand::SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| "生成访问码失败".to_string())?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn token_cookie_name(port: u16) -> String {
+    format!("openbox_lan_t_{port}")
+}
+
+fn tokens_match(expected: &str, provided: &str) -> bool {
+    // Constant-time comparison so the token can't be guessed byte by byte from response timing.
+    let (a, b) = (expected.as_bytes(), provided.as_bytes());
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn cookie_value<'a>(headers: &'a HashMap<String, String>, name: &str) -> Option<&'a str> {
+    headers.get("cookie")?.split(';').find_map(|pair| {
+        let (k, v) = pair.trim().split_once('=')?;
+        (k == name).then_some(v)
+    })
 }
 
 #[tauri::command]
@@ -244,8 +274,12 @@ pub async fn get_lan_server_status() -> Result<LanServerStatus, String> {
         .map_err(|e| e.to_string())?
         .snapshot();
 
-    if snapshot.running {
-        let (urls, primary_url) = build_access_urls(snapshot.port).await;
+    let token = runtime_state()
+        .read()
+        .ok()
+        .and_then(|g| g.access_token.clone());
+    if let (true, Some(token)) = (snapshot.running, token) {
+        let (urls, primary_url) = build_access_urls(snapshot.port, &token).await;
         if let Ok(mut guard) = runtime_state().write() {
             if guard.running {
                 guard.urls = urls.clone();
@@ -327,10 +361,12 @@ pub async fn start_lan_server(
         }
     })?;
 
-    let (urls, primary_url) = build_access_urls(port).await;
+    let access_token = generate_access_token()?;
+    let (urls, primary_url) = build_access_urls(port, &access_token).await;
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
 
     let canonical_for_loop = canonical_root.clone();
+    let token_for_loop: Arc<str> = Arc::from(access_token.as_str());
     let app_for_loop = app.clone();
     let accept_handle = tokio::spawn(async move {
         loop {
@@ -345,8 +381,9 @@ pub async fn start_lan_server(
                         Ok((stream, peer_addr)) => {
                             let root = canonical_for_loop.clone();
                             let app_handle = app_for_loop.clone();
+                            let token = token_for_loop.clone();
                             tokio::spawn(async move {
-                                handle_connection(stream, peer_addr, root, app_handle).await;
+                                handle_connection(stream, peer_addr, root, token, port, app_handle).await;
                             });
                         }
                         Err(_) => {
@@ -378,6 +415,7 @@ pub async fn start_lan_server(
         guard.recent_logs.clear();
         guard.shutdown_tx = Some(shutdown_tx);
         guard.accept_handle = Some(accept_handle);
+        guard.access_token = Some(access_token);
         guard.snapshot()
     };
 
@@ -568,6 +606,8 @@ async fn handle_connection(
     mut stream: TcpStream,
     peer_addr: SocketAddr,
     canonical_root: PathBuf,
+    access_token: Arc<str>,
+    port: u16,
     app: AppHandle,
 ) {
     let client_ip = peer_addr.ip().to_string();
@@ -595,6 +635,40 @@ async fn handle_connection(
 
     if req.method == "OPTIONS" {
         let resp = "HTTP/1.1 204 No Content\r\nAllow: GET, HEAD, POST, OPTIONS\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let _ = stream.write_all(resp.as_bytes()).await;
+        return;
+    }
+
+    // Access control: every request needs the per-start token, from `?t=` or the cookie.
+    let cookie_name = token_cookie_name(port);
+    let cookie_ok = cookie_value(&req.headers, &cookie_name)
+        .map(|v| tokens_match(&access_token, v))
+        .unwrap_or(false);
+    let query_ok = req
+        .query
+        .get("t")
+        .map(|v| tokens_match(&access_token, v))
+        .unwrap_or(false);
+    if !cookie_ok && !query_ok {
+        let _ = write_simple_response(
+            &mut stream,
+            401,
+            "text/html; charset=utf-8",
+            UNAUTHORIZED_HTML,
+            req.method == "HEAD",
+        )
+        .await;
+        if decoded_path != "/favicon.ico" {
+            record_log(&app, &client_ip, &req.method, &decoded_path, 401, Some("缺少或错误的访问码".to_string()));
+        }
+        return;
+    }
+    // First visit with a valid `?t=` on a page: store the cookie and drop the token from the URL.
+    if query_ok && !cookie_ok && req.method == "GET" && decoded_path.ends_with('/') {
+        let location = percent_encode_path(&decoded_path);
+        let resp = format!(
+            "HTTP/1.1 302 Found\r\nLocation: {location}\r\nSet-Cookie: {cookie_name}={access_token}; Path=/; HttpOnly; SameSite=Lax\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
         let _ = stream.write_all(resp.as_bytes()).await;
         return;
     }
@@ -717,7 +791,7 @@ async fn handle_connection(
             }
         }
 
-        match render_directory_html(&resolved, &decoded_path, show_hidden, allow_upload).await {
+        match render_directory_html(&resolved, &decoded_path, show_hidden, allow_upload, &access_token).await {
             Ok(html) => {
                 let _ = write_simple_response(
                     &mut stream,
@@ -1501,6 +1575,7 @@ struct DirectoryPageData {
     allow_upload: bool,
     show_hidden: bool,
     note_count: usize,
+    access_token: String,
     entries: Vec<WebDirEntry>,
 }
 
@@ -1509,6 +1584,7 @@ async fn render_directory_html(
     url_path: &str,
     show_hidden: bool,
     allow_upload: bool,
+    access_token: &str,
 ) -> Result<String, String> {
     let mut rd = fs::read_dir(dir_path)
         .await
@@ -1573,6 +1649,7 @@ async fn render_directory_html(
         allow_upload,
         show_hidden,
         note_count,
+        access_token: access_token.to_string(),
         entries,
     };
 
@@ -1588,6 +1665,26 @@ async fn render_directory_html(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_access_token_helpers() {
+        let t = generate_access_token().unwrap();
+        assert_eq!(t.len(), 24);
+        assert!(t.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(t, generate_access_token().unwrap());
+
+        assert!(tokens_match(&t, &t));
+        assert!(!tokens_match(&t, &t[..23]));
+        assert!(!tokens_match(&t, ""));
+
+        let mut headers = HashMap::new();
+        headers.insert(
+            "cookie".to_string(),
+            format!("foo=1; openbox_lan_t_8080={t}; bar=2"),
+        );
+        assert_eq!(cookie_value(&headers, "openbox_lan_t_8080"), Some(t.as_str()));
+        assert_eq!(cookie_value(&headers, "openbox_lan_t_9090"), None);
+    }
 
     #[test]
     fn test_percent_decode_utf8() {

@@ -11,7 +11,6 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
@@ -315,7 +314,7 @@ pub fn save_accounts(accounts: &[GoogleAccountRecord]) -> Result<(), String> {
     }
     let json = serde_json::to_string_pretty(accounts)
         .map_err(|e| format!("序列化账号台账失败: {e}"))?;
-    std::fs::write(&path, json).map_err(|e| format!("写入账号台账失败: {e}"))?;
+    crate::fs_util::atomic_write(&path, json, None).map_err(|e| format!("写入账号台账失败: {e}"))?;
     Ok(())
 }
 
@@ -344,8 +343,8 @@ pub fn save_secrets(secrets: &HashMap<String, AccountSecret>) -> Result<(), Stri
     let plain =
         serde_json::to_vec(secrets).map_err(|e| format!("序列化加密保险箱失败: {e}"))?;
     let encrypted = encrypt_bytes(&key, &plain)?;
-    std::fs::write(&path, encrypted).map_err(|e| format!("写入加密保险箱失败: {e}"))?;
-    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    crate::fs_util::atomic_write(&path, encrypted, Some(0o600))
+        .map_err(|e| format!("写入加密保险箱失败: {e}"))?;
     Ok(())
 }
 

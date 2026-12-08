@@ -217,6 +217,8 @@ export function GoogleAccountsPage({
   } | null>(null);
 
   const [totpMap, setTotpMap] = useState<Record<string, TotpCodeView>>({});
+  const totpMapRef = useRef(totpMap);
+  totpMapRef.current = totpMap;
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
@@ -282,19 +284,14 @@ export function GoogleAccountsPage({
   useEffect(() => {
     if (!hasAnyTotp) return;
     const timer = window.setInterval(() => {
-      let needRefresh = false;
+      // Decide on the refresh from the current state, outside the updater:
+      // updaters must stay pure (StrictMode runs them twice, React may defer them).
+      const current = totpMapRef.current;
+      const needRefresh = Object.values(current).some((item) => item.remaining_seconds <= 1);
       setTotpMap((prev) => {
         const next: Record<string, TotpCodeView> = {};
         for (const [id, item] of Object.entries(prev)) {
-          if (item.remaining_seconds <= 1) {
-            needRefresh = true;
-            next[id] = { ...item, remaining_seconds: 0 };
-          } else {
-            next[id] = {
-              ...item,
-              remaining_seconds: item.remaining_seconds - 1,
-            };
-          }
+          next[id] = { ...item, remaining_seconds: Math.max(0, item.remaining_seconds - 1) };
         }
         return next;
       });
