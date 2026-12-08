@@ -1,6 +1,6 @@
 [package]
 name = "openbox"
-version = "0.0.12"
+version = "0.0.13"
 description = "OpenBox — macOS 软件中心与装机助手"
 authors = ["starbycove"]
 edition = "2021"

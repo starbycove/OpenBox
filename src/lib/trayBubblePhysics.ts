@@ -8,6 +8,15 @@ export const BUBBLE_MAX_TILT_DEG = 15;
 const MAX_DRAG_LEASH_PX = 64;
 const COLLISION_MIN_GAP_PX = 3;
 const COLLISION_RESTITUTION = 0.42;
+const LAUNCH_INSET_PX = 20;
+const LAUNCH_KICK_PX_PER_SEC = 260;
+const LAUNCH_FADE_SEC = 0.12;
+
+function outwardNormal(side: BubbleAnchorPoint["side"]): { nx: number; ny: number } {
+  if (side === "left") return { nx: -1, ny: 0 };
+  if (side === "right") return { nx: 1, ny: 0 };
+  return { nx: 0, ny: 1 };
+}
 
 export interface BubbleBody {
   id: string;
@@ -137,6 +146,7 @@ export class TrayBubblePhysicsWorld {
     if (!body) return;
     body.launched = true;
     body.opacity = 1;
+    body.launchElapsedSec = Math.max(body.launchElapsedSec, LAUNCH_FADE_SEC);
     body.dragging = true;
     this.moveDrag(id, stageX, stageY);
   }
@@ -166,20 +176,17 @@ export class TrayBubblePhysicsWorld {
   private launchBody(body: BubbleBody): void {
     body.launched = true;
     body.launchElapsedSec = 0;
-    body.x = this.originX;
-    body.y = this.originY;
 
-    const dx = body.anchor.x - this.originX;
-    const dy = body.anchor.y - this.originY;
-    const dist = Math.max(1, Math.hypot(dx, dy));
-    const nx = dx / dist;
-    const ny = dy / dist;
-
-    // Elastic initial launch impulse with natural downward gravity arc
-    body.vx = nx * Math.min(480, dist * 2.1);
-    body.vy = ny * Math.min(420, dist * 1.6) + 220;
-    body.scale = 0.62;
-    body.opacity = 1;
+    // Pop out right next to its own slot (just inside the panel edge) instead of
+    // flying in from the avatar, so bubbles visibly appear one by one in U order:
+    // left column top -> bottom, bottom row left -> right, right column bottom -> top.
+    const { nx, ny } = outwardNormal(body.anchor.side);
+    body.x = body.anchor.x - nx * LAUNCH_INSET_PX;
+    body.y = body.anchor.y - ny * LAUNCH_INSET_PX;
+    body.vx = nx * LAUNCH_KICK_PX_PER_SEC;
+    body.vy = ny * LAUNCH_KICK_PX_PER_SEC;
+    body.scale = 0.2;
+    body.opacity = 0;
     this.callbacks.onLaunch?.(body);
   }
 
@@ -221,6 +228,7 @@ export class TrayBubblePhysicsWorld {
       }
 
       b.launchElapsedSec += dt;
+      b.opacity = Math.min(1, b.launchElapsedSec / LAUNCH_FADE_SEC);
 
       if (b.dragging) {
         const prevX = b.x;
@@ -239,10 +247,9 @@ export class TrayBubblePhysicsWorld {
       const isHovered = this.hoveredId === b.id;
       const stiffness = isHovered ? 460 : 210;
       const damping = isHovered ? 44 : 15.5;
-      const gravityPulse = isHovered ? 0 : 520 * Math.exp(-b.launchElapsedSec / 0.11);
 
       const ax = (b.anchor.x - b.x) * stiffness - b.vx * damping;
-      const ay = (b.anchor.y - b.y) * stiffness - b.vy * damping + gravityPulse;
+      const ay = (b.anchor.y - b.y) * stiffness - b.vy * damping;
 
       b.vx += ax * dt;
       b.vy += ay * dt;

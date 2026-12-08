@@ -177,6 +177,63 @@ function buildRingAnchors(params: {
   return out;
 }
 
+const PACKED_GAP_PX = 8;
+
+/**
+ * Packs bubbles shoulder to shoulder along one continuous U chain that starts at
+ * the card's top-left corner: down the left side, along the bottom row left to
+ * right, then up the right side. Bubbles fill the chain in order, so there are
+ * no empty slots between them. Returns null when they don't fit on one chain.
+ */
+function buildPackedUAnchors(params: {
+  count: number;
+  cardRect: TrayRect;
+  centerOffset: number;
+  diameter: number;
+  iconSize: number;
+}): { anchors: BubbleAnchorPoint[]; counts: OrbitRingCounts } | null {
+  const { count, cardRect, centerOffset, diameter, iconSize } = params;
+  const counts: OrbitRingCounts = { left: 0, bottom: 0, right: 0 };
+  if (count <= 0) return { anchors: [], counts };
+
+  const round = (v: number) => Math.round(v * 10) / 10;
+  const radius = diameter / 2;
+  const pitch = diameter + PACKED_GAP_PX;
+  const leftX = cardRect.x - centerOffset;
+  const rightX = cardRect.x + cardRect.width + centerOffset;
+  const bottomY = cardRect.y + cardRect.height + centerOffset;
+  const topY = cardRect.y + radius; // first bubble's top lines up with the card's top
+
+  // Side columns: evenly spaced from the top down to just above the corner.
+  const sideIntervals = Math.max(1, Math.floor((bottomY - topY) / pitch));
+  const sideStep = (bottomY - topY) / sideIntervals;
+  // Bottom row: corner to corner, both corners included.
+  const bottomIntervals = Math.max(1, Math.floor((rightX - leftX) / pitch));
+  const bottomStep = (rightX - leftX) / bottomIntervals;
+
+  const slots: { side: OrbitSide; x: number; y: number }[] = [];
+  for (let i = 0; i < sideIntervals; i++) slots.push({ side: "left", x: leftX, y: topY + i * sideStep });
+  for (let i = 0; i <= bottomIntervals; i++) slots.push({ side: "bottom", x: leftX + i * bottomStep, y: bottomY });
+  for (let i = sideIntervals - 1; i >= 0; i--) slots.push({ side: "right", x: rightX, y: topY + i * sideStep });
+
+  if (count > slots.length) return null;
+
+  const anchors: BubbleAnchorPoint[] = slots.slice(0, count).map((slot, seq) => {
+    counts[slot.side] += 1;
+    return {
+      index: seq,
+      launchOrder: seq,
+      ring: 0,
+      side: slot.side,
+      x: round(slot.x),
+      y: round(slot.y),
+      diameter,
+      iconSize,
+    };
+  });
+  return { anchors, counts };
+}
+
 export function computeTrayBubbleLayout(
   count: number,
   cardHeight: number
@@ -186,7 +243,7 @@ export function computeTrayBubbleLayout(
   const diameter = getBubbleDiameter(safeCount);
   const iconSize = getBubbleIconSize(diameter);
   const radius = diameter / 2;
-  const distribution = computeOrbitDistribution(safeCount);
+  let distribution = computeOrbitDistribution(safeCount);
 
   const stageWidth = TRAY_STAGE_WIDTH;
   const stageHeight = TRAY_STAGE_TOP_PADDING + safeCardHeight + TRAY_STAGE_BOTTOM_PADDING;
@@ -201,8 +258,19 @@ export function computeTrayBubbleLayout(
   const innerCenterOffset = innerEdgeGap + radius;
   const outerCenterOffset = innerCenterOffset + diameter + 8;
 
-  const anchors: BubbleAnchorPoint[] = [];
-  if (safeCount > 0) {
+  const packed = buildPackedUAnchors({
+    count: safeCount,
+    cardRect,
+    centerOffset: 16 + radius,
+    diameter,
+    iconSize,
+  });
+  if (packed) {
+    distribution = { ringMode: "single", inner: packed.counts, outer: null };
+  }
+
+  const anchors: BubbleAnchorPoint[] = packed ? packed.anchors : [];
+  if (!packed && safeCount > 0) {
     anchors.push(
       ...buildRingAnchors({
         counts: distribution.inner,
