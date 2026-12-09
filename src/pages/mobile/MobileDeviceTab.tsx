@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  Globe,
+  KeyRound,
   Laptop,
   Link2Off,
   QrCode,
@@ -24,15 +26,23 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import type { MobileMacStatus, PairedMacView } from "@/types";
+import type {
+  MobileAccountSyncResult,
+  MobileMacStatus,
+  MobileSyncState,
+  PairedMacView,
+  ProxyConfig,
+} from "@/types";
 
 interface MobileDeviceTabProps {
   pairedMac: PairedMacView | null;
   macStatus: MobileMacStatus | null;
   checkingStatus: boolean;
+  syncVersion: number;
   onPaired: (mac: PairedMacView) => void;
   onUnpaired: () => void;
   onRefreshStatus: () => void;
+  onAccountsSynced: () => void;
 }
 
 function formatTime(iso: string | null | undefined): string {
@@ -51,9 +61,11 @@ export function MobileDeviceTab({
   pairedMac,
   macStatus,
   checkingStatus,
+  syncVersion,
   onPaired,
   onUnpaired,
   onRefreshStatus,
+  onAccountsSynced,
 }: MobileDeviceTabProps) {
   const [deviceName, setDeviceName] = useState("Android 手机");
   const [manualUri, setManualUri] = useState("");
@@ -61,10 +73,48 @@ export function MobileDeviceTab({
   const [scanning, setScanning] = useState(false);
   const [pairing, setPairing] = useState(false);
   const [unpairing, setUnpairing] = useState(false);
+
+  // Account sync state
+  const [syncState, setSyncState] = useState<MobileSyncState | null>(null);
+  const [showSyncPanel, setShowSyncPanel] = useState(false);
+  const [syncCodeInput, setSyncCodeInput] = useState("");
+  const [manualSyncUri, setManualSyncUri] = useState("");
+  const [showManualSync, setShowManualSync] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [scanningSyncQr, setScanningSyncQr] = useState(false);
+
+  // Mobile proxy config (for Gmail IMAP & Calendar .ics on restricted Wi-Fi)
+  const [showProxyCard, setShowProxyCard] = useState(false);
+  const [proxyConfig, setProxyConfig] = useState<ProxyConfig>({
+    enabled: false,
+    url: null,
+  });
+  const [proxyUrlDraft, setProxyUrlDraft] = useState("");
+  const [proxySaving, setProxySaving] = useState(false);
+  const [proxyTesting, setProxyTesting] = useState(false);
+
   const [feedback, setFeedback] = useState<{
     type: "success" | "destructive" | "info";
     text: string;
   } | null>(null);
+
+  const loadSyncAndProxyState = useCallback(async () => {
+    try {
+      const [s, p] = await Promise.all([
+        api.mobileGetSyncState(),
+        api.getProxyConfig(),
+      ]);
+      setSyncState(s);
+      setProxyConfig(p);
+      setProxyUrlDraft(p.url || "");
+    } catch {
+      // ignore initial read errors
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSyncAndProxyState();
+  }, [loadSyncAndProxyState, syncVersion, pairedMac?.device_id]);
 
   const performPair = async (payload: string) => {
     const trimmed = payload.trim();
@@ -81,11 +131,16 @@ export function MobileDeviceTab({
       );
       setManualUri("");
       setShowManual(false);
+      const syncHint =
+        mac.last_synced_at !== null
+          ? `，并已完成初始账号加密同步（${mac.synced_account_count ?? 0} 个账号）`
+          : "";
       setFeedback({
         type: "success",
-        text: `已与「${mac.mac_name}」建立长期配对信任`,
+        text: `已与「${mac.mac_name}」建立长期配对信任${syncHint}`,
       });
       onPaired(mac);
+      onAccountsSynced();
     } catch (e) {
       setFeedback({ type: "destructive", text: String(e) });
     } finally {
@@ -134,6 +189,102 @@ export function MobileDeviceTab({
     }
   };
 
+  const applySyncSuccess = (res: MobileAccountSyncResult) => {
+    setSyncCodeInput("");
+    setManualSyncUri("");
+    setShowManualSync(false);
+    setShowSyncPanel(false);
+    setFeedback({
+      type: "success",
+      text: `已从「${res.mac_name}」完成端到端加密同步：共 ${res.account_count} 个账号（2FA ${res.totp_count} · Gmail ${res.imap_count} · 日历 ${res.calendar_count}），已换用本机 Keystore 重新加密存储`,
+    });
+    onAccountsSynced();
+    onRefreshStatus();
+  };
+
+  const performSyncByQr = async (payload: string) => {
+    const trimmed = payload.trim();
+    if (!trimmed) {
+      setFeedback({
+        type: "destructive",
+        text: "请粘贴 Mac 上生成的 openbox://sync?... 同步串",
+      });
+      return;
+    }
+    setSyncing(true);
+    setFeedback(null);
+    try {
+      const res = await api.mobileSyncAccountsByQr(trimmed);
+      applySyncSuccess(res);
+    } catch (e) {
+      setFeedback({ type: "destructive", text: String(e) });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleScanSyncQr = async () => {
+    setScanningSyncQr(true);
+    setFeedback(null);
+    try {
+      const scanner = await import("@tauri-apps/plugin-barcode-scanner");
+      let perm = await scanner.checkPermissions();
+      if (perm !== "granted") {
+        perm = await scanner.requestPermissions();
+      }
+      if (perm !== "granted") {
+        setFeedback({
+          type: "destructive",
+          text: "未授予相机权限，请输入 Mac 上显示的 6 位一次性同步确认码，或粘贴同步串",
+        });
+        setShowManualSync(true);
+        return;
+      }
+
+      const result = await scanner.scan({
+        windowed: false,
+        formats: [scanner.Format.QRCode],
+      });
+      if (result?.content) {
+        await performSyncByQr(result.content);
+      }
+    } catch (e) {
+      const msg = String(e);
+      if (msg.toLowerCase().includes("cancel")) {
+        setFeedback({ type: "info", text: "已取消扫描同步码" });
+      } else {
+        setFeedback({
+          type: "destructive",
+          text: `扫码不可用（${msg}），可直接使用 6 位确认码或手动粘贴同步串`,
+        });
+        setShowManualSync(true);
+      }
+    } finally {
+      setScanningSyncQr(false);
+    }
+  };
+
+  const handleSyncByCode = async () => {
+    const cleaned = syncCodeInput.replace(/\D/g, "");
+    if (cleaned.length !== 6) {
+      setFeedback({
+        type: "destructive",
+        text: "请输入 Mac「已配对设备 → 同步账号」中显示的 6 位数字确认码",
+      });
+      return;
+    }
+    setSyncing(true);
+    setFeedback(null);
+    try {
+      const res = await api.mobileSyncAccountsByCode(cleaned);
+      applySyncSuccess(res);
+    } catch (e) {
+      setFeedback({ type: "destructive", text: String(e) });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const handleUnpair = async () => {
     setUnpairing(true);
     setFeedback(null);
@@ -147,6 +298,64 @@ export function MobileDeviceTab({
       setUnpairing(false);
     }
   };
+
+  const handleSaveProxy = async (enabled: boolean) => {
+    setProxySaving(true);
+    setFeedback(null);
+    try {
+      const next = await api.setProxyConfig(
+        enabled,
+        proxyUrlDraft.trim() || null
+      );
+      setProxyConfig(next);
+      setProxyUrlDraft(next.url || "");
+      setFeedback({
+        type: "success",
+        text: next.enabled
+          ? `已启用代理通道：${next.url}`
+          : "已切换为手机直连模式",
+      });
+    } catch (e) {
+      setFeedback({ type: "destructive", text: `保存代理配置失败: ${String(e)}` });
+    } finally {
+      setProxySaving(false);
+    }
+  };
+
+  const handleTestProxy = async () => {
+    const target = proxyUrlDraft.trim();
+    if (!target) {
+      setFeedback({
+        type: "destructive",
+        text: "请先输入代理地址，例如 http://192.168.1.10:7897",
+      });
+      return;
+    }
+    setProxyTesting(true);
+    setFeedback(null);
+    try {
+      const res = await api.testProxy(target);
+      if (res.ok) {
+        setFeedback({
+          type: "success",
+          text: `代理连通正常（延迟 ${res.latency_ms ?? 0} ms）`,
+        });
+      } else {
+        setFeedback({
+          type: "destructive",
+          text: `代理测试失败：${res.error || "无法连接"}`,
+        });
+      }
+    } catch (e) {
+      setFeedback({ type: "destructive", text: `代理测试失败: ${String(e)}` });
+    } finally {
+      setProxyTesting(false);
+    }
+  };
+
+  const lastSyncedText = formatTime(
+    syncState?.last_synced_at ?? pairedMac?.last_synced_at
+  );
 
   return (
     <div className="space-y-4">
@@ -165,144 +374,269 @@ export function MobileDeviceTab({
 
       {/* 已配对 Mac 状态卡 */}
       {pairedMac ? (
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <Laptop className="h-5 w-5" />
+        <>
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                    <Laptop className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <CardTitle className="truncate text-sm">
+                      {macStatus?.mac_name || pairedMac.mac_name}
+                    </CardTitle>
+                    <CardDescription className="font-mono text-[11px]">
+                      {pairedMac.host}:{pairedMac.port}
+                    </CardDescription>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <CardTitle className="truncate text-sm">
-                    {macStatus?.mac_name || pairedMac.mac_name}
-                  </CardTitle>
-                  <CardDescription className="font-mono text-[11px]">
-                    {pairedMac.host}:{pairedMac.port}
-                  </CardDescription>
-                </div>
+                {checkingStatus ? (
+                  <Badge variant="secondary" className="gap-1">
+                    <Spinner className="h-3 w-3" />
+                    检测中
+                  </Badge>
+                ) : macStatus?.revoked ? (
+                  <Badge variant="destructive" className="gap-1">
+                    <ShieldAlert className="h-3 w-3" />
+                    授权已撤销
+                  </Badge>
+                ) : macStatus?.reachable ? (
+                  <Badge variant="success" className="gap-1">
+                    <Wifi className="h-3 w-3" />
+                    已连接
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="gap-1 text-muted-foreground">
+                    <WifiOff className="h-3 w-3" />
+                    未连接
+                  </Badge>
+                )}
               </div>
-              {checkingStatus ? (
-                <Badge variant="secondary" className="gap-1">
-                  <Spinner className="h-3 w-3" />
-                  检测中
-                </Badge>
-              ) : macStatus?.revoked ? (
-                <Badge variant="destructive" className="gap-1">
-                  <ShieldAlert className="h-3 w-3" />
-                  授权已撤销
-                </Badge>
-              ) : macStatus?.reachable ? (
-                <Badge variant="success" className="gap-1">
-                  <Wifi className="h-3 w-3" />
-                  已连接
-                </Badge>
-              ) : (
-                <Badge variant="outline" className="gap-1 text-muted-foreground">
-                  <WifiOff className="h-3 w-3" />
-                  未连接
-                </Badge>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {macStatus?.revoked && (
+                <Alert variant="destructive">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                  <AlertDescription className="mt-0 text-xs">
+                    Mac 端已撤销该设备授权，请点击下方「重新扫码配对」建立新连接。
+                  </AlertDescription>
+                </Alert>
               )}
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {macStatus?.revoked && (
-              <Alert variant="destructive">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-                <AlertDescription className="mt-0 text-xs">
-                  Mac 端已撤销该设备授权，请点击下方「重新扫码配对」建立新连接。
-                </AlertDescription>
-              </Alert>
-            )}
 
-            {macStatus && !macStatus.reachable && !macStatus.revoked && macStatus.error && (
-              <div className="rounded-lg border border-border bg-muted/35 px-3 py-2 text-[11px] text-muted-foreground">
-                无法访问 Mac 局域网服务，请确认手机与 Mac 处于同一 Wi-Fi 且 Mac 端「局域网服务」已启动。
-              </div>
-            )}
+              {macStatus &&
+                !macStatus.reachable &&
+                !macStatus.revoked &&
+                macStatus.error && (
+                  <div className="rounded-lg border border-border bg-muted/35 px-3 py-2 text-[11px] text-muted-foreground">
+                    无法访问 Mac 局域网服务，请确认手机与 Mac 处于同一 Wi-Fi 且 Mac 端「局域网服务」已启动（已同步的 2FA 动态码与日历缓存仍可离线使用）。
+                  </div>
+                )}
 
-            <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/20 p-3 text-[11px]">
-              <div>
-                <div className="text-muted-foreground">本机名称</div>
-                <div className="mt-0.5 font-medium text-foreground">
-                  {pairedMac.device_name}
+              <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/20 p-3 text-[11px]">
+                <div>
+                  <div className="text-muted-foreground">本机名称</div>
+                  <div className="mt-0.5 font-medium text-foreground">
+                    {pairedMac.device_name}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Mac 共享目录</div>
+                  <div className="mt-0.5 truncate font-medium text-foreground">
+                    {macStatus?.root_name || "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">上次同步账号</div>
+                  <div className="mt-0.5 font-medium text-foreground">
+                    {lastSyncedText}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">已同步凭据</div>
+                  <div className="mt-0.5 font-medium text-foreground tabular-nums">
+                    {syncState
+                      ? `${syncState.synced_account_count} 账号（2FA ${syncState.totp_count}）`
+                      : "—"}
+                  </div>
+                </div>
+                <div className="col-span-2 flex items-center justify-between border-t border-border/60 pt-2">
+                  <span className="text-muted-foreground">Mac 设备指纹</span>
+                  <span className="font-mono text-[10px] text-foreground/80">
+                    {pairedMac.mac_fingerprint}
+                  </span>
                 </div>
               </div>
-              <div>
-                <div className="text-muted-foreground">Mac 共享目录</div>
-                <div className="mt-0.5 truncate font-medium text-foreground">
-                  {macStatus?.root_name || "—"}
-                </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-9 text-xs"
+                  disabled={checkingStatus}
+                  onClick={onRefreshStatus}
+                >
+                  {checkingStatus ? (
+                    <Spinner className="h-3.5 w-3.5" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  检测连接
+                </Button>
+                <Button
+                  size="sm"
+                  className="h-9 text-xs"
+                  disabled={scanning || pairing}
+                  onClick={handleScanQr}
+                >
+                  {scanning || pairing ? (
+                    <Spinner className="h-3.5 w-3.5" />
+                  ) : (
+                    <ScanLine className="h-3.5 w-3.5" />
+                  )}
+                  重新扫码配对
+                </Button>
               </div>
-              <div>
-                <div className="text-muted-foreground">上传权限</div>
-                <div className="mt-0.5 font-medium text-foreground">
-                  {macStatus?.reachable
-                    ? macStatus.allow_upload
-                      ? "允许上传"
-                      : "只读浏览"
-                    : "待连接确认"}
+
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-full text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                disabled={unpairing}
+                onClick={handleUnpair}
+              >
+                {unpairing ? (
+                  <Spinner className="h-3.5 w-3.5" />
+                ) : (
+                  <Link2Off className="h-3.5 w-3.5" />
+                )}
+                解除与 Mac 的配对
+              </Button>
+            </CardContent>
+          </Card>
+
+          {/* 同步最新账号数据卡（需 Mac 显式确认授权） */}
+          <Card>
+            <CardHeader className="pb-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-primary" />
+                  <CardTitle className="text-sm">同步最新账号数据</CardTitle>
                 </div>
+                <Badge variant="outline" className="text-[10px]">
+                  上次：{lastSyncedText}
+                </Badge>
               </div>
-              <div>
-                <div className="text-muted-foreground">配对时间</div>
-                <div className="mt-0.5 font-medium text-foreground">
-                  {formatTime(pairedMac.paired_at)}
+              <CardDescription className="text-xs leading-relaxed">
+                Mac 为唯一主库。为防止长期令牌泄露被静默导出凭据，每次重新同步需在 Mac 端「局域网服务 → 已配对设备」中点击「同步账号」批准。
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {!showSyncPanel ? (
+                <Button
+                  className="h-10 w-full text-xs font-medium"
+                  disabled={macStatus?.revoked}
+                  onClick={() => setShowSyncPanel(true)}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  同步最新账号数据（2FA / Gmail / 日历）
+                </Button>
+              ) : (
+                <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/[0.03] p-3">
+                  <div className="text-[11px] leading-relaxed text-muted-foreground">
+                    1. 请在 Mac 版 OpenBox「局域网服务 → 已配对设备」找到本机，点击「同步账号」
+                    <br />
+                    2. 扫描 Mac 弹出的同步二维码，或输入 Mac 上显示的 6 位一次性确认码
+                  </div>
+
+                  {/* 方式 A：扫描同步二维码 */}
+                  <Button
+                    size="sm"
+                    className="h-9 w-full text-xs"
+                    disabled={syncing || scanningSyncQr}
+                    onClick={handleScanSyncQr}
+                  >
+                    {scanningSyncQr ? (
+                      <Spinner className="h-3.5 w-3.5" />
+                    ) : (
+                      <ScanLine className="h-3.5 w-3.5" />
+                    )}
+                    {scanningSyncQr ? "正在打开相机..." : "扫描 Mac 同步二维码"}
+                  </Button>
+
+                  {/* 方式 B：输入 6 位确认码（X25519 ECDH 端到端加密） */}
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={7}
+                      value={syncCodeInput}
+                      onChange={(e) => setSyncCodeInput(e.target.value)}
+                      placeholder="输入 Mac 6 位确认码"
+                      className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-3 font-mono text-sm tracking-[0.2em] outline-none focus:border-primary"
+                    />
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="h-9 shrink-0 px-3 text-xs"
+                      disabled={syncing || syncCodeInput.replace(/\D/g, "").length !== 6}
+                      onClick={() => void handleSyncByCode()}
+                    >
+                      {syncing ? <Spinner className="h-3.5 w-3.5" /> : null}
+                      立即同步
+                    </Button>
+                  </div>
+
+                  {/* 手动粘贴同步串兜底 */}
+                  <div className="flex items-center justify-between pt-0.5">
+                    <button
+                      type="button"
+                      className="text-[11px] text-muted-foreground underline underline-offset-2 cursor-pointer"
+                      onClick={() => setShowManualSync((v) => !v)}
+                    >
+                      {showManualSync ? "收起手动同步串" : "手动粘贴同步串"}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-[11px] text-muted-foreground cursor-pointer"
+                      onClick={() => setShowSyncPanel(false)}
+                    >
+                      收起
+                    </button>
+                  </div>
+
+                  {showManualSync && (
+                    <div className="space-y-2 pt-1">
+                      <textarea
+                        rows={2}
+                        value={manualSyncUri}
+                        onChange={(e) => setManualSyncUri(e.target.value)}
+                        placeholder="粘贴 openbox://sync?v=1&h=... 同步串"
+                        className="w-full rounded-md border border-input bg-background p-2 font-mono text-[11px] outline-none focus:border-primary"
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 w-full text-xs"
+                        disabled={syncing || !manualSyncUri.trim()}
+                        onClick={() => void performSyncByQr(manualSyncUri)}
+                      >
+                        使用同步串拉取加密快照
+                      </Button>
+                    </div>
+                  )}
                 </div>
-              </div>
-              <div className="col-span-2 flex items-center justify-between border-t border-border/60 pt-2">
-                <span className="text-muted-foreground">Mac 设备指纹</span>
-                <span className="font-mono text-[10px] text-foreground/80">
-                  {pairedMac.mac_fingerprint}
+              )}
+
+              <div className="flex items-center gap-1.5 rounded-lg bg-muted/35 px-3 py-2 text-[11px] text-muted-foreground">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                <span>
+                  传输层 AES-256-GCM 加密 · 落盘自动换用本机 Android Keystore 主密钥重加密
                 </span>
               </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-9 text-xs"
-                disabled={checkingStatus}
-                onClick={onRefreshStatus}
-              >
-                {checkingStatus ? (
-                  <Spinner className="h-3.5 w-3.5" />
-                ) : (
-                  <RefreshCw className="h-3.5 w-3.5" />
-                )}
-                检测连接
-              </Button>
-              <Button
-                size="sm"
-                className="h-9 text-xs"
-                disabled={scanning || pairing}
-                onClick={handleScanQr}
-              >
-                {scanning || pairing ? (
-                  <Spinner className="h-3.5 w-3.5" />
-                ) : (
-                  <ScanLine className="h-3.5 w-3.5" />
-                )}
-                重新扫码配对
-              </Button>
-            </div>
-
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 w-full text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-              disabled={unpairing}
-              onClick={handleUnpair}
-            >
-              {unpairing ? (
-                <Spinner className="h-3.5 w-3.5" />
-              ) : (
-                <Link2Off className="h-3.5 w-3.5" />
-              )}
-              解除与 Mac 的配对
-            </Button>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </>
       ) : (
         <Card>
           <CardHeader>
@@ -311,7 +645,7 @@ export function MobileDeviceTab({
               <CardTitle className="text-sm">扫码配对你的 Mac</CardTitle>
             </div>
             <CardDescription className="text-xs leading-relaxed">
-              在 Mac 版 OpenBox 打开「局域网服务」→ 启动服务器 → 二维码区切换至「配对安卓端」，使用本机扫码建立长期加密信任。
+              在 Mac 版 OpenBox 打开「局域网服务」→ 启动服务器 → 二维码区切换至「配对安卓端」，使用本机扫码建立长期加密信任并自动同步初始 Google 账号快照。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -338,7 +672,11 @@ export function MobileDeviceTab({
               ) : (
                 <ScanLine className="h-4 w-4" />
               )}
-              {scanning ? "正在打开相机扫码..." : pairing ? "正在加密配对..." : "扫描 Mac 配对二维码"}
+              {scanning
+                ? "正在打开相机扫码..."
+                : pairing
+                ? "正在加密配对与初始同步..."
+                : "扫描 Mac 配对二维码"}
             </Button>
 
             <div className="flex items-center gap-1.5 rounded-lg bg-muted/35 px-3 py-2 text-[11px] text-muted-foreground">
@@ -348,6 +686,77 @@ export function MobileDeviceTab({
           </CardContent>
         </Card>
       )}
+
+      {/* 网络代理设置（用于 Gmail IMAP 与 Google Calendar .ics） */}
+      <Card>
+        <CardHeader className="pb-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Globe className="h-4 w-4 text-muted-foreground" />
+              <CardTitle className="text-xs font-medium text-foreground">
+                Gmail / 日历网络代理设置
+              </CardTitle>
+              <Badge
+                variant={proxyConfig.enabled ? "success" : "secondary"}
+                className="px-1.5 py-0 text-[10px]"
+              >
+                {proxyConfig.enabled ? "代理已启用" : "直连"}
+              </Badge>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={() => setShowProxyCard((v) => !v)}
+            >
+              {showProxyCard ? "收起" : "配置"}
+            </Button>
+          </div>
+        </CardHeader>
+        {showProxyCard && (
+          <CardContent className="space-y-2.5 pt-1">
+            <div className="text-[11px] leading-relaxed text-muted-foreground">
+              移动网络或海外 Wi-Fi 默认直连；若局域网内需复用代理访问 Gmail IMAP 与 Google Calendar，可填写 HTTP / SOCKS5 代理地址（不影响局域网 Mac 直连）。
+            </div>
+            <input
+              type="text"
+              value={proxyUrlDraft}
+              onChange={(e) => setProxyUrlDraft(e.target.value)}
+              placeholder="例如 http://192.168.1.10:7897 或 socks5://192.168.1.10:1080"
+              className="h-9 w-full rounded-md border border-input bg-background px-3 font-mono text-xs outline-none focus:border-primary"
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs"
+                disabled={proxyTesting || !proxyUrlDraft.trim()}
+                onClick={() => void handleTestProxy()}
+              >
+                {proxyTesting ? <Spinner className="h-3 w-3" /> : null}
+                测速
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs"
+                disabled={proxySaving}
+                onClick={() => void handleSaveProxy(false)}
+              >
+                切换直连
+              </Button>
+              <Button
+                size="sm"
+                className="h-8 text-xs"
+                disabled={proxySaving || !proxyUrlDraft.trim()}
+                onClick={() => void handleSaveProxy(true)}
+              >
+                启用代理
+              </Button>
+            </div>
+          </CardContent>
+        )}
+      </Card>
 
       {/* 手动粘贴配对串兜底入口 */}
       <Card>

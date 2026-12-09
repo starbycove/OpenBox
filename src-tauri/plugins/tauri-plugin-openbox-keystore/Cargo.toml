@@ -1,0 +1,18 @@
+[package]
+name = "tauri-plugin-openbox-keystore"
+version = "0.1.0"
+description = "Lightweight Android Keystore master-key plugin for OpenBox companion"
+authors = ["starbycove"]
+edition = "2021"
+links = "tauri-plugin-openbox-keystore"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+base64 = "0.22"
+
+[target.'cfg(target_os = "android")'.dependencies]
+tauri = { version = "2", features = [] }
+serde_json = "1"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

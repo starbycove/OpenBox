@@ -1,8 +1,15 @@
 use crate::commands::env::home_dir;
+use crate::commands::google::storage::{
+    export_vault_snapshot, AccountSecret, GoogleAccountRecord,
+};
 use crate::commands::lan_protocol::{
-    build_pairing_uri, constant_time_eq, encrypt_pair_response, encode_base64url, random_bytes,
-    sha256_hex, verify_pair_proof, LanApiFileEntry, LanApiFilesResponse, LanApiStatusResponse,
-    LanApiUploadResponse, PairRequest, PairSecretPayload, PAIR_SESSION_TTL_SECONDS,
+    build_pairing_uri, build_sync_uri, constant_time_eq, encrypt_account_sync_with_ecdh,
+    encrypt_account_sync_with_secret, encrypt_pair_response, encode_base64url,
+    generate_6_digit_sync_code, random_bytes, sha256_hex, verify_pair_proof, verify_sync_proof,
+    AccountSyncRequest, AccountSyncResponse, AccountSyncSnapshot, LanApiFileEntry,
+    LanApiFilesResponse, LanApiStatusResponse, LanApiUploadResponse, PairRequest,
+    PairSecretPayload, ACCOUNT_SYNC_SNAPSHOT_VERSION, INITIAL_PAIR_SYNC_TTL_SECONDS,
+    PAIR_SESSION_TTL_SECONDS, SYNC_SESSION_TTL_SECONDS,
 };
 pub use crate::commands::lan_protocol::LanNoteItem;
 use crate::commands::proxy::detect_local_lan_ipv4s;
@@ -25,6 +32,8 @@ const MAX_HEADER_BYTES: usize = 32 * 1024;
 const MAX_UPLOAD_BYTES: u64 = 10 * 1024 * 1024 * 1024; // 10 GiB safety cap
 const MAX_NOTE_BODY_BYTES: usize = 64 * 1024; // 64 KiB max per quick-transfer note
 const MAX_PAIR_BODY_BYTES: usize = 16 * 1024; // 16 KiB max for pairing request JSON
+const MAX_SYNC_BODY_BYTES: usize = 16 * 1024; // 16 KiB max for account sync request JSON
+const MAX_SYNC_CODE_ATTEMPTS: u8 = 3;
 const MAX_RECENT_LOGS: usize = 120;
 const MAX_NOTES: usize = 50;
 const STREAM_CHUNK_SIZE: usize = 64 * 1024;
@@ -74,6 +83,8 @@ pub struct PairedDeviceRecord {
     pub last_seen_at: String,
     pub last_ip: Option<String>,
     pub token_hash: String,
+    #[serde(default)]
+    pub last_synced_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +96,7 @@ pub struct PairedDeviceView {
     pub last_seen_at: String,
     pub last_ip: Option<String>,
     pub online: bool,
+    pub last_synced_at: Option<String>,
 }
 
 impl PairedDeviceRecord {
@@ -100,6 +112,7 @@ impl PairedDeviceRecord {
             last_seen_at: self.last_seen_at.clone(),
             last_ip: self.last_ip.clone(),
             online,
+            last_synced_at: self.last_synced_at.clone(),
         }
     }
 }
@@ -121,11 +134,36 @@ pub struct PairingSessionInfo {
     pub ttl_seconds: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccountSyncSessionInfo {
+    pub sync_id: String,
+    pub device_id: String,
+    pub device_name: String,
+    pub host: String,
+    pub port: u16,
+    pub sync_code: String,
+    pub qr_payload: String,
+    pub expires_at_ms: i64,
+    pub ttl_seconds: u64,
+}
+
 #[derive(Debug, Clone)]
 struct PairingSession {
     pair_secret: [u8; 32],
     expires_at: Instant,
     used: bool,
+}
+
+#[derive(Debug, Clone)]
+struct AccountSyncSession {
+    device_id: String,
+    sync_secret: [u8; 32],
+    /// Present only for explicit Mac-initiated re-sync authorizations (6-digit code).
+    /// Initial pairing sync grants only allow `session_secret` mode.
+    sync_code: Option<String>,
+    expires_at: Instant,
+    used: bool,
+    failed_code_attempts: u8,
 }
 
 struct PairingState {
@@ -134,6 +172,7 @@ struct PairingState {
     mac_name: String,
     devices: Vec<PairedDeviceRecord>,
     sessions: HashMap<String, PairingSession>,
+    sync_sessions: HashMap<String, AccountSyncSession>,
     last_persisted_seen: HashMap<String, Instant>,
 }
 
@@ -149,6 +188,7 @@ impl PairingState {
                         mac_name,
                         devices: disk.devices,
                         sessions: HashMap::new(),
+                        sync_sessions: HashMap::new(),
                         last_persisted_seen: HashMap::new(),
                     };
                 }
@@ -161,6 +201,7 @@ impl PairingState {
             mac_name,
             devices: Vec::new(),
             sessions: HashMap::new(),
+            sync_sessions: HashMap::new(),
             last_persisted_seen: HashMap::new(),
         };
         let _ = state.persist();
@@ -183,6 +224,13 @@ impl PairingState {
     fn cleanup_expired_sessions(&mut self, now: Instant) {
         // Keep recently used sessions briefly (up to 5 minutes) so duplicate replay attempts return 409 Conflict instead of 401.
         self.sessions.retain(|_, s| {
+            if s.used {
+                now.saturating_duration_since(s.expires_at) < Duration::from_secs(300)
+            } else {
+                now <= s.expires_at + Duration::from_secs(30)
+            }
+        });
+        self.sync_sessions.retain(|_, s| {
             if s.used {
                 now.saturating_duration_since(s.expires_at) < Duration::from_secs(300)
             } else {
@@ -288,24 +336,265 @@ impl PairingState {
             last_seen_at: now_iso,
             last_ip: Some(client_ip.to_string()),
             token_hash,
+            last_synced_at: None,
         };
 
+        // Grant a short-lived one-time initial account sync session bound to this device
+        // and deliver its secret exclusively inside the AES-256-GCM encrypted pair response.
+        let initial_sync_id_bytes = random_bytes::<12>().map_err(|e| (500u16, e))?;
+        let initial_sync_id = encode_base64url(&initial_sync_id_bytes);
+        let initial_sync_secret = random_bytes::<32>().map_err(|e| (500u16, e))?;
+        let initial_sync_secret_b64 = encode_base64url(&initial_sync_secret);
+
         let secret_payload = PairSecretPayload {
-            device_id,
+            device_id: device_id.clone(),
             device_token,
             mac_fingerprint: self.mac_fingerprint.clone(),
             mac_name: self.mac_name.clone(),
             server_version: env!("CARGO_PKG_VERSION").to_string(),
+            initial_sync_id: Some(initial_sync_id.clone()),
+            initial_sync_secret: Some(initial_sync_secret_b64),
         };
 
         let encrypted = encrypt_pair_response(&pair_secret, pair_id, client_nonce, &secret_payload)
             .map_err(|e| (500u16, e))?;
+
+        self.sync_sessions.insert(
+            initial_sync_id,
+            AccountSyncSession {
+                device_id,
+                sync_secret: initial_sync_secret,
+                sync_code: None,
+                expires_at: now_inst + Duration::from_secs(INITIAL_PAIR_SYNC_TTL_SECONDS),
+                used: false,
+                failed_code_attempts: 0,
+            },
+        );
 
         self.devices.insert(0, record.clone());
         self.last_persisted_seen.insert(record.id.clone(), now_inst);
         self.persist().map_err(|e| (500u16, e))?;
 
         Ok((encrypted, record))
+    }
+
+    fn create_account_sync_session_with_ttl(
+        &mut self,
+        device_id: &str,
+        host: String,
+        port: u16,
+        ttl: Duration,
+    ) -> Result<AccountSyncSessionInfo, String> {
+        let now_inst = Instant::now();
+        self.cleanup_expired_sessions(now_inst);
+
+        let device_name = self
+            .devices
+            .iter()
+            .find(|d| d.id == device_id)
+            .map(|d| d.name.clone())
+            .ok_or_else(|| "未找到指定的已配对设备，请刷新设备列表后重试".to_string())?;
+
+        // Invalidate any older pending manual sync authorization for the same device.
+        self.sync_sessions
+            .retain(|_, s| !(s.device_id == device_id && s.sync_code.is_some() && !s.used));
+
+        let id_bytes = random_bytes::<12>()?;
+        let sync_id = encode_base64url(&id_bytes);
+        let sync_secret = random_bytes::<32>()?;
+        let sync_code = generate_6_digit_sync_code()?;
+        let qr_payload = build_sync_uri(&host, port, device_id, &sync_id, &sync_secret);
+        let expires_at = now_inst + ttl;
+        let expires_at_ms = Utc::now().timestamp_millis() + ttl.as_millis() as i64;
+
+        self.sync_sessions.insert(
+            sync_id.clone(),
+            AccountSyncSession {
+                device_id: device_id.to_string(),
+                sync_secret,
+                sync_code: Some(sync_code.clone()),
+                expires_at,
+                used: false,
+                failed_code_attempts: 0,
+            },
+        );
+
+        Ok(AccountSyncSessionInfo {
+            sync_id,
+            device_id: device_id.to_string(),
+            device_name,
+            host,
+            port,
+            sync_code,
+            qr_payload,
+            expires_at_ms,
+            ttl_seconds: ttl.as_secs(),
+        })
+    }
+
+    fn redeem_account_sync(
+        &mut self,
+        device_id: &str,
+        req: &AccountSyncRequest,
+        snapshot: &AccountSyncSnapshot,
+        now_inst: Instant,
+    ) -> Result<AccountSyncResponse, (u16, String, &'static str)> {
+        self.cleanup_expired_sessions(now_inst);
+
+        let client_nonce = req.client_nonce.trim();
+        if client_nonce.is_empty() {
+            return Err((400, "同步请求缺少 client_nonce".to_string(), "invalid_request"));
+        }
+
+        let response = match req.mode.trim() {
+            "session_secret" => {
+                let sync_id = req.sync_id.as_deref().map(str::trim).unwrap_or("");
+                let proof = req.proof.as_deref().map(str::trim).unwrap_or("");
+                if sync_id.is_empty() || proof.is_empty() {
+                    return Err((
+                        403,
+                        "需要 Mac 端确认账号同步授权，请在 Mac「局域网服务 → 已配对设备」中点击「同步账号」"
+                            .to_string(),
+                        "sync_confirmation_required",
+                    ));
+                }
+
+                let Some(session) = self.sync_sessions.get_mut(sync_id) else {
+                    return Err((
+                        403,
+                        "需要 Mac 端确认账号同步授权，请在 Mac「局域网服务 → 已配对设备」中点击「同步账号」"
+                            .to_string(),
+                        "sync_confirmation_required",
+                    ));
+                };
+
+                if session.device_id != device_id {
+                    return Err((
+                        403,
+                        "同步授权与当前设备不匹配，请在 Mac 上为本机重新发起同步".to_string(),
+                        "sync_device_mismatch",
+                    ));
+                }
+
+                if session.used {
+                    return Err((
+                        409,
+                        "该同步授权已被使用，请在 Mac 上重新发起同步".to_string(),
+                        "sync_already_used",
+                    ));
+                }
+
+                if now_inst > session.expires_at {
+                    self.sync_sessions.remove(sync_id);
+                    return Err((
+                        410,
+                        "同步授权已过期，请在 Mac 上重新发起同步".to_string(),
+                        "sync_expired",
+                    ));
+                }
+
+                if !verify_sync_proof(&session.sync_secret, sync_id, device_id, client_nonce, proof) {
+                    return Err((
+                        401,
+                        "同步会话密钥校验失败".to_string(),
+                        "sync_proof_invalid",
+                    ));
+                }
+
+                let sync_secret = session.sync_secret;
+                session.used = true;
+
+                encrypt_account_sync_with_secret(
+                    &sync_secret,
+                    sync_id,
+                    device_id,
+                    client_nonce,
+                    snapshot,
+                )
+                .map_err(|e| (500u16, e, "encrypt_failed"))?
+            }
+            "confirm_code" => {
+                let raw_code = req.sync_code.as_deref().map(str::trim).unwrap_or("");
+                let cleaned_code: String = raw_code.chars().filter(|c| c.is_ascii_digit()).collect();
+                let client_pub = req
+                    .client_ephemeral_pub
+                    .as_deref()
+                    .map(str::trim)
+                    .unwrap_or("");
+                if cleaned_code.len() != 6 || client_pub.is_empty() {
+                    return Err((
+                        403,
+                        "请输入 Mac 上显示的 6 位一次性同步确认码".to_string(),
+                        "sync_confirmation_required",
+                    ));
+                }
+
+                let matching_sync_id = self
+                    .sync_sessions
+                    .iter()
+                    .find(|(_, s)| {
+                        s.device_id == device_id
+                            && s.sync_code.is_some()
+                            && !s.used
+                            && now_inst <= s.expires_at
+                    })
+                    .map(|(k, _)| k.clone());
+
+                let Some(sync_id) = matching_sync_id else {
+                    return Err((
+                        403,
+                        "Mac 尚未批准本次账号同步（或授权已过期），请先在 Mac「已配对设备」中点击「同步账号」"
+                            .to_string(),
+                        "sync_confirmation_required",
+                    ));
+                };
+
+                let session = self.sync_sessions.get_mut(&sync_id).unwrap();
+                let expected_code = session.sync_code.as_deref().unwrap_or("");
+                if !constant_time_eq(expected_code.as_bytes(), cleaned_code.as_bytes()) {
+                    session.failed_code_attempts = session.failed_code_attempts.saturating_add(1);
+                    if session.failed_code_attempts >= MAX_SYNC_CODE_ATTEMPTS {
+                        session.used = true;
+                        return Err((
+                            403,
+                            "同步确认码多次错误，本次授权已作废，请在 Mac 上重新发起同步".to_string(),
+                            "sync_code_locked",
+                        ));
+                    }
+                    return Err((
+                        401,
+                        "同步确认码不正确，请核对 Mac 上显示的 6 位数字".to_string(),
+                        "sync_code_invalid",
+                    ));
+                }
+
+                session.used = true;
+
+                encrypt_account_sync_with_ecdh(
+                    &cleaned_code,
+                    &sync_id,
+                    device_id,
+                    client_nonce,
+                    client_pub,
+                    snapshot,
+                )
+                .map_err(|e| (500u16, e, "encrypt_failed"))?
+            }
+            _ => {
+                return Err((
+                    403,
+                    "长期设备令牌无权直接拉取 Google 凭据，请先在 Mac 端显式确认同步授权".to_string(),
+                    "sync_confirmation_required",
+                ));
+            }
+        };
+
+        if let Some(dev) = self.devices.iter_mut().find(|d| d.id == device_id) {
+            dev.last_synced_at = Some(snapshot.synced_at.clone());
+            let _ = self.persist();
+        }
+
+        Ok(response)
     }
 
     fn verify_device_token(&mut self, token: &str, client_ip: &str) -> Option<(String, String)> {
@@ -340,6 +629,7 @@ impl PairingState {
         let before = self.devices.len();
         self.devices.retain(|d| d.id != device_id);
         self.last_persisted_seen.remove(device_id);
+        self.sync_sessions.retain(|_, s| s.device_id != device_id);
         let removed = self.devices.len() != before;
         if removed {
             self.persist()?;
@@ -702,6 +992,7 @@ pub async fn start_lan_server(
     let app_for_loop = app.clone();
     let runtime_for_loop = runtime_state().clone();
     let pairing_for_loop = pairing_state().clone();
+    let snapshot_loader: AccountSnapshotLoader = Arc::new(export_vault_snapshot);
     let accept_handle = tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -720,6 +1011,7 @@ pub async fn start_lan_server(
                                 app: Some(app_for_loop.clone()),
                                 runtime: runtime_for_loop.clone(),
                                 pairing: pairing_for_loop.clone(),
+                                snapshot_loader: snapshot_loader.clone(),
                             };
                             tokio::spawn(async move {
                                 handle_connection(stream, peer_addr, ctx).await;
@@ -894,6 +1186,57 @@ pub async fn create_pairing_session(host: Option<String>) -> Result<PairingSessi
 }
 
 #[tauri::command]
+pub async fn create_account_sync_session(
+    device_id: String,
+    host: Option<String>,
+) -> Result<AccountSyncSessionInfo, String> {
+    let trimmed_id = device_id.trim();
+    if trimmed_id.is_empty() {
+        return Err("缺少目标设备 ID".to_string());
+    }
+    let (running, port, urls) = {
+        let guard = runtime_state().read().map_err(|e| e.to_string())?;
+        (guard.running, guard.config.port, guard.urls.clone())
+    };
+    if !running {
+        return Err("请先启动局域网服务器，再向伴侣端同步账号数据".to_string());
+    }
+
+    let chosen_host = host
+        .as_deref()
+        .and_then(extract_host_from_url_or_raw)
+        .or_else(|| {
+            urls.iter()
+                .filter_map(|u| extract_host_from_url_or_raw(u))
+                .find(|h| h != "127.0.0.1" && h != "localhost")
+        })
+        .or_else(|| {
+            urls.first()
+                .and_then(|u| extract_host_from_url_or_raw(u))
+        });
+
+    let chosen_host = match chosen_host {
+        Some(h) => h,
+        None => {
+            let lan_ips = detect_local_lan_ipv4s().await;
+            lan_ips
+                .into_iter()
+                .next()
+                .map(|ip| ip.to_string())
+                .unwrap_or_else(|| "127.0.0.1".to_string())
+        }
+    };
+
+    let mut guard = pairing_state().write().map_err(|e| e.to_string())?;
+    guard.create_account_sync_session_with_ttl(
+        trimmed_id,
+        chosen_host,
+        port,
+        Duration::from_secs(SYNC_SESSION_TTL_SECONDS),
+    )
+}
+
+#[tauri::command]
 pub async fn list_paired_devices() -> Result<Vec<PairedDeviceView>, String> {
     let guard = pairing_state().read().map_err(|e| e.to_string())?;
     Ok(guard.list_views())
@@ -1027,6 +1370,12 @@ async fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequestHead, u1
     })
 }
 
+type AccountSnapshotLoader = Arc<
+    dyn Fn() -> Result<(Vec<GoogleAccountRecord>, HashMap<String, AccountSecret>), String>
+        + Send
+        + Sync,
+>;
+
 struct ConnectionContext {
     canonical_root: PathBuf,
     access_token: Arc<str>,
@@ -1034,6 +1383,7 @@ struct ConnectionContext {
     app: Option<AppHandle>,
     runtime: Arc<RwLock<ServerRuntime>>,
     pairing: Arc<RwLock<PairingState>>,
+    snapshot_loader: AccountSnapshotLoader,
 }
 
 enum AuthContext {
@@ -1361,6 +1711,153 @@ async fn handle_api_download(
     );
 }
 
+async fn handle_api_sync_accounts(
+    stream: &mut TcpStream,
+    req: &HttpRequestHead,
+    device_id: &str,
+    device_name: &str,
+    client_ip: &str,
+    ctx: &ConnectionContext,
+) {
+    let body_bytes = match read_bounded_body(stream, req, MAX_SYNC_BODY_BYTES).await {
+        Ok(b) => b,
+        Err((status, msg)) => {
+            let body = serde_json::json!({
+                "ok": false,
+                "error": msg,
+                "code": "sync_confirmation_required",
+            })
+            .to_string();
+            let _ = write_json_response(stream, status, &body).await;
+            record_log_with(
+                &ctx.runtime,
+                ctx.app.as_ref(),
+                client_ip,
+                "SYNC",
+                "/api/v1/sync/accounts",
+                status,
+                Some(msg),
+            );
+            return;
+        }
+    };
+
+    let sync_req: AccountSyncRequest = match serde_json::from_slice(&body_bytes) {
+        Ok(r) => r,
+        Err(_) => {
+            let body = serde_json::json!({
+                "ok": false,
+                "error": "需要 Mac 端确认账号同步授权（请求格式无效）",
+                "code": "sync_confirmation_required",
+            })
+            .to_string();
+            let _ = write_json_response(stream, 403, &body).await;
+            record_log_with(
+                &ctx.runtime,
+                ctx.app.as_ref(),
+                client_ip,
+                "SYNC",
+                "/api/v1/sync/accounts",
+                403,
+                Some("缺少同步授权载荷".to_string()),
+            );
+            return;
+        }
+    };
+
+    // Load Mac vault snapshot on blocking pool so Keychain / disk I/O never blocks Tokio workers.
+    let loader = Arc::clone(&ctx.snapshot_loader);
+    let vault_res = tokio::task::spawn_blocking(move || loader())
+        .await
+        .map_err(|e| format!("读取账号快照任务异常: {e}"))
+        .and_then(|r| r);
+
+    let (accounts, secrets) = match vault_res {
+        Ok(v) => v,
+        Err(err) => {
+            let body = serde_json::json!({
+                "ok": false,
+                "error": format!("Mac 读取 Google 账号保险箱失败: {err}"),
+                "code": "vault_read_failed",
+            })
+            .to_string();
+            let _ = write_json_response(stream, 500, &body).await;
+            record_log_with(
+                &ctx.runtime,
+                ctx.app.as_ref(),
+                client_ip,
+                "SYNC",
+                "/api/v1/sync/accounts",
+                500,
+                Some(err),
+            );
+            return;
+        }
+    };
+
+    let (mac_fingerprint, mac_name) = ctx
+        .pairing
+        .read()
+        .map(|g| (g.mac_fingerprint.clone(), g.mac_name.clone()))
+        .unwrap_or_else(|_| ("unknown".to_string(), "OpenBox Mac".to_string()));
+
+    let snapshot = AccountSyncSnapshot {
+        version: ACCOUNT_SYNC_SNAPSHOT_VERSION,
+        synced_at: Utc::now().to_rfc3339(),
+        mac_fingerprint,
+        mac_name,
+        accounts,
+        secrets,
+    };
+    let account_count = snapshot.accounts.len();
+
+    let result = match ctx.pairing.write() {
+        Ok(mut guard) => guard.redeem_account_sync(device_id, &sync_req, &snapshot, Instant::now()),
+        Err(_) => Err((500u16, "内部状态锁异常".to_string(), "internal_error")),
+    };
+
+    match result {
+        Ok(resp) => {
+            let json = serde_json::to_string(&resp)
+                .unwrap_or_else(|_| r#"{"ok":false,"error":"序列化同步响应失败"}"#.to_string());
+            let _ = write_json_response(stream, 200, &json).await;
+            record_log_with(
+                &ctx.runtime,
+                ctx.app.as_ref(),
+                client_ip,
+                "SYNC",
+                "/api/v1/sync/accounts",
+                200,
+                Some(format!("已加密同步 {account_count} 个账号 → {device_name}")),
+            );
+            if let Some(app_handle) = ctx.app.as_ref() {
+                if let Ok(guard) = ctx.runtime.read() {
+                    let status_snapshot = guard.snapshot();
+                    let _ = app_handle.emit("lan-server-status-changed", &status_snapshot);
+                }
+            }
+        }
+        Err((status, msg, code)) => {
+            let body = serde_json::json!({
+                "ok": false,
+                "error": msg,
+                "code": code,
+            })
+            .to_string();
+            let _ = write_json_response(stream, status, &body).await;
+            record_log_with(
+                &ctx.runtime,
+                ctx.app.as_ref(),
+                client_ip,
+                "SYNC",
+                "/api/v1/sync/accounts",
+                status,
+                Some(format!("{device_name}: {msg}")),
+            );
+        }
+    }
+}
+
 async fn handle_connection(
     mut stream: TcpStream,
     peer_addr: SocketAddr,
@@ -1528,6 +2025,45 @@ async fn handle_connection(
         };
         let json = serde_json::to_string(&resp).unwrap_or_else(|_| r#"{"ok":false}"#.to_string());
         let _ = write_json_response(&mut stream, 200, &json).await;
+        return;
+    }
+
+    if decoded_path == "/api/v1/sync/accounts" {
+        if req.method != "POST" {
+            let _ = write_json_response(
+                &mut stream,
+                405,
+                r#"{"ok":false,"error":"仅支持 POST 请求","code":"method_not_allowed"}"#,
+            )
+            .await;
+            return;
+        }
+        match &auth_ctx {
+            AuthContext::PairedDevice {
+                device_id,
+                device_name,
+            } => {
+                handle_api_sync_accounts(&mut stream, &req, device_id, device_name, &client_ip, &ctx)
+                    .await;
+            }
+            AuthContext::BrowserToken => {
+                let _ = write_json_response(
+                    &mut stream,
+                    403,
+                    r#"{"ok":false,"error":"局域网网页访问码无权同步 Google 账号凭据","code":"forbidden"}"#,
+                )
+                .await;
+                record_log_with(
+                    &ctx.runtime,
+                    ctx.app.as_ref(),
+                    &client_ip,
+                    "SYNC",
+                    "/api/v1/sync/accounts",
+                    403,
+                    Some("拒绝网页访问码拉取账号凭据".to_string()),
+                );
+            }
+        }
         return;
     }
 
@@ -2760,6 +3296,7 @@ mod tests {
                                 app: None,
                                 runtime: rt_clone.clone(),
                                 pairing: pair_clone.clone(),
+                                snapshot_loader: Arc::new(|| Ok((Vec::new(), HashMap::new()))),
                             };
                             tokio::spawn(async move {
                                 handle_connection(stream, peer, ctx).await;
@@ -2867,6 +3404,426 @@ mod tests {
             .unwrap();
         let after_revoke = list_files_with_config(&paired_cfg, "/").await.unwrap_err();
         assert!(after_revoke.starts_with("UNAUTHORIZED:"));
+
+        let _ = shutdown_tx.send(true);
+        let _ = server_task.await;
+        let _ = fs::remove_dir_all(&tmp).await;
+    }
+
+    #[tokio::test]
+    async fn test_http_end_to_end_account_sync_permissions_encryption_and_reencryption() {
+        use crate::commands::google::storage::{
+            export_vault_snapshot_from_dir, load_secrets_from_dir, replace_vault_snapshot_in_dir,
+            InMemoryKeyStore,
+        };
+        use crate::commands::google::totp::get_totp_codes_from_dir;
+        use crate::commands::lan_protocol::{
+            compute_sync_proof, generate_sync_ephemeral_keypair, parse_sync_uri,
+        };
+        use crate::commands::mobile_client::{
+            pair_with_mac_and_initial_sync, sync_accounts_with_confirm_code,
+            sync_accounts_with_session_secret,
+        };
+
+        let tmp = std::env::temp_dir().join(format!("openbox_e2e_sync_{}", uuid::Uuid::new_v4()));
+        let share_dir = tmp.join("shared");
+        let mac_vault_dir = tmp.join("mac_vault");
+        let phone_vault_dir = tmp.join("phone_vault");
+        fs::create_dir_all(&share_dir).await.unwrap();
+        fs::create_dir_all(&mac_vault_dir).await.unwrap();
+        fs::create_dir_all(&phone_vault_dir).await.unwrap();
+        let canonical_root = fs::canonicalize(&share_dir).await.unwrap();
+
+        // Separate MasterKeyStores simulating macOS Keychain vs Android Keystore
+        let mac_keystore = Arc::new(InMemoryKeyStore::from_key([0xAAu8; 32]));
+        let android_keystore = InMemoryKeyStore::from_key([0x55u8; 32]);
+
+        let initial_accounts = vec![GoogleAccountRecord {
+            id: "acc-main".to_string(),
+            email: "main@gmail.com".to_string(),
+            label: "主力号".to_string(),
+            tags: vec!["工作".to_string()],
+            color: "#4f5bf0".to_string(),
+            chrome_profile_dir: Some("Default".to_string()),
+            chrome_profile_name: Some("Work".to_string()),
+            avatar_data_url: None,
+            recovery_email: None,
+            subscription_note: None,
+            notes: None,
+            custom_links: Vec::new(),
+            created_at: "2026-12-09T09:00:00Z".to_string(),
+            updated_at: "2026-12-09T09:00:00Z".to_string(),
+        }];
+        let mut initial_secrets = HashMap::new();
+        initial_secrets.insert(
+            "acc-main".to_string(),
+            AccountSecret {
+                totp_secret: Some("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ".to_string()),
+                totp_digits: Some(8),
+                totp_period: Some(30),
+                totp_algorithm: Some("SHA1".to_string()),
+                imap_app_password: Some("mac-imap-secret-pass".to_string()),
+                calendar_ics_url: Some(
+                    "https://calendar.google.com/calendar/ical/mac-private-ics/basic.ics"
+                        .to_string(),
+                ),
+            },
+        );
+        replace_vault_snapshot_in_dir(
+            &mac_vault_dir,
+            mac_keystore.as_ref(),
+            &initial_accounts,
+            &initial_secrets,
+        )
+        .unwrap();
+
+        let runtime = Arc::new(RwLock::new(ServerRuntime::new(LanServerConfig {
+            root_dir: Some(canonical_root.to_string_lossy().to_string()),
+            port: 0,
+            show_hidden: false,
+            serve_index: false,
+            allow_upload: true,
+        })));
+        let pairing = Arc::new(RwLock::new(PairingState::load(
+            tmp.join("paired_devices.json"),
+        )));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let access_token: Arc<str> = Arc::from("browser-token-abcdef123456");
+
+        let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+        let root_clone = canonical_root.clone();
+        let tok_clone = access_token.clone();
+        let rt_clone = runtime.clone();
+        let pair_clone = pairing.clone();
+        let mac_vault_for_loader = mac_vault_dir.clone();
+        let mac_ks_for_loader = Arc::clone(&mac_keystore);
+        let snapshot_loader: AccountSnapshotLoader = Arc::new(move || {
+            export_vault_snapshot_from_dir(&mac_vault_for_loader, mac_ks_for_loader.as_ref())
+        });
+
+        let server_task = tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = shutdown_rx.changed() => break,
+                    res = listener.accept() => {
+                        if let Ok((stream, peer)) = res {
+                            let ctx = ConnectionContext {
+                                canonical_root: root_clone.clone(),
+                                access_token: tok_clone.clone(),
+                                port,
+                                app: None,
+                                runtime: rt_clone.clone(),
+                                pairing: pair_clone.clone(),
+                                snapshot_loader: snapshot_loader.clone(),
+                            };
+                            tokio::spawn(async move {
+                                handle_connection(stream, peer, ctx).await;
+                            });
+                        }
+                    }
+                }
+            }
+        });
+
+        // 1. Pair device -> initial one-time encrypted account sync runs automatically
+        let pair_session = pairing
+            .write()
+            .unwrap()
+            .create_session_with_ttl("127.0.0.1".to_string(), port, Duration::from_secs(60))
+            .unwrap();
+        let mobile_store = tmp.join("mobile_paired_mac.json");
+        let paired_cfg = pair_with_mac_and_initial_sync(
+            &mobile_store,
+            Some((&phone_vault_dir, &android_keystore)),
+            &pair_session.qr_payload,
+            Some("Pixel 9 Pro".to_string()),
+        )
+        .await
+        .unwrap();
+
+        assert!(paired_cfg.last_synced_at.is_some());
+        assert_eq!(paired_cfg.synced_account_count, Some(1));
+
+        // Phone local vault must be re-encrypted with Android Keystore key (NOT Mac key)
+        assert!(load_secrets_from_dir(&phone_vault_dir, mac_keystore.as_ref()).is_err());
+        let (phone_accs, phone_secs) =
+            export_vault_snapshot_from_dir(&phone_vault_dir, &android_keystore).unwrap();
+        assert_eq!(phone_accs, initial_accounts);
+        assert_eq!(phone_secs, initial_secrets);
+
+        // Encrypted phone vault on disk must not leak plaintext secrets
+        let phone_enc_raw = fs::read(phone_vault_dir.join("google_secrets.enc"))
+            .await
+            .unwrap();
+        let phone_enc_str = String::from_utf8_lossy(&phone_enc_raw);
+        assert!(!phone_enc_str.contains("GEZDGNBVGY3TQOJQ"));
+        assert!(!phone_enc_str.contains("mac-imap-secret-pass"));
+        assert!(!phone_enc_str.contains("mac-private-ics"));
+
+        // Phone can generate RFC 6238 TOTP completely offline from its encrypted vault
+        let offline_totp = get_totp_codes_from_dir(&phone_vault_dir, &android_keystore, 59).unwrap();
+        assert_eq!(offline_totp.len(), 1);
+        assert_eq!(offline_totp[0].code, "94287082");
+
+        // Mac recorded last_synced_at for the paired device
+        let device_views = pairing.read().unwrap().list_views();
+        assert_eq!(device_views.len(), 1);
+        assert!(device_views[0].last_synced_at.is_some());
+
+        // 2. Permission isolation: calling /api/v1/sync/accounts with ONLY device_token MUST be rejected (403)
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let no_confirm_resp = http
+            .post(format!("http://127.0.0.1:{port}/api/v1/sync/accounts"))
+            .bearer_auth(&paired_cfg.device_token)
+            .json(&serde_json::json!({
+                "mode": "device_token_only",
+                "client_nonce": "nonce-unauthorized"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(no_confirm_resp.status(), 403);
+        let err_json: serde_json::Value = no_confirm_resp.json().await.unwrap();
+        assert_eq!(err_json["code"], "sync_confirmation_required");
+
+        // Browser ?t= token must also be rejected with 403
+        let browser_sync_resp = http
+            .post(format!(
+                "http://127.0.0.1:{port}/api/v1/sync/accounts?t={access_token}"
+            ))
+            .json(&serde_json::json!({
+                "mode": "confirm_code",
+                "client_nonce": "n1",
+                "sync_code": "123456"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(browser_sync_resp.status(), 403);
+
+        // Confirm-code attempt without Mac approval must also fail
+        assert!(sync_accounts_with_confirm_code(
+            &paired_cfg,
+            &phone_vault_dir,
+            &android_keystore,
+            "123456"
+        )
+        .await
+        .is_err());
+
+        // 3. Update Mac vault (add second account) and approve sync via 6-digit code + X25519 ECDH
+        let mut updated_accounts = initial_accounts.clone();
+        updated_accounts.push(GoogleAccountRecord {
+            id: "acc-second".to_string(),
+            email: "second@gmail.com".to_string(),
+            label: "副号".to_string(),
+            tags: vec!["个人".to_string()],
+            color: "#10b981".to_string(),
+            chrome_profile_dir: None,
+            chrome_profile_name: None,
+            avatar_data_url: None,
+            recovery_email: None,
+            subscription_note: None,
+            notes: None,
+            custom_links: Vec::new(),
+            created_at: "2026-12-09T10:00:00Z".to_string(),
+            updated_at: "2026-12-09T10:00:00Z".to_string(),
+        });
+        let mut updated_secrets = initial_secrets.clone();
+        updated_secrets.insert(
+            "acc-second".to_string(),
+            AccountSecret {
+                totp_secret: Some("JBSWY3DPEHPK3PXP".to_string()),
+                totp_digits: Some(6),
+                totp_period: Some(30),
+                totp_algorithm: Some("SHA1".to_string()),
+                imap_app_password: Some("second-secret-imap".to_string()),
+                calendar_ics_url: None,
+            },
+        );
+        replace_vault_snapshot_in_dir(
+            &mac_vault_dir,
+            mac_keystore.as_ref(),
+            &updated_accounts,
+            &updated_secrets,
+        )
+        .unwrap();
+
+        // Wrong 6-digit code 3 times locks the session
+        let locked_session = pairing
+            .write()
+            .unwrap()
+            .create_account_sync_session_with_ttl(
+                &paired_cfg.device_id,
+                "127.0.0.1".to_string(),
+                port,
+                Duration::from_secs(60),
+            )
+            .unwrap();
+        let wrong_code = if locked_session.sync_code == "000000" {
+            "999999"
+        } else {
+            "000000"
+        };
+        for _ in 0..3 {
+            assert!(sync_accounts_with_confirm_code(
+                &paired_cfg,
+                &phone_vault_dir,
+                &android_keystore,
+                wrong_code
+            )
+            .await
+            .is_err());
+        }
+        // Now even the real code for that locked session must fail
+        assert!(sync_accounts_with_confirm_code(
+            &paired_cfg,
+            &phone_vault_dir,
+            &android_keystore,
+            &locked_session.sync_code
+        )
+        .await
+        .is_err());
+
+        // Fresh Mac sync session -> inspect raw HTTP wire body to verify zero plaintext leakage
+        let wire_session = pairing
+            .write()
+            .unwrap()
+            .create_account_sync_session_with_ttl(
+                &paired_cfg.device_id,
+                "127.0.0.1".to_string(),
+                port,
+                Duration::from_secs(60),
+            )
+            .unwrap();
+        let probe_kp = generate_sync_ephemeral_keypair().unwrap();
+        let wire_resp = http
+            .post(format!("http://127.0.0.1:{port}/api/v1/sync/accounts"))
+            .bearer_auth(&paired_cfg.device_token)
+            .json(&AccountSyncRequest {
+                mode: "confirm_code".to_string(),
+                client_nonce: "wire-check-nonce".to_string(),
+                sync_id: None,
+                proof: None,
+                sync_code: Some(wire_session.sync_code.clone()),
+                client_ephemeral_pub: Some(probe_kp.public_b64.clone()),
+            })
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wire_resp.status(), 200);
+        let wire_text = wire_resp.text().await.unwrap();
+        assert!(!wire_text.contains("GEZDGNBVGY3TQOJQ"));
+        assert!(!wire_text.contains("JBSWY3DPEHPK3PXP"));
+        assert!(!wire_text.contains("mac-imap-secret-pass"));
+        assert!(!wire_text.contains("second-secret-imap"));
+        assert!(!wire_text.contains("mac-private-ics"));
+
+        // Fresh Mac sync session -> mobile confirm-code sync succeeds and updates Android vault
+        let code_session = pairing
+            .write()
+            .unwrap()
+            .create_account_sync_session_with_ttl(
+                &paired_cfg.device_id,
+                "127.0.0.1".to_string(),
+                port,
+                Duration::from_secs(60),
+            )
+            .unwrap();
+        let sync_res = sync_accounts_with_confirm_code(
+            &paired_cfg,
+            &phone_vault_dir,
+            &android_keystore,
+            &code_session.sync_code,
+        )
+        .await
+        .unwrap();
+        assert_eq!(sync_res.account_count, 2);
+        assert_eq!(sync_res.totp_count, 2);
+        assert_eq!(sync_res.imap_count, 2);
+        assert_eq!(sync_res.calendar_count, 1);
+
+        let (phone_accs_2, phone_secs_2) =
+            export_vault_snapshot_from_dir(&phone_vault_dir, &android_keystore).unwrap();
+        assert_eq!(phone_accs_2, updated_accounts);
+        assert_eq!(phone_secs_2, updated_secrets);
+
+        // 4. Sync QR (`openbox://sync?...`) mode + anti-replay + cross-device isolation
+        let qr_session = pairing
+            .write()
+            .unwrap()
+            .create_account_sync_session_with_ttl(
+                &paired_cfg.device_id,
+                "127.0.0.1".to_string(),
+                port,
+                Duration::from_secs(60),
+            )
+            .unwrap();
+        let parsed_sync_uri = parse_sync_uri(&qr_session.qr_payload).unwrap();
+        assert_eq!(parsed_sync_uri.device_id, paired_cfg.device_id);
+
+        // Pair a second device and confirm it CANNOT redeem device 1's sync session
+        let pair_session_2 = pairing
+            .write()
+            .unwrap()
+            .create_session_with_ttl("127.0.0.1".to_string(), port, Duration::from_secs(60))
+            .unwrap();
+        let paired_cfg_2 = pair_with_mac_and_initial_sync(
+            &tmp.join("mobile_paired_mac_2.json"),
+            None,
+            &pair_session_2.qr_payload,
+            Some("Other Phone".to_string()),
+        )
+        .await
+        .unwrap();
+        let wrong_dev_proof = compute_sync_proof(
+            &parsed_sync_uri.sync_secret,
+            &parsed_sync_uri.sync_id,
+            &paired_cfg_2.device_id,
+            "nonce-wrong-dev",
+        );
+        let wrong_dev_resp = http
+            .post(format!("http://127.0.0.1:{port}/api/v1/sync/accounts"))
+            .bearer_auth(&paired_cfg_2.device_token)
+            .json(&AccountSyncRequest {
+                mode: "session_secret".to_string(),
+                client_nonce: "nonce-wrong-dev".to_string(),
+                sync_id: Some(parsed_sync_uri.sync_id.clone()),
+                proof: Some(wrong_dev_proof),
+                sync_code: None,
+                client_ephemeral_pub: None,
+            })
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wrong_dev_resp.status(), 403);
+
+        // Device 1 redeems its QR sync session cleanly
+        let qr_sync_res = sync_accounts_with_session_secret(
+            &paired_cfg,
+            &phone_vault_dir,
+            &android_keystore,
+            &parsed_sync_uri.sync_id,
+            &parsed_sync_uri.sync_secret,
+            Some((parsed_sync_uri.host.as_str(), parsed_sync_uri.port)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(qr_sync_res.account_count, 2);
+
+        // Replaying the same QR sync session must fail (409)
+        assert!(sync_accounts_with_session_secret(
+            &paired_cfg,
+            &phone_vault_dir,
+            &android_keystore,
+            &parsed_sync_uri.sync_id,
+            &parsed_sync_uri.sync_secret,
+            Some((parsed_sync_uri.host.as_str(), parsed_sync_uri.port)),
+        )
+        .await
+        .is_err());
 
         let _ = shutdown_tx.send(true);
         let _ = server_task.await;

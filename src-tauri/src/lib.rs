@@ -10,7 +10,7 @@ mod tray_bubbles;
 mod tray_clock;
 
 #[cfg(not(target_os = "macos"))]
-use commands::mobile_client;
+use commands::{google, mobile_client, proxy};
 
 #[cfg(target_os = "macos")]
 mod macos_app {
@@ -541,6 +541,7 @@ mod macos_app {
                 lan_server::clear_lan_notes,
                 lan_server::open_folder_in_finder,
                 lan_server::create_pairing_session,
+                lan_server::create_account_sync_session,
                 lan_server::list_paired_devices,
                 lan_server::revoke_paired_device,
                 tweaks::get_mac_tweaks,
@@ -565,6 +566,7 @@ mod macos_app {
                 google::fetch_gmail_inbox,
                 google::test_calendar_ics,
                 google::fetch_google_calendars,
+                google::get_cached_google_calendars,
                 google::scan_google_drives,
                 google::sync_profile_google_drive,
             ])
@@ -741,8 +743,23 @@ mod macos_app {
     }
 }
 
+#[cfg(target_os = "android")]
+struct AndroidKeystoreMasterKeyStore {
+    app: tauri::AppHandle,
+}
+
+#[cfg(target_os = "android")]
+impl commands::google::storage::MasterKeyStore for AndroidKeystoreMasterKeyStore {
+    fn get_or_create_master_key(&self) -> Result<[u8; 32], String> {
+        use tauri_plugin_openbox_keystore::OpenboxKeystoreExt;
+        self.app.openbox_keystore().get_or_create_master_key()
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 fn run_mobile() {
+    use tauri::Manager;
+
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init());
@@ -750,19 +767,48 @@ fn run_mobile() {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
 
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_openbox_keystore::init());
+
     builder
+        .setup(|app| {
+            if let Ok(data_dir) = app.path().app_data_dir() {
+                commands::google::storage::set_storage_dir(data_dir.clone());
+                commands::proxy::set_proxy_data_dir(data_dir);
+            }
+            #[cfg(target_os = "android")]
+            {
+                commands::google::storage::register_master_key_store(std::sync::Arc::new(
+                    AndroidKeystoreMasterKeyStore {
+                        app: app.handle().clone(),
+                    },
+                ));
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             mobile_client::get_app_runtime_platform,
             mobile_client::mobile_get_paired_mac,
             mobile_client::mobile_pair_with_mac,
             mobile_client::mobile_unpair_mac,
             mobile_client::mobile_check_mac_status,
+            mobile_client::mobile_sync_accounts_by_qr,
+            mobile_client::mobile_sync_accounts_by_code,
+            mobile_client::mobile_get_sync_state,
             mobile_client::mobile_list_files,
             mobile_client::mobile_fetch_file_preview,
             mobile_client::mobile_download_file,
             mobile_client::mobile_upload_file,
             mobile_client::mobile_get_notes,
             mobile_client::mobile_send_note,
+            google::list_google_accounts,
+            google::get_totp_codes,
+            google::fetch_gmail_inbox,
+            google::fetch_google_calendars,
+            google::get_cached_google_calendars,
+            proxy::get_proxy_config,
+            proxy::set_proxy_config,
+            proxy::test_proxy,
         ])
         .run(tauri::generate_context!())
         .expect("error while running OpenBox companion");

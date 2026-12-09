@@ -98,6 +98,7 @@ const lanStatus: LanServerStatus = {
       last_seen_at: new Date().toISOString(),
       last_ip: "192.168.1.48",
       online: true,
+      last_synced_at: new Date(Date.now() - 1800_000).toISOString(),
     },
   ],
 };
@@ -464,6 +465,24 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
       ttl_seconds: 60,
     };
   },
+  create_account_sync_session: (args) => {
+    const deviceId = String(args.deviceId || "dev-demo-1");
+    const dev = lanStatus.paired_devices.find((d) => d.id === deviceId);
+    const syncId = "demoSyncId123456";
+    const secret = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+    const syncCode = "482910";
+    return {
+      sync_id: syncId,
+      device_id: deviceId,
+      device_name: dev?.name || "Pixel 9 Pro",
+      host: "192.168.1.20",
+      port: lanStatus.port || 8080,
+      sync_code: syncCode,
+      qr_payload: `openbox://sync?v=1&h=192.168.1.20&p=${lanStatus.port || 8080}&d=${deviceId}&i=${syncId}&s=${secret}`,
+      expires_at_ms: Date.now() + 60_000,
+      ttl_seconds: 60,
+    };
+  },
   list_paired_devices: () => [...lanStatus.paired_devices],
   revoke_paired_device: (args) => {
     const id = String(args.deviceId || "");
@@ -484,9 +503,56 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
       device_name: String(args.deviceName || "Android 手机"),
       paired_at: now,
       last_connected_at: now,
+      last_synced_at: now,
+      synced_account_count: mockGoogleAccounts.length,
     };
     return mockPairedMac;
   },
+  mobile_sync_accounts_by_qr: () => {
+    const now = new Date().toISOString();
+    if (mockPairedMac) {
+      mockPairedMac = {
+        ...mockPairedMac,
+        last_synced_at: now,
+        synced_account_count: mockGoogleAccounts.length,
+      };
+    }
+    return {
+      account_count: mockGoogleAccounts.length,
+      totp_count: mockGoogleAccounts.filter((a) => a.has_totp).length,
+      imap_count: mockGoogleAccounts.filter((a) => a.has_imap_password).length,
+      calendar_count: mockGoogleAccounts.filter((a) => a.has_calendar_ics).length,
+      synced_at: now,
+      mac_name: mockPairedMac?.mac_name || "Demo MacBook Pro",
+    };
+  },
+  mobile_sync_accounts_by_code: () => {
+    const now = new Date().toISOString();
+    if (mockPairedMac) {
+      mockPairedMac = {
+        ...mockPairedMac,
+        last_synced_at: now,
+        synced_account_count: mockGoogleAccounts.length,
+      };
+    }
+    return {
+      account_count: mockGoogleAccounts.length,
+      totp_count: mockGoogleAccounts.filter((a) => a.has_totp).length,
+      imap_count: mockGoogleAccounts.filter((a) => a.has_imap_password).length,
+      calendar_count: mockGoogleAccounts.filter((a) => a.has_calendar_ics).length,
+      synced_at: now,
+      mac_name: mockPairedMac?.mac_name || "Demo MacBook Pro",
+    };
+  },
+  mobile_get_sync_state: () => ({
+    last_synced_at: mockPairedMac?.last_synced_at ?? null,
+    synced_account_count: mockGoogleAccounts.length,
+    totp_count: mockGoogleAccounts.filter((a) => a.has_totp).length,
+    imap_count: mockGoogleAccounts.filter((a) => a.has_imap_password).length,
+    calendar_count: mockGoogleAccounts.filter((a) => a.has_calendar_ics).length,
+    mac_name: mockPairedMac?.mac_name ?? null,
+    mac_fingerprint: mockPairedMac?.mac_fingerprint ?? null,
+  }),
   mobile_unpair_mac: () => {
     mockPairedMac = null;
     return null;
@@ -703,6 +769,58 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     new Promise((resolve) => {
       setTimeout(() => resolve(buildMockGmailInbox()), 200);
     }),
+  fetch_google_calendars: () => {
+    const today = new Date();
+    const d0 = today.toISOString().slice(0, 10);
+    const d1 = new Date(today.getTime() + 86400_000).toISOString().slice(0, 10);
+    return {
+      statuses: [
+        {
+          account_id: "acc-work",
+          email: "alex.dev@gmail.com",
+          label: "主力开发账号",
+          event_count: 2,
+          error: null,
+          fetched_at: today.toISOString(),
+        },
+      ],
+      events: [
+        {
+          account_id: "acc-work",
+          account_email: "alex.dev@gmail.com",
+          account_label: "主力开发账号",
+          account_color: "#4f5bf0",
+          chrome_profile_dir: "Default",
+          uid: "mock-evt-1",
+          title: "产品周会 · Android M2 同步评审",
+          start_iso: `${d0}T10:30:00Z`,
+          end_iso: `${d0}T11:15:00Z`,
+          all_day: false,
+          location: "Google Meet",
+        },
+        {
+          account_id: "acc-personal",
+          account_email: "alex.studio@gmail.com",
+          account_label: "个人日常",
+          account_color: "#0ea5e9",
+          chrome_profile_dir: "Profile 1",
+          uid: "mock-evt-2",
+          title: "牙医复诊",
+          start_iso: d1,
+          end_iso: null,
+          all_day: true,
+          location: null,
+        },
+      ],
+      proxy_used: proxyState.enabled && proxyState.url ? proxyState.url : "直连",
+    };
+  },
+  get_cached_google_calendars: () => ({
+    cached_at: new Date().toISOString(),
+    statuses: [],
+    events: [],
+    proxy_used: "直连",
+  }),
   load_profile: () => profile,
   save_profile: (args) => args.profile ?? profile,
   discover_local_apps: () => localApps,

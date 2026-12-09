@@ -6,10 +6,17 @@
 
 #![cfg_attr(target_os = "macos", allow(dead_code))]
 
+use crate::commands::google::storage::{
+    app_support_dir, default_master_key_store, load_accounts, load_secrets,
+    replace_vault_snapshot_in_dir, MasterKeyStore,
+};
 use crate::commands::lan_protocol::{
-    compute_pair_proof, decrypt_pair_response, encode_base64url, parse_pairing_uri, random_bytes,
-    LanApiErrorResponse, LanApiFilesResponse, LanApiNotesResponse, LanApiPostNoteResponse,
-    LanApiStatusResponse, LanApiUploadResponse, LanNoteItem, PairRequest, PairResponse,
+    compute_pair_proof, compute_sync_proof, decode_base64url, decrypt_account_sync_with_ecdh,
+    decrypt_account_sync_with_secret, decrypt_pair_response, encode_base64url,
+    generate_sync_ephemeral_keypair, parse_pairing_uri, parse_sync_uri, random_bytes,
+    AccountSyncRequest, AccountSyncResponse, LanApiErrorResponse, LanApiFilesResponse,
+    LanApiNotesResponse, LanApiPostNoteResponse, LanApiStatusResponse, LanApiUploadResponse,
+    LanNoteItem, PairRequest, PairResponse,
 };
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use base64::Engine as _;
@@ -38,6 +45,10 @@ pub struct PairedMacConfig {
     pub device_token: String,
     pub paired_at: String,
     pub last_connected_at: Option<String>,
+    #[serde(default)]
+    pub last_synced_at: Option<String>,
+    #[serde(default)]
+    pub synced_account_count: Option<usize>,
 }
 
 /// Public view returned to the frontend (intentionally omits `device_token`).
@@ -51,6 +62,8 @@ pub struct PairedMacView {
     pub device_name: String,
     pub paired_at: String,
     pub last_connected_at: Option<String>,
+    pub last_synced_at: Option<String>,
+    pub synced_account_count: Option<usize>,
 }
 
 impl From<&PairedMacConfig> for PairedMacView {
@@ -64,8 +77,31 @@ impl From<&PairedMacConfig> for PairedMacView {
             device_name: cfg.device_name.clone(),
             paired_at: cfg.paired_at.clone(),
             last_connected_at: cfg.last_connected_at.clone(),
+            last_synced_at: cfg.last_synced_at.clone(),
+            synced_account_count: cfg.synced_account_count,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MobileAccountSyncResult {
+    pub account_count: usize,
+    pub totp_count: usize,
+    pub imap_count: usize,
+    pub calendar_count: usize,
+    pub synced_at: String,
+    pub mac_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MobileSyncState {
+    pub last_synced_at: Option<String>,
+    pub synced_account_count: usize,
+    pub totp_count: usize,
+    pub imap_count: usize,
+    pub calendar_count: usize,
+    pub mac_name: Option<String>,
+    pub mac_fingerprint: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -223,6 +259,18 @@ pub async fn pair_with_mac_to_path(
     qr_payload: &str,
     device_name: Option<String>,
 ) -> Result<PairedMacConfig, String> {
+    pair_with_mac_and_initial_sync(store_path, None, qr_payload, device_name).await
+}
+
+/// Pairing flow that also automatically pulls the one-time initial E2E encrypted
+/// Google account snapshot when `vault_target` is provided and Mac returns an
+/// initial sync grant inside the encrypted pair response.
+pub async fn pair_with_mac_and_initial_sync(
+    store_path: &Path,
+    vault_target: Option<(&Path, &dyn MasterKeyStore)>,
+    qr_payload: &str,
+    device_name: Option<String>,
+) -> Result<PairedMacConfig, String> {
     let uri = parse_pairing_uri(qr_payload)?;
     let chosen_name = device_name
         .map(|s| s.trim().to_string())
@@ -277,7 +325,7 @@ pub async fn pair_with_mac_to_path(
         decrypt_pair_response(&uri.pair_secret, &uri.pair_id, &client_nonce, &pair_resp)?;
 
     let now = Utc::now().to_rfc3339();
-    let config = PairedMacConfig {
+    let mut config = PairedMacConfig {
         mac_fingerprint: secret_payload.mac_fingerprint,
         mac_name: secret_payload.mac_name,
         host: uri.host,
@@ -287,10 +335,186 @@ pub async fn pair_with_mac_to_path(
         device_token: secret_payload.device_token,
         paired_at: now.clone(),
         last_connected_at: Some(now),
+        last_synced_at: None,
+        synced_account_count: None,
     };
 
+    // Save paired config first so pairing is persisted even if initial sync encounters a transient issue.
     save_paired_mac_to_path(store_path, &config)?;
+
+    if let (
+        Some((vault_dir, key_store)),
+        Some(init_sync_id),
+        Some(init_sync_secret_b64),
+    ) = (
+        vault_target,
+        secret_payload.initial_sync_id.as_deref(),
+        secret_payload.initial_sync_secret.as_deref(),
+    ) {
+        if let Ok(secret_raw) = decode_base64url(init_sync_secret_b64) {
+            if secret_raw.len() == 32 {
+                let mut sync_secret = [0u8; 32];
+                sync_secret.copy_from_slice(&secret_raw);
+                if let Ok(sync_res) = sync_accounts_with_session_secret(
+                    &config,
+                    vault_dir,
+                    key_store,
+                    init_sync_id,
+                    &sync_secret,
+                    None,
+                )
+                .await
+                {
+                    config.last_synced_at = Some(sync_res.synced_at);
+                    config.synced_account_count = Some(sync_res.account_count);
+                    let _ = save_paired_mac_to_path(store_path, &config);
+                }
+            }
+        }
+    }
+
     Ok(config)
+}
+
+fn summarize_snapshot_counts(
+    snapshot: &crate::commands::lan_protocol::AccountSyncSnapshot,
+) -> MobileAccountSyncResult {
+    let mut totp_count = 0usize;
+    let mut imap_count = 0usize;
+    let mut calendar_count = 0usize;
+    for acc in &snapshot.accounts {
+        if let Some(sec) = snapshot.secrets.get(&acc.id) {
+            if sec.totp_secret.is_some() {
+                totp_count += 1;
+            }
+            if sec.imap_app_password.is_some() {
+                imap_count += 1;
+            }
+            if sec.calendar_ics_url.is_some() {
+                calendar_count += 1;
+            }
+        }
+    }
+    MobileAccountSyncResult {
+        account_count: snapshot.accounts.len(),
+        totp_count,
+        imap_count,
+        calendar_count,
+        synced_at: snapshot.synced_at.clone(),
+        mac_name: snapshot.mac_name.clone(),
+    }
+}
+
+/// Pull an E2E encrypted Google accounts snapshot from Mac using a `session_secret`
+/// (either the one-time initial pairing grant or a scanned `openbox://sync?...` QR),
+/// decrypt it with the session key, and re-encrypt it at rest using `key_store`.
+pub async fn sync_accounts_with_session_secret(
+    cfg: &PairedMacConfig,
+    vault_dir: &Path,
+    key_store: &dyn MasterKeyStore,
+    sync_id: &str,
+    sync_secret: &[u8; 32],
+    host_override: Option<(&str, u16)>,
+) -> Result<MobileAccountSyncResult, String> {
+    let nonce_bytes = random_bytes::<16>()?;
+    let client_nonce = encode_base64url(&nonce_bytes);
+    let proof = compute_sync_proof(sync_secret, sync_id, &cfg.device_id, &client_nonce);
+
+    let req_body = AccountSyncRequest {
+        mode: "session_secret".to_string(),
+        client_nonce: client_nonce.clone(),
+        sync_id: Some(sync_id.to_string()),
+        proof: Some(proof),
+        sync_code: None,
+        client_ephemeral_pub: None,
+    };
+
+    let (host, port) = host_override.unwrap_or((cfg.host.as_str(), cfg.port));
+    let client = build_lan_http_client(15)?;
+    let url = format!("http://{host}:{port}/api/v1/sync/accounts");
+    let resp = client
+        .post(&url)
+        .bearer_auth(&cfg.device_token)
+        .json(&req_body)
+        .send()
+        .await
+        .map_err(|e| format!("无法连接 Mac ({host}:{port}) 同步账号: {e}"))?;
+
+    let status = resp.status();
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| format!("读取账号同步响应失败: {e}"))?;
+    if !status.is_success() {
+        return Err(parse_error_body(status, &text));
+    }
+
+    let sync_resp = serde_json::from_str::<AccountSyncResponse>(&text)
+        .map_err(|e| format!("解析 Mac 账号同步响应失败: {e}"))?;
+    let snapshot =
+        decrypt_account_sync_with_secret(sync_secret, &cfg.device_id, &client_nonce, &sync_resp)?;
+
+    replace_vault_snapshot_in_dir(vault_dir, key_store, &snapshot.accounts, &snapshot.secrets)?;
+    Ok(summarize_snapshot_counts(&snapshot))
+}
+
+/// Pull an E2E encrypted Google accounts snapshot from Mac using a Mac-displayed
+/// 6-digit confirmation code + ephemeral X25519 ECDH, then re-encrypt at rest with `key_store`.
+pub async fn sync_accounts_with_confirm_code(
+    cfg: &PairedMacConfig,
+    vault_dir: &Path,
+    key_store: &dyn MasterKeyStore,
+    sync_code: &str,
+) -> Result<MobileAccountSyncResult, String> {
+    let cleaned_code: String = sync_code.chars().filter(|c| c.is_ascii_digit()).collect();
+    if cleaned_code.len() != 6 {
+        return Err("请输入 Mac 上显示的 6 位数字同步确认码".to_string());
+    }
+
+    let nonce_bytes = random_bytes::<16>()?;
+    let client_nonce = encode_base64url(&nonce_bytes);
+    let ephemeral = generate_sync_ephemeral_keypair()?;
+
+    let req_body = AccountSyncRequest {
+        mode: "confirm_code".to_string(),
+        client_nonce: client_nonce.clone(),
+        sync_id: None,
+        proof: None,
+        sync_code: Some(cleaned_code.clone()),
+        client_ephemeral_pub: Some(ephemeral.public_b64.clone()),
+    };
+
+    let client = build_lan_http_client(15)?;
+    let url = format!("{}/api/v1/sync/accounts", base_url(cfg));
+    let resp = client
+        .post(&url)
+        .bearer_auth(&cfg.device_token)
+        .json(&req_body)
+        .send()
+        .await
+        .map_err(|e| format!("无法连接 Mac ({}:{}) 同步账号: {e}", cfg.host, cfg.port))?;
+
+    let status = resp.status();
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| format!("读取账号同步响应失败: {e}"))?;
+    if !status.is_success() {
+        return Err(parse_error_body(status, &text));
+    }
+
+    let sync_resp = serde_json::from_str::<AccountSyncResponse>(&text)
+        .map_err(|e| format!("解析 Mac 账号同步响应失败: {e}"))?;
+    let snapshot = decrypt_account_sync_with_ecdh(
+        ephemeral,
+        &cleaned_code,
+        &cfg.device_id,
+        &client_nonce,
+        &sync_resp,
+    )?;
+
+    replace_vault_snapshot_in_dir(vault_dir, key_store, &snapshot.accounts, &snapshot.secrets)?;
+    Ok(summarize_snapshot_counts(&snapshot))
 }
 
 pub async fn list_files_with_config(
@@ -435,8 +659,112 @@ pub async fn mobile_pair_with_mac(
     device_name: Option<String>,
 ) -> Result<PairedMacView, String> {
     let path = paired_mac_path(&app)?;
-    let cfg = pair_with_mac_to_path(&path, &qr_payload, device_name).await?;
+    let vault_dir = app_support_dir();
+    let key_store = default_master_key_store().ok();
+    let cfg = match key_store.as_deref() {
+        Some(store) => {
+            pair_with_mac_and_initial_sync(&path, Some((&vault_dir, store)), &qr_payload, device_name)
+                .await?
+        }
+        None => pair_with_mac_and_initial_sync(&path, None, &qr_payload, device_name).await?,
+    };
     Ok(PairedMacView::from(&cfg))
+}
+
+#[tauri::command]
+pub async fn mobile_sync_accounts_by_qr(
+    app: AppHandle,
+    qr_payload: String,
+) -> Result<MobileAccountSyncResult, String> {
+    let path = paired_mac_path(&app)?;
+    let mut cfg = load_required_paired_mac(&app)?;
+    let uri = parse_sync_uri(&qr_payload)?;
+    if uri.device_id != cfg.device_id {
+        return Err(
+            "该同步二维码不是为本机生成的，请在 Mac「已配对设备」中选择当前设备后重新发起同步"
+                .to_string(),
+        );
+    }
+
+    let key_store = default_master_key_store()?;
+    let vault_dir = app_support_dir();
+    let res = sync_accounts_with_session_secret(
+        &cfg,
+        &vault_dir,
+        key_store.as_ref(),
+        &uri.sync_id,
+        &uri.sync_secret,
+        Some((uri.host.as_str(), uri.port)),
+    )
+    .await?;
+
+    cfg.host = uri.host;
+    cfg.port = uri.port;
+    cfg.mac_name = res.mac_name.clone();
+    cfg.last_connected_at = Some(Utc::now().to_rfc3339());
+    cfg.last_synced_at = Some(res.synced_at.clone());
+    cfg.synced_account_count = Some(res.account_count);
+    let _ = save_paired_mac_to_path(&path, &cfg);
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn mobile_sync_accounts_by_code(
+    app: AppHandle,
+    sync_code: String,
+) -> Result<MobileAccountSyncResult, String> {
+    let path = paired_mac_path(&app)?;
+    let mut cfg = load_required_paired_mac(&app)?;
+    let key_store = default_master_key_store()?;
+    let vault_dir = app_support_dir();
+    let res =
+        sync_accounts_with_confirm_code(&cfg, &vault_dir, key_store.as_ref(), &sync_code).await?;
+
+    cfg.mac_name = res.mac_name.clone();
+    cfg.last_connected_at = Some(Utc::now().to_rfc3339());
+    cfg.last_synced_at = Some(res.synced_at.clone());
+    cfg.synced_account_count = Some(res.account_count);
+    let _ = save_paired_mac_to_path(&path, &cfg);
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn mobile_get_sync_state(app: AppHandle) -> Result<MobileSyncState, String> {
+    let path = paired_mac_path(&app)?;
+    let cfg = load_paired_mac_from_path(&path)?;
+    let accounts = load_accounts().unwrap_or_default();
+    let secrets = if accounts.is_empty() {
+        std::collections::HashMap::new()
+    } else {
+        load_secrets().unwrap_or_default()
+    };
+
+    let mut totp_count = 0usize;
+    let mut imap_count = 0usize;
+    let mut calendar_count = 0usize;
+    for acc in &accounts {
+        if let Some(sec) = secrets.get(&acc.id) {
+            if sec.totp_secret.is_some() {
+                totp_count += 1;
+            }
+            if sec.imap_app_password.is_some() {
+                imap_count += 1;
+            }
+            if sec.calendar_ics_url.is_some() {
+                calendar_count += 1;
+            }
+        }
+    }
+
+    Ok(MobileSyncState {
+        last_synced_at: cfg.as_ref().and_then(|c| c.last_synced_at.clone()),
+        synced_account_count: accounts.len(),
+        totp_count,
+        imap_count,
+        calendar_count,
+        mac_name: cfg.as_ref().map(|c| c.mac_name.clone()),
+        mac_fingerprint: cfg.as_ref().map(|c| c.mac_fingerprint.clone()),
+    })
 }
 
 #[tauri::command]
@@ -952,6 +1280,8 @@ mod tests {
             device_token: "secret-token".to_string(),
             paired_at: "2026-12-09T10:00:00Z".to_string(),
             last_connected_at: None,
+            last_synced_at: None,
+            synced_account_count: None,
         };
         save_paired_mac_to_path(&path, &cfg).unwrap();
         let loaded = load_paired_mac_from_path(&path).unwrap().unwrap();

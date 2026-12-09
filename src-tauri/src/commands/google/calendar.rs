@@ -1,4 +1,4 @@
-use crate::commands::google::storage::{load_accounts, load_secrets};
+use crate::commands::google::storage::{app_support_dir, load_accounts, load_secrets};
 use crate::commands::proxy::{build_http_client, describe_active_proxy};
 use chrono::{
     DateTime, Datelike, Duration as ChronoDuration, Local, NaiveDate, NaiveDateTime, TimeZone,
@@ -6,6 +6,7 @@ use chrono::{
 };
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,11 +42,59 @@ pub struct CalendarFetchResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CachedCalendarResult {
+    pub cached_at: Option<String>,
+    pub statuses: Vec<CalendarAccountStatus>,
+    pub events: Vec<CalendarEventItem>,
+    pub proxy_used: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CalendarTestResult {
     pub ok: bool,
     pub event_count: usize,
     pub proxy_used: String,
     pub error: Option<String>,
+}
+
+fn calendar_cache_path_in(dir: &Path) -> PathBuf {
+    dir.join("calendar_cache.json")
+}
+
+pub fn save_calendar_cache_to_dir(dir: &Path, result: &CalendarFetchResult) -> Result<(), String> {
+    let path = calendar_cache_path_in(dir);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建日历缓存目录失败: {e}"))?;
+    }
+    let payload = CachedCalendarResult {
+        cached_at: Some(Utc::now().to_rfc3339()),
+        statuses: result.statuses.clone(),
+        events: result.events.clone(),
+        proxy_used: result.proxy_used.clone(),
+    };
+    let json = serde_json::to_string_pretty(&payload)
+        .map_err(|e| format!("序列化日历缓存失败: {e}"))?;
+    crate::fs_util::atomic_write(&path, json, Some(0o600))
+        .map_err(|e| format!("写入日历缓存失败: {e}"))
+}
+
+pub fn load_calendar_cache_from_dir(dir: &Path) -> Result<CachedCalendarResult, String> {
+    let path = calendar_cache_path_in(dir);
+    if !path.exists() {
+        return Ok(CachedCalendarResult {
+            cached_at: None,
+            statuses: Vec::new(),
+            events: Vec::new(),
+            proxy_used: describe_active_proxy(),
+        });
+    }
+    let raw = std::fs::read_to_string(&path).map_err(|e| format!("读取日历离线缓存失败: {e}"))?;
+    serde_json::from_str::<CachedCalendarResult>(&raw)
+        .map_err(|e| format!("解析日历离线缓存失败: {e}"))
+}
+
+pub fn get_cached_google_calendars_impl() -> Result<CachedCalendarResult, String> {
+    load_calendar_cache_from_dir(&app_support_dir())
 }
 
 pub fn unfold_ics_lines(raw: &str) -> Vec<String> {
@@ -635,11 +684,16 @@ pub async fn fetch_google_calendars_impl(
 
     events.sort_by(|a, b| a.start_iso.cmp(&b.start_iso));
 
-    Ok(CalendarFetchResult {
+    let result = CalendarFetchResult {
         statuses,
         events,
         proxy_used,
-    })
+    };
+
+    // Persist latest calendar snapshot for offline viewing (especially Android companion)
+    let _ = save_calendar_cache_to_dir(&app_support_dir(), &result);
+
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -694,5 +748,52 @@ END:VCALENDAR\r\n";
         assert_eq!(events[3].title, "Holiday");
         assert!(events[3].all_day);
         assert_eq!(events[3].start_iso, "2026-12-03");
+    }
+
+    #[test]
+    fn test_calendar_offline_cache_roundtrip() {
+        let tmp =
+            std::env::temp_dir().join(format!("openbox-cal-cache-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        // Empty cache before first fetch
+        let initial = load_calendar_cache_from_dir(&tmp).unwrap();
+        assert!(initial.cached_at.is_none());
+        assert!(initial.events.is_empty());
+
+        let fetch_result = CalendarFetchResult {
+            statuses: vec![CalendarAccountStatus {
+                account_id: "acc-1".to_string(),
+                email: "alice@gmail.com".to_string(),
+                label: "工作".to_string(),
+                event_count: 1,
+                error: None,
+                fetched_at: "2026-12-09T10:00:00Z".to_string(),
+            }],
+            events: vec![CalendarEventItem {
+                account_id: "acc-1".to_string(),
+                account_email: "alice@gmail.com".to_string(),
+                account_label: "工作".to_string(),
+                account_color: "#10b981".to_string(),
+                chrome_profile_dir: None,
+                uid: "evt-offline-1".to_string(),
+                title: "飞行模式可读日程".to_string(),
+                start_iso: "2026-12-09T09:00:00Z".to_string(),
+                end_iso: Some("2026-12-09T10:00:00Z".to_string()),
+                all_day: false,
+                location: Some("Room 404".to_string()),
+            }],
+            proxy_used: "直连".to_string(),
+        };
+
+        save_calendar_cache_to_dir(&tmp, &fetch_result).unwrap();
+
+        let loaded = load_calendar_cache_from_dir(&tmp).unwrap();
+        assert!(loaded.cached_at.is_some());
+        assert_eq!(loaded.events.len(), 1);
+        assert_eq!(loaded.events[0].title, "飞行模式可读日程");
+        assert_eq!(loaded.statuses.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -13,7 +13,6 @@ pub mod lan_server;
 pub mod mobile_client;
 #[cfg(target_os = "macos")]
 pub mod profile;
-#[cfg(target_os = "macos")]
 pub mod proxy;
 #[cfg(target_os = "macos")]
 pub mod tweaks;
