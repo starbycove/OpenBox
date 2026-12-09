@@ -1,0 +1,454 @@
+//! Shared LAN companion protocol, pairing cryptography, and structured API models.
+//!
+//! Compiled on both macOS (LAN server) and Android (LAN client) so both sides
+//! share identical wire types, URI encoding/parsing, HMAC-SHA256 pairing proofs,
+//! and HKDF-SHA256 + AES-256-GCM response encryption.
+
+#![cfg_attr(target_os = "macos", allow(dead_code))]
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine as _;
+use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+use ring::digest;
+use ring::hkdf;
+use ring::hmac;
+use ring::rand::{SecureRandom, SystemRandom};
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+pub const PAIR_URI_SCHEME: &str = "openbox";
+pub const PAIR_URI_HOST: &str = "pair";
+pub const PAIR_PROTOCOL_VERSION: u8 = 1;
+pub const PAIR_SESSION_TTL_SECONDS: u64 = 60;
+const PAIR_KDF_INFO: &[u8] = b"openbox-pair-response-aes256gcm-v1";
+const PAIR_PROOF_PREFIX: &str = "openbox-pair-v1";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LanNoteItem {
+    pub id: u64,
+    pub time: String,
+    pub sender: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LanApiFileEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub kind: String,
+    pub type_label: String,
+    pub mime: Option<String>,
+    pub size: u64,
+    pub size_text: String,
+    pub modified_ms: i64,
+    pub modified_text: String,
+    pub preview: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanApiFilesResponse {
+    pub ok: bool,
+    pub path: String,
+    pub parent_path: Option<String>,
+    pub allow_upload: bool,
+    pub show_hidden: bool,
+    pub entries: Vec<LanApiFileEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanApiNotesResponse {
+    pub ok: bool,
+    pub notes: Vec<LanNoteItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanApiPostNoteResponse {
+    pub ok: bool,
+    pub note: LanNoteItem,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanApiUploadResponse {
+    pub ok: bool,
+    pub filename: String,
+    pub path: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanApiStatusResponse {
+    pub ok: bool,
+    pub mac_fingerprint: String,
+    pub mac_name: String,
+    pub allow_upload: bool,
+    pub show_hidden: bool,
+    pub root_name: String,
+    pub device_id: Option<String>,
+    pub device_name: Option<String>,
+    pub server_version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanApiErrorResponse {
+    pub ok: bool,
+    pub error: String,
+    #[serde(default)]
+    pub code: Option<String>,
+}
+
+/// Parsed fields from a pairing QR URI (`openbox://pair?v=1&h=...&p=...&i=...&s=...`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairingUriData {
+    pub version: u8,
+    pub host: String,
+    pub port: u16,
+    pub pair_id: String,
+    pub pair_secret: [u8; 32],
+}
+
+/// Request body sent by the mobile companion to `POST /api/v1/pair`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairRequest {
+    pub pair_id: String,
+    pub device_name: String,
+    pub platform: String,
+    pub client_nonce: String,
+    pub proof: String,
+}
+
+/// Plaintext payload encrypted inside `PairResponse.ciphertext`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PairSecretPayload {
+    pub device_id: String,
+    pub device_token: String,
+    pub mac_fingerprint: String,
+    pub mac_name: String,
+    pub server_version: String,
+}
+
+/// Encrypted response body returned by Mac `POST /api/v1/pair`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairResponse {
+    pub ok: bool,
+    pub algorithm: String,
+    pub nonce: String,
+    pub ciphertext: String,
+}
+
+struct Aes256KeyLen;
+
+impl hkdf::KeyType for Aes256KeyLen {
+    fn len(&self) -> usize {
+        32
+    }
+}
+
+pub fn random_bytes<const N: usize>() -> Result<[u8; N], String> {
+    let mut bytes = [0u8; N];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| "生成安全随机数失败".to_string())?;
+    Ok(bytes)
+}
+
+pub fn encode_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+pub fn decode_hex(hex: &str) -> Result<Vec<u8>, String> {
+    let s = hex.trim();
+    if s.len() % 2 != 0 {
+        return Err("无效的十六进制长度".to_string());
+    }
+    let mut out = Vec::with_capacity(s.len() / 2);
+    let bytes = s.as_bytes();
+    for pair in bytes.chunks_exact(2) {
+        let hi = hex_nibble(pair[0]).ok_or_else(|| "无效的十六进制字符".to_string())?;
+        let lo = hex_nibble(pair[1]).ok_or_else(|| "无效的十六进制字符".to_string())?;
+        out.push((hi << 4) | lo);
+    }
+    Ok(out)
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+pub fn sha256_hex(input: &[u8]) -> String {
+    let d = digest::digest(&digest::SHA256, input);
+    encode_hex(d.as_ref())
+}
+
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+pub fn encode_base64url(bytes: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+pub fn decode_base64url(s: &str) -> Result<Vec<u8>, String> {
+    URL_SAFE_NO_PAD
+        .decode(s.trim())
+        .map_err(|_| "无效的 Base64URL 编码".to_string())
+}
+
+/// Build the compact QR URI carried from Mac to Android.
+pub fn build_pairing_uri(host: &str, port: u16, pair_id: &str, pair_secret: &[u8; 32]) -> String {
+    let secret_b64 = encode_base64url(pair_secret);
+    let mut url = Url::parse(&format!("{PAIR_URI_SCHEME}://{PAIR_URI_HOST}")).expect("static pairing url");
+    url.query_pairs_mut()
+        .append_pair("v", &PAIR_PROTOCOL_VERSION.to_string())
+        .append_pair("h", host.trim())
+        .append_pair("p", &port.to_string())
+        .append_pair("i", pair_id.trim())
+        .append_pair("s", &secret_b64);
+    url.to_string()
+}
+
+/// Parse a pairing QR URI scanned or pasted on the mobile client.
+pub fn parse_pairing_uri(raw: &str) -> Result<PairingUriData, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("配对内容不能为空".to_string());
+    }
+    let url = Url::parse(trimmed).map_err(|_| "无法解析配对二维码，请确认扫描的是 OpenBox 配对码".to_string())?;
+    if url.scheme() != PAIR_URI_SCHEME || url.host_str() != Some(PAIR_URI_HOST) {
+        return Err("不是有效的 OpenBox 设备配对二维码".to_string());
+    }
+
+    let mut version: Option<u8> = None;
+    let mut host: Option<String> = None;
+    let mut port: Option<u16> = None;
+    let mut pair_id: Option<String> = None;
+    let mut secret_b64: Option<String> = None;
+
+    for (k, v) in url.query_pairs() {
+        match k.as_ref() {
+            "v" => version = v.parse::<u8>().ok(),
+            "h" => host = Some(v.trim().to_string()),
+            "p" => port = v.parse::<u16>().ok(),
+            "i" => pair_id = Some(v.trim().to_string()),
+            "s" => secret_b64 = Some(v.trim().to_string()),
+            _ => {}
+        }
+    }
+
+    let version = version.unwrap_or(PAIR_PROTOCOL_VERSION);
+    if version != PAIR_PROTOCOL_VERSION {
+        return Err(format!("不支持的配对协议版本: v{version}"));
+    }
+
+    let host = host.filter(|h| !h.is_empty()).ok_or_else(|| "配对码缺少主机地址".to_string())?;
+    let port = port.filter(|p| *p >= 1024).ok_or_else(|| "配对码端口无效".to_string())?;
+    let pair_id = pair_id.filter(|i| !i.is_empty()).ok_or_else(|| "配对码缺少会话 ID".to_string())?;
+    let secret_raw = secret_b64
+        .ok_or_else(|| "配对码缺少配对密钥".to_string())
+        .and_then(|s| decode_base64url(&s))?;
+    if secret_raw.len() != 32 {
+        return Err("配对密钥长度无效（需为 32 字节）".to_string());
+    }
+    let mut pair_secret = [0u8; 32];
+    pair_secret.copy_from_slice(&secret_raw);
+
+    Ok(PairingUriData {
+        version,
+        host,
+        port,
+        pair_id,
+        pair_secret,
+    })
+}
+
+fn proof_message(pair_id: &str, client_nonce: &str, device_name: &str, platform: &str) -> String {
+    format!("{PAIR_PROOF_PREFIX}|{pair_id}|{client_nonce}|{device_name}|{platform}")
+}
+
+/// Compute the HMAC-SHA256 proof binding the pairing request to `pair_secret`.
+pub fn compute_pair_proof(
+    pair_secret: &[u8; 32],
+    pair_id: &str,
+    client_nonce: &str,
+    device_name: &str,
+    platform: &str,
+) -> String {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, pair_secret);
+    let msg = proof_message(pair_id, client_nonce, device_name, platform);
+    let tag = hmac::sign(&key, msg.as_bytes());
+    encode_hex(tag.as_ref())
+}
+
+/// Verify the HMAC-SHA256 proof in constant time.
+pub fn verify_pair_proof(
+    pair_secret: &[u8; 32],
+    pair_id: &str,
+    client_nonce: &str,
+    device_name: &str,
+    platform: &str,
+    proof_hex: &str,
+) -> bool {
+    let Ok(provided_tag) = decode_hex(proof_hex) else {
+        return false;
+    };
+    let key = hmac::Key::new(hmac::HMAC_SHA256, pair_secret);
+    let msg = proof_message(pair_id, client_nonce, device_name, platform);
+    hmac::verify(&key, msg.as_bytes(), &provided_tag).is_ok()
+}
+
+fn derive_pair_aes_key(pair_secret: &[u8; 32], pair_id: &str) -> Result<[u8; 32], String> {
+    let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, pair_id.as_bytes());
+    let prk = salt.extract(pair_secret);
+    let okm = prk
+        .expand(&[PAIR_KDF_INFO], Aes256KeyLen)
+        .map_err(|_| "派生配对加密密钥失败".to_string())?;
+    let mut key_bytes = [0u8; 32];
+    okm.fill(&mut key_bytes)
+        .map_err(|_| "填充配对加密密钥失败".to_string())?;
+    Ok(key_bytes)
+}
+
+fn pair_response_aad(pair_id: &str, client_nonce: &str) -> Vec<u8> {
+    format!("{PAIR_PROOF_PREFIX}:{pair_id}:{client_nonce}").into_bytes()
+}
+
+/// Encrypt `PairSecretPayload` using AES-256-GCM with a key derived from `pair_secret`.
+pub fn encrypt_pair_response(
+    pair_secret: &[u8; 32],
+    pair_id: &str,
+    client_nonce: &str,
+    payload: &PairSecretPayload,
+) -> Result<PairResponse, String> {
+    let key_bytes = derive_pair_aes_key(pair_secret, pair_id)?;
+    let unbound = UnboundKey::new(&AES_256_GCM, &key_bytes)
+        .map_err(|_| "初始化 AES-256-GCM 密钥失败".to_string())?;
+    let key = LessSafeKey::new(unbound);
+
+    let nonce_bytes = random_bytes::<12>()?;
+    let nonce = Nonce::assume_unique_for_key(nonce_bytes);
+    let aad_bytes = pair_response_aad(pair_id, client_nonce);
+
+    let mut in_out = serde_json::to_vec(payload).map_err(|e| format!("序列化配对载荷失败: {e}"))?;
+    key.seal_in_place_append_tag(nonce, Aad::from(&aad_bytes), &mut in_out)
+        .map_err(|_| "AES-256-GCM 加密配对响应失败".to_string())?;
+
+    Ok(PairResponse {
+        ok: true,
+        algorithm: "AES-256-GCM".to_string(),
+        nonce: encode_base64url(&nonce_bytes),
+        ciphertext: encode_base64url(&in_out),
+    })
+}
+
+/// Decrypt `PairResponse` using AES-256-GCM with the key derived from `pair_secret`.
+pub fn decrypt_pair_response(
+    pair_secret: &[u8; 32],
+    pair_id: &str,
+    client_nonce: &str,
+    response: &PairResponse,
+) -> Result<PairSecretPayload, String> {
+    if !response.ok {
+        return Err("Mac 拒绝了配对请求".to_string());
+    }
+    if response.algorithm != "AES-256-GCM" {
+        return Err(format!("不支持的加密算法: {}", response.algorithm));
+    }
+
+    let nonce_raw = decode_base64url(&response.nonce)?;
+    if nonce_raw.len() != 12 {
+        return Err("加密响应 Nonce 长度无效".to_string());
+    }
+    let mut nonce_arr = [0u8; 12];
+    nonce_arr.copy_from_slice(&nonce_raw);
+
+    let mut buf = decode_base64url(&response.ciphertext)?;
+    let key_bytes = derive_pair_aes_key(pair_secret, pair_id)?;
+    let unbound = UnboundKey::new(&AES_256_GCM, &key_bytes)
+        .map_err(|_| "初始化 AES-256-GCM 解密密钥失败".to_string())?;
+    let key = LessSafeKey::new(unbound);
+
+    let aad_bytes = pair_response_aad(pair_id, client_nonce);
+    let plaintext = key
+        .open_in_place(
+            Nonce::assume_unique_for_key(nonce_arr),
+            Aad::from(&aad_bytes),
+            &mut buf,
+        )
+        .map_err(|_| "配对响应解密或完整性校验失败，请重新扫码配对".to_string())?;
+
+    serde_json::from_slice::<PairSecretPayload>(plaintext)
+        .map_err(|e| format!("解析配对响应内容失败: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairing_uri_roundtrip_and_validation() {
+        let secret = [0x42u8; 32];
+        let uri = build_pairing_uri("192.168.1.88", 8080, "pair_abc123", &secret);
+        assert!(uri.starts_with("openbox://pair?"));
+        let parsed = parse_pairing_uri(&uri).unwrap();
+        assert_eq!(parsed.version, 1);
+        assert_eq!(parsed.host, "192.168.1.88");
+        assert_eq!(parsed.port, 8080);
+        assert_eq!(parsed.pair_id, "pair_abc123");
+        assert_eq!(parsed.pair_secret, secret);
+
+        assert!(parse_pairing_uri("https://example.com").is_err());
+        assert!(parse_pairing_uri("openbox://pair?v=1&h=192.168.1.1&p=80&i=abc&s=short").is_err());
+        assert!(parse_pairing_uri("openbox://pair?v=2&h=192.168.1.1&p=8080&i=abc&s=abc").is_err());
+    }
+
+    #[test]
+    fn pair_proof_and_aes_gcm_roundtrip() {
+        let secret = random_bytes::<32>().unwrap();
+        let pair_id = "pair-session-01";
+        let client_nonce = "nonce-xyz-999";
+        let device_name = "Pixel 9 Pro";
+        let platform = "android";
+
+        let proof = compute_pair_proof(&secret, pair_id, client_nonce, device_name, platform);
+        assert!(verify_pair_proof(&secret, pair_id, client_nonce, device_name, platform, &proof));
+        assert!(!verify_pair_proof(&secret, pair_id, "wrong-nonce", device_name, platform, &proof));
+        let wrong_secret = [0x99u8; 32];
+        assert!(!verify_pair_proof(&wrong_secret, pair_id, client_nonce, device_name, platform, &proof));
+
+        let payload = PairSecretPayload {
+            device_id: "dev-123".to_string(),
+            device_token: "tok-super-secret".to_string(),
+            mac_fingerprint: "mac-fp-abc".to_string(),
+            mac_name: "Star's MacBook Pro".to_string(),
+            server_version: "0.0.16".to_string(),
+        };
+
+        let encrypted = encrypt_pair_response(&secret, pair_id, client_nonce, &payload).unwrap();
+        assert_eq!(encrypted.algorithm, "AES-256-GCM");
+        // Ciphertext must not contain plaintext token
+        assert!(!encrypted.ciphertext.contains("tok-super-secret"));
+
+        let decrypted = decrypt_pair_response(&secret, pair_id, client_nonce, &encrypted).unwrap();
+        assert_eq!(decrypted, payload);
+
+        // Wrong secret, wrong nonce (AAD mismatch), or tampered ciphertext must fail
+        assert!(decrypt_pair_response(&wrong_secret, pair_id, client_nonce, &encrypted).is_err());
+        assert!(decrypt_pair_response(&secret, pair_id, "other-nonce", &encrypted).is_err());
+
+        let mut tampered = encrypted.clone();
+        let mut raw_ct = decode_base64url(&tampered.ciphertext).unwrap();
+        raw_ct[0] ^= 0x01;
+        tampered.ciphertext = encode_base64url(&raw_ct);
+        assert!(decrypt_pair_response(&secret, pair_id, client_nonce, &tampered).is_err());
+    }
+}

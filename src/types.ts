@@ -279,6 +279,25 @@ export interface LanNoteItem {
   text: string;
 }
 
+export interface PairedDeviceView {
+  id: string;
+  name: string;
+  platform: string;
+  paired_at: string;
+  last_seen_at: string;
+  last_ip: string | null;
+  online: boolean;
+}
+
+export interface PairingSessionInfo {
+  pair_id: string;
+  host: string;
+  port: number;
+  qr_payload: string;
+  expires_at_ms: number;
+  ttl_seconds: number;
+}
+
 export interface LanServerStatus {
   running: boolean;
   root_dir: string | null;
@@ -292,6 +311,84 @@ export interface LanServerStatus {
   request_count: number;
   recent_logs: LanServerLogEntry[];
   notes: LanNoteItem[];
+  paired_devices: PairedDeviceView[];
+}
+
+export interface PairedMacView {
+  mac_fingerprint: string;
+  mac_name: string;
+  host: string;
+  port: number;
+  device_id: string;
+  device_name: string;
+  paired_at: string;
+  last_connected_at: string | null;
+}
+
+export interface MobileMacStatus {
+  paired: boolean;
+  reachable: boolean;
+  revoked: boolean;
+  mac_name: string | null;
+  mac_fingerprint: string | null;
+  allow_upload: boolean;
+  show_hidden: boolean;
+  root_name: string | null;
+  error: string | null;
+}
+
+export interface LanApiFileEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  kind: "dir" | "img" | "vid" | "aud" | "doc" | "arc" | "code" | "file" | string;
+  type_label: string;
+  mime: string | null;
+  size: number;
+  size_text: string;
+  modified_ms: number;
+  modified_text: string;
+  preview: "image" | "video" | "audio" | "pdf" | "text" | null;
+}
+
+export interface LanApiFilesResponse {
+  ok: boolean;
+  path: string;
+  parent_path: string | null;
+  allow_upload: boolean;
+  show_hidden: boolean;
+  entries: LanApiFileEntry[];
+}
+
+export interface LanApiUploadResponse {
+  ok: boolean;
+  filename: string;
+  path: string;
+  size: number;
+}
+
+export interface MobileFilePreview {
+  kind: "image" | "text" | "audio" | "video" | "pdf" | "unsupported" | string;
+  mime: string;
+  size: number;
+  truncated: boolean;
+  data_url: string | null;
+  text_content: string | null;
+}
+
+export interface MobileDownloadResult {
+  saved_path: string;
+  filename: string;
+  size: number;
+}
+
+export interface MobileTransferProgressEvent {
+  id: string;
+  direction: "download" | "upload" | string;
+  filename: string;
+  transferred: number;
+  total: number | null;
+  done: boolean;
 }
 
 export interface GoogleQuickLink {

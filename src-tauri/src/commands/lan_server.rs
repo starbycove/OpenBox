@@ -1,12 +1,18 @@
 use crate::commands::env::home_dir;
+use crate::commands::lan_protocol::{
+    build_pairing_uri, constant_time_eq, encrypt_pair_response, encode_base64url, random_bytes,
+    sha256_hex, verify_pair_proof, LanApiFileEntry, LanApiFilesResponse, LanApiStatusResponse,
+    LanApiUploadResponse, PairRequest, PairSecretPayload, PAIR_SESSION_TTL_SECONDS,
+};
+pub use crate::commands::lan_protocol::LanNoteItem;
 use crate::commands::proxy::detect_local_lan_ipv4s;
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Local, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Emitter};
 use tokio::fs::{self, File};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, SeekFrom};
@@ -18,9 +24,12 @@ const DEFAULT_PORT: u16 = 8080;
 const MAX_HEADER_BYTES: usize = 32 * 1024;
 const MAX_UPLOAD_BYTES: u64 = 10 * 1024 * 1024 * 1024; // 10 GiB safety cap
 const MAX_NOTE_BODY_BYTES: usize = 64 * 1024; // 64 KiB max per quick-transfer note
+const MAX_PAIR_BODY_BYTES: usize = 16 * 1024; // 16 KiB max for pairing request JSON
 const MAX_RECENT_LOGS: usize = 120;
 const MAX_NOTES: usize = 50;
 const STREAM_CHUNK_SIZE: usize = 64 * 1024;
+const ONLINE_WINDOW_SECS: i64 = 180;
+const LAST_SEEN_PERSIST_INTERVAL_SECS: u64 = 30;
 const WEB_UI_TEMPLATE: &str = include_str!("lan_web_ui.html");
 const UNAUTHORIZED_HTML: &str = "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>需要访问码</title></head><body style=\"font-family:-apple-system,sans-serif;max-width:480px;margin:15vh auto;padding:0 24px;color:#333\"><h2>需要访问码</h2><p>请扫描 OpenBox 中显示的二维码，或使用其中显示的完整链接（含 <code>?t=</code> 访问码）打开。</p></body></html>";
 
@@ -57,11 +66,314 @@ pub struct LanServerLogEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LanNoteItem {
-    pub id: u64,
-    pub time: String,
-    pub sender: String,
-    pub text: String,
+pub struct PairedDeviceRecord {
+    pub id: String,
+    pub name: String,
+    pub platform: String,
+    pub paired_at: String,
+    pub last_seen_at: String,
+    pub last_ip: Option<String>,
+    pub token_hash: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairedDeviceView {
+    pub id: String,
+    pub name: String,
+    pub platform: String,
+    pub paired_at: String,
+    pub last_seen_at: String,
+    pub last_ip: Option<String>,
+    pub online: bool,
+}
+
+impl PairedDeviceRecord {
+    fn to_view(&self, now: DateTime<Utc>) -> PairedDeviceView {
+        let online = DateTime::parse_from_rfc3339(&self.last_seen_at)
+            .map(|dt| (now - dt.with_timezone(&Utc)).num_seconds() <= ONLINE_WINDOW_SECS)
+            .unwrap_or(false);
+        PairedDeviceView {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            platform: self.platform.clone(),
+            paired_at: self.paired_at.clone(),
+            last_seen_at: self.last_seen_at.clone(),
+            last_ip: self.last_ip.clone(),
+            online,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PairedDevicesDiskStore {
+    mac_fingerprint: String,
+    #[serde(default)]
+    devices: Vec<PairedDeviceRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairingSessionInfo {
+    pub pair_id: String,
+    pub host: String,
+    pub port: u16,
+    pub qr_payload: String,
+    pub expires_at_ms: i64,
+    pub ttl_seconds: u64,
+}
+
+#[derive(Debug, Clone)]
+struct PairingSession {
+    pair_secret: [u8; 32],
+    expires_at: Instant,
+    used: bool,
+}
+
+struct PairingState {
+    store_path: PathBuf,
+    mac_fingerprint: String,
+    mac_name: String,
+    devices: Vec<PairedDeviceRecord>,
+    sessions: HashMap<String, PairingSession>,
+    last_persisted_seen: HashMap<String, Instant>,
+}
+
+impl PairingState {
+    fn load(store_path: PathBuf) -> Self {
+        let mac_name = detect_mac_computer_name();
+        if let Ok(raw) = std::fs::read_to_string(&store_path) {
+            if let Ok(disk) = serde_json::from_str::<PairedDevicesDiskStore>(&raw) {
+                if !disk.mac_fingerprint.trim().is_empty() {
+                    return Self {
+                        store_path,
+                        mac_fingerprint: disk.mac_fingerprint,
+                        mac_name,
+                        devices: disk.devices,
+                        sessions: HashMap::new(),
+                        last_persisted_seen: HashMap::new(),
+                    };
+                }
+            }
+        }
+        let fingerprint = format!("mac-{}", uuid::Uuid::new_v4().simple());
+        let state = Self {
+            store_path,
+            mac_fingerprint: fingerprint,
+            mac_name,
+            devices: Vec::new(),
+            sessions: HashMap::new(),
+            last_persisted_seen: HashMap::new(),
+        };
+        let _ = state.persist();
+        state
+    }
+
+    fn persist(&self) -> Result<(), String> {
+        if let Some(parent) = self.store_path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("创建配对设备目录失败: {e}"))?;
+        }
+        let disk = PairedDevicesDiskStore {
+            mac_fingerprint: self.mac_fingerprint.clone(),
+            devices: self.devices.clone(),
+        };
+        let json = serde_json::to_string_pretty(&disk).map_err(|e| e.to_string())?;
+        crate::fs_util::atomic_write(&self.store_path, json, Some(0o600))
+            .map_err(|e| format!("保存已配对设备失败: {e}"))
+    }
+
+    fn cleanup_expired_sessions(&mut self, now: Instant) {
+        // Keep recently used sessions briefly (up to 5 minutes) so duplicate replay attempts return 409 Conflict instead of 401.
+        self.sessions.retain(|_, s| {
+            if s.used {
+                now.saturating_duration_since(s.expires_at) < Duration::from_secs(300)
+            } else {
+                now <= s.expires_at + Duration::from_secs(30)
+            }
+        });
+    }
+
+    fn create_session_with_ttl(
+        &mut self,
+        host: String,
+        port: u16,
+        ttl: Duration,
+    ) -> Result<PairingSessionInfo, String> {
+        let now_inst = Instant::now();
+        self.cleanup_expired_sessions(now_inst);
+
+        let id_bytes = random_bytes::<12>()?;
+        let pair_id = encode_base64url(&id_bytes);
+        let pair_secret = random_bytes::<32>()?;
+        let qr_payload = build_pairing_uri(&host, port, &pair_id, &pair_secret);
+        let expires_at = now_inst + ttl;
+        let expires_at_ms = Utc::now().timestamp_millis() + ttl.as_millis() as i64;
+
+        self.sessions.insert(
+            pair_id.clone(),
+            PairingSession {
+                pair_secret,
+                expires_at,
+                used: false,
+            },
+        );
+
+        Ok(PairingSessionInfo {
+            pair_id,
+            host,
+            port,
+            qr_payload,
+            expires_at_ms,
+            ttl_seconds: ttl.as_secs(),
+        })
+    }
+
+    fn complete_pairing(
+        &mut self,
+        req: &PairRequest,
+        client_ip: &str,
+        now_inst: Instant,
+    ) -> Result<(crate::commands::lan_protocol::PairResponse, PairedDeviceRecord), (u16, String)>
+    {
+        let pair_id = req.pair_id.trim();
+        let device_name = req.device_name.trim();
+        let platform = req.platform.trim();
+        let client_nonce = req.client_nonce.trim();
+
+        if pair_id.is_empty()
+            || device_name.is_empty()
+            || platform.is_empty()
+            || client_nonce.is_empty()
+            || req.proof.trim().is_empty()
+        {
+            return Err((400, "配对请求缺少必要字段".to_string()));
+        }
+
+        let Some(session) = self.sessions.get_mut(pair_id) else {
+            return Err((401, "配对会话不存在或已失效，请在 Mac 上重新生成二维码".to_string()));
+        };
+
+        if session.used {
+            return Err((409, "该配对二维码已被使用，请重新生成".to_string()));
+        }
+
+        if now_inst > session.expires_at {
+            self.sessions.remove(pair_id);
+            return Err((410, "配对二维码已过期，请在 Mac 上重新生成".to_string()));
+        }
+
+        if !verify_pair_proof(
+            &session.pair_secret,
+            pair_id,
+            client_nonce,
+            device_name,
+            platform,
+            &req.proof,
+        ) {
+            return Err((401, "配对密钥校验失败".to_string()));
+        }
+
+        let pair_secret = session.pair_secret;
+        session.used = true;
+
+        let token_bytes = random_bytes::<32>().map_err(|e| (500u16, e))?;
+        let device_token = encode_base64url(&token_bytes);
+        let token_hash = sha256_hex(device_token.as_bytes());
+        let device_id = uuid::Uuid::new_v4().to_string();
+        let now_iso = Utc::now().to_rfc3339();
+
+        let record = PairedDeviceRecord {
+            id: device_id.clone(),
+            name: device_name.chars().take(64).collect(),
+            platform: platform.chars().take(32).collect(),
+            paired_at: now_iso.clone(),
+            last_seen_at: now_iso,
+            last_ip: Some(client_ip.to_string()),
+            token_hash,
+        };
+
+        let secret_payload = PairSecretPayload {
+            device_id,
+            device_token,
+            mac_fingerprint: self.mac_fingerprint.clone(),
+            mac_name: self.mac_name.clone(),
+            server_version: env!("CARGO_PKG_VERSION").to_string(),
+        };
+
+        let encrypted = encrypt_pair_response(&pair_secret, pair_id, client_nonce, &secret_payload)
+            .map_err(|e| (500u16, e))?;
+
+        self.devices.insert(0, record.clone());
+        self.last_persisted_seen.insert(record.id.clone(), now_inst);
+        self.persist().map_err(|e| (500u16, e))?;
+
+        Ok((encrypted, record))
+    }
+
+    fn verify_device_token(&mut self, token: &str, client_ip: &str) -> Option<(String, String)> {
+        let provided_hash = sha256_hex(token.as_bytes());
+        let matched_idx = self
+            .devices
+            .iter()
+            .position(|d| constant_time_eq(d.token_hash.as_bytes(), provided_hash.as_bytes()))?;
+
+        let now_iso = Utc::now().to_rfc3339();
+        let now_inst = Instant::now();
+        let (device_id, device_name) = {
+            let rec = &mut self.devices[matched_idx];
+            rec.last_seen_at = now_iso;
+            rec.last_ip = Some(client_ip.to_string());
+            (rec.id.clone(), rec.name.clone())
+        };
+
+        let should_persist = self
+            .last_persisted_seen
+            .get(&device_id)
+            .map(|last| now_inst.saturating_duration_since(*last) >= Duration::from_secs(LAST_SEEN_PERSIST_INTERVAL_SECS))
+            .unwrap_or(true);
+        if should_persist {
+            self.last_persisted_seen.insert(device_id.clone(), now_inst);
+            let _ = self.persist();
+        }
+        Some((device_id, device_name))
+    }
+
+    fn revoke_device(&mut self, device_id: &str) -> Result<bool, String> {
+        let before = self.devices.len();
+        self.devices.retain(|d| d.id != device_id);
+        self.last_persisted_seen.remove(device_id);
+        let removed = self.devices.len() != before;
+        if removed {
+            self.persist()?;
+        }
+        Ok(removed)
+    }
+
+    fn list_views(&self) -> Vec<PairedDeviceView> {
+        let now = Utc::now();
+        self.devices.iter().map(|d| d.to_view(now)).collect()
+    }
+}
+
+fn detect_mac_computer_name() -> String {
+    if let Ok(out) = std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+    {
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !s.is_empty() {
+                return s;
+            }
+        }
+    }
+    if let Ok(out) = std::process::Command::new("/bin/hostname").arg("-s").output() {
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !s.is_empty() {
+                return s;
+            }
+        }
+    }
+    "OpenBox Mac".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,6 +390,7 @@ pub struct LanServerStatus {
     pub request_count: u64,
     pub recent_logs: Vec<LanServerLogEntry>,
     pub notes: Vec<LanNoteItem>,
+    pub paired_devices: Vec<PairedDeviceView>,
 }
 
 struct ServerRuntime {
@@ -118,6 +431,10 @@ impl ServerRuntime {
     }
 
     fn snapshot(&self) -> LanServerStatus {
+        let paired_devices = pairing_state()
+            .read()
+            .map(|p| p.list_views())
+            .unwrap_or_default();
         LanServerStatus {
             running: self.running,
             root_dir: self.config.root_dir.clone(),
@@ -131,16 +448,28 @@ impl ServerRuntime {
             request_count: self.request_count,
             recent_logs: self.recent_logs.iter().cloned().collect(),
             notes: self.notes.iter().cloned().collect(),
+            paired_devices,
         }
     }
 }
 
 static SERVER_STATE: OnceLock<Arc<RwLock<ServerRuntime>>> = OnceLock::new();
+static PAIRING_STATE: OnceLock<Arc<RwLock<PairingState>>> = OnceLock::new();
+
+fn app_support_dir() -> PathBuf {
+    home_dir().join("Library/Application Support/com.starbycove.openbox")
+}
 
 fn config_path() -> PathBuf {
-    home_dir()
-        .join("Library/Application Support/com.starbycove.openbox")
-        .join("lan_server.json")
+    app_support_dir().join("lan_server.json")
+}
+
+fn paired_devices_path() -> PathBuf {
+    app_support_dir().join("paired_devices.json")
+}
+
+fn pairing_state() -> &'static Arc<RwLock<PairingState>> {
+    PAIRING_STATE.get_or_init(|| Arc::new(RwLock::new(PairingState::load(paired_devices_path()))))
 }
 
 fn load_config_from_disk() -> LanServerConfig {
@@ -167,8 +496,9 @@ fn runtime_state() -> &'static Arc<RwLock<ServerRuntime>> {
     SERVER_STATE.get_or_init(|| Arc::new(RwLock::new(ServerRuntime::new(load_config_from_disk()))))
 }
 
-fn record_log(
-    app: &AppHandle,
+fn record_log_with(
+    runtime: &Arc<RwLock<ServerRuntime>>,
+    app: Option<&AppHandle>,
     client_ip: &str,
     method: &str,
     path: &str,
@@ -176,7 +506,7 @@ fn record_log(
     detail: Option<String>,
 ) {
     let entry = {
-        let mut guard = match runtime_state().write() {
+        let mut guard = match runtime.write() {
             Ok(g) => g,
             Err(_) => return,
         };
@@ -197,7 +527,9 @@ fn record_log(
         }
         entry
     };
-    let _ = app.emit("lan-server-log", &entry);
+    if let Some(app_handle) = app {
+        let _ = app_handle.emit("lan-server-log", &entry);
+    }
 }
 
 fn validate_port(port: u16) -> Result<u16, String> {
@@ -368,6 +700,8 @@ pub async fn start_lan_server(
     let canonical_for_loop = canonical_root.clone();
     let token_for_loop: Arc<str> = Arc::from(access_token.as_str());
     let app_for_loop = app.clone();
+    let runtime_for_loop = runtime_state().clone();
+    let pairing_for_loop = pairing_state().clone();
     let accept_handle = tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -379,11 +713,16 @@ pub async fn start_lan_server(
                 accepted = listener.accept() => {
                     match accepted {
                         Ok((stream, peer_addr)) => {
-                            let root = canonical_for_loop.clone();
-                            let app_handle = app_for_loop.clone();
-                            let token = token_for_loop.clone();
+                            let ctx = ConnectionContext {
+                                canonical_root: canonical_for_loop.clone(),
+                                access_token: token_for_loop.clone(),
+                                port,
+                                app: Some(app_for_loop.clone()),
+                                runtime: runtime_for_loop.clone(),
+                                pairing: pairing_for_loop.clone(),
+                            };
                             tokio::spawn(async move {
-                                handle_connection(stream, peer_addr, root, token, port, app_handle).await;
+                                handle_connection(stream, peer_addr, ctx).await;
                             });
                         }
                         Err(_) => {
@@ -444,7 +783,12 @@ pub async fn clear_lan_server_logs() -> Result<LanServerStatus, String> {
     Ok(snapshot)
 }
 
-fn push_note_internal(app: &AppHandle, sender: &str, text: String) -> Result<LanNoteItem, String> {
+fn push_note_into(
+    runtime: &Arc<RwLock<ServerRuntime>>,
+    app: Option<&AppHandle>,
+    sender: &str,
+    text: String,
+) -> Result<LanNoteItem, String> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return Err("发送内容不能为空".to_string());
@@ -453,7 +797,7 @@ fn push_note_internal(app: &AppHandle, sender: &str, text: String) -> Result<Lan
         return Err("文本长度超过 64 KB 上限".to_string());
     }
     let item = {
-        let mut guard = runtime_state().write().map_err(|e| e.to_string())?;
+        let mut guard = runtime.write().map_err(|e| e.to_string())?;
         guard.note_seq = guard.note_seq.saturating_add(1);
         let item = LanNoteItem {
             id: guard.note_seq,
@@ -467,13 +811,15 @@ fn push_note_internal(app: &AppHandle, sender: &str, text: String) -> Result<Lan
         }
         item
     };
-    let _ = app.emit("lan-server-note", &item);
+    if let Some(app_handle) = app {
+        let _ = app_handle.emit("lan-server-note", &item);
+    }
     Ok(item)
 }
 
 #[tauri::command]
 pub async fn add_lan_note(app: AppHandle, text: String) -> Result<LanServerStatus, String> {
-    push_note_internal(&app, "本机 Mac", text)?;
+    push_note_into(runtime_state(), Some(&app), "本机 Mac", text)?;
     let snapshot = runtime_state()
         .read()
         .map_err(|e| e.to_string())?
@@ -488,6 +834,85 @@ pub async fn clear_lan_notes() -> Result<LanServerStatus, String> {
         guard.notes.clear();
         guard.snapshot()
     };
+    Ok(snapshot)
+}
+
+fn extract_host_from_url_or_raw(input: &str) -> Option<String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(parsed) = url::Url::parse(trimmed) {
+        if let Some(host) = parsed.host_str() {
+            return Some(host.to_string());
+        }
+    }
+    Some(trimmed.to_string())
+}
+
+#[tauri::command]
+pub async fn create_pairing_session(host: Option<String>) -> Result<PairingSessionInfo, String> {
+    let (running, port, urls) = {
+        let guard = runtime_state().read().map_err(|e| e.to_string())?;
+        (guard.running, guard.config.port, guard.urls.clone())
+    };
+    if !running {
+        return Err("请先启动局域网服务器，再生成伴侣端配对二维码".to_string());
+    }
+
+    let chosen_host = host
+        .as_deref()
+        .and_then(extract_host_from_url_or_raw)
+        .or_else(|| {
+            urls.iter()
+                .filter_map(|u| extract_host_from_url_or_raw(u))
+                .find(|h| h != "127.0.0.1" && h != "localhost")
+        })
+        .or_else(|| {
+            urls.first()
+                .and_then(|u| extract_host_from_url_or_raw(u))
+        });
+
+    let chosen_host = match chosen_host {
+        Some(h) => h,
+        None => {
+            let lan_ips = detect_local_lan_ipv4s().await;
+            lan_ips
+                .into_iter()
+                .next()
+                .map(|ip| ip.to_string())
+                .unwrap_or_else(|| "127.0.0.1".to_string())
+        }
+    };
+
+    let mut guard = pairing_state().write().map_err(|e| e.to_string())?;
+    guard.create_session_with_ttl(
+        chosen_host,
+        port,
+        Duration::from_secs(PAIR_SESSION_TTL_SECONDS),
+    )
+}
+
+#[tauri::command]
+pub async fn list_paired_devices() -> Result<Vec<PairedDeviceView>, String> {
+    let guard = pairing_state().read().map_err(|e| e.to_string())?;
+    Ok(guard.list_views())
+}
+
+#[tauri::command]
+pub async fn revoke_paired_device(
+    app: AppHandle,
+    device_id: String,
+) -> Result<LanServerStatus, String> {
+    {
+        let mut guard = pairing_state().write().map_err(|e| e.to_string())?;
+        guard.revoke_device(device_id.trim())?;
+    }
+    let snapshot = runtime_state()
+        .read()
+        .map_err(|e| e.to_string())?
+        .snapshot();
+    let _ = app.emit("lan-server-status-changed", &snapshot);
     Ok(snapshot)
 }
 
@@ -602,13 +1027,344 @@ async fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequestHead, u1
     })
 }
 
-async fn handle_connection(
-    mut stream: TcpStream,
-    peer_addr: SocketAddr,
+struct ConnectionContext {
     canonical_root: PathBuf,
     access_token: Arc<str>,
     port: u16,
-    app: AppHandle,
+    app: Option<AppHandle>,
+    runtime: Arc<RwLock<ServerRuntime>>,
+    pairing: Arc<RwLock<PairingState>>,
+}
+
+enum AuthContext {
+    BrowserToken,
+    PairedDevice {
+        device_id: String,
+        device_name: String,
+    },
+}
+
+fn extract_bearer_or_header_token(headers: &HashMap<String, String>) -> Option<String> {
+    if let Some(auth) = headers.get("authorization") {
+        let trimmed = auth.trim();
+        if let Some((scheme, token)) = trimmed.split_once(' ') {
+            if scheme.eq_ignore_ascii_case("bearer") {
+                let tok = token.trim();
+                if !tok.is_empty() {
+                    return Some(tok.to_string());
+                }
+            }
+        }
+    }
+    if let Some(tok) = headers.get("x-openbox-token") {
+        let trimmed = tok.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    None
+}
+
+async fn read_bounded_body(
+    stream: &mut TcpStream,
+    req: &HttpRequestHead,
+    max_bytes: usize,
+) -> Result<Vec<u8>, (u16, String)> {
+    let content_length: usize = match req
+        .headers
+        .get("content-length")
+        .and_then(|v| v.parse::<usize>().ok())
+    {
+        Some(n) if n <= max_bytes => n,
+        Some(_) => return Err((413, format!("请求体超过 {max_bytes} 字节上限"))),
+        None => return Err((411, "缺少 Content-Length".to_string())),
+    };
+
+    let mut body_bytes = Vec::with_capacity(content_length);
+    let initial = req.leftover.len().min(content_length);
+    body_bytes.extend_from_slice(&req.leftover[..initial]);
+
+    let mut buf = [0u8; 4096];
+    while body_bytes.len() < content_length {
+        let to_read = (content_length - body_bytes.len()).min(buf.len());
+        match tokio::time::timeout(Duration::from_secs(10), stream.read(&mut buf[..to_read])).await {
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => {
+                return Err((400, "读取请求内容失败".to_string()));
+            }
+            Ok(Ok(n)) => body_bytes.extend_from_slice(&buf[..n]),
+        }
+    }
+    Ok(body_bytes)
+}
+
+async fn handle_pair_endpoint(
+    stream: &mut TcpStream,
+    req: &HttpRequestHead,
+    client_ip: &str,
+    ctx: &ConnectionContext,
+) {
+    let body_bytes = match read_bounded_body(stream, req, MAX_PAIR_BODY_BYTES).await {
+        Ok(b) => b,
+        Err((status, msg)) => {
+            let body = serde_json::json!({ "ok": false, "error": msg }).to_string();
+            let _ = write_json_response(stream, status, &body).await;
+            record_log_with(&ctx.runtime, ctx.app.as_ref(), client_ip, "POST", "/api/v1/pair", status, Some(msg));
+            return;
+        }
+    };
+
+    let pair_req: PairRequest = match serde_json::from_slice(&body_bytes) {
+        Ok(p) => p,
+        Err(_) => {
+            let _ = write_json_response(stream, 400, r#"{"ok":false,"error":"配对请求 JSON 格式错误"}"#).await;
+            record_log_with(&ctx.runtime, ctx.app.as_ref(), client_ip, "POST", "/api/v1/pair", 400, Some("JSON 格式错误".to_string()));
+            return;
+        }
+    };
+
+    let result = match ctx.pairing.write() {
+        Ok(mut guard) => guard.complete_pairing(&pair_req, client_ip, Instant::now()),
+        Err(_) => Err((500u16, "内部状态锁异常".to_string())),
+    };
+
+    match result {
+        Ok((resp, record)) => {
+            let json = serde_json::to_string(&resp).unwrap_or_else(|_| r#"{"ok":false,"error":"序列化失败"}"#.to_string());
+            let _ = write_json_response(stream, 200, &json).await;
+            record_log_with(
+                &ctx.runtime,
+                ctx.app.as_ref(),
+                client_ip,
+                "PAIR",
+                "/api/v1/pair",
+                200,
+                Some(format!("已配对 · {}", record.name)),
+            );
+            if let Some(app_handle) = ctx.app.as_ref() {
+                if let Ok(guard) = ctx.runtime.read() {
+                    let snapshot = guard.snapshot();
+                    let _ = app_handle.emit("lan-server-status-changed", &snapshot);
+                }
+            }
+        }
+        Err((status, msg)) => {
+            let body = serde_json::json!({ "ok": false, "error": msg }).to_string();
+            let _ = write_json_response(stream, status, &body).await;
+            record_log_with(&ctx.runtime, ctx.app.as_ref(), client_ip, "PAIR", "/api/v1/pair", status, Some(msg));
+        }
+    }
+}
+
+fn compute_parent_path(clean_path: &str) -> Option<String> {
+    let trimmed = clean_path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    match trimmed.rsplit_once('/') {
+        Some(("", _)) => Some("/".to_string()),
+        Some((parent, _)) => Some(parent.to_string()),
+        None => Some("/".to_string()),
+    }
+}
+
+fn normalize_api_dir_path(raw: &str) -> String {
+    let mut parts = Vec::new();
+    for seg in raw.split('/') {
+        if !seg.is_empty() && seg != "." {
+            parts.push(seg);
+        }
+    }
+    if parts.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{}", parts.join("/"))
+    }
+}
+
+async fn handle_api_list_files(
+    stream: &mut TcpStream,
+    req: &HttpRequestHead,
+    show_hidden: bool,
+    allow_upload: bool,
+    client_ip: &str,
+    ctx: &ConnectionContext,
+) {
+    let path_param = req.query.get("path").cloned().unwrap_or_else(|| "/".to_string());
+    let resolved = match resolve_safe_path(&ctx.canonical_root, &path_param, show_hidden).await {
+        Ok(p) => p,
+        Err(status) => {
+            let msg = match status {
+                403 => "无权访问该路径",
+                404 => "目录不存在",
+                _ => "路径参数不合法",
+            };
+            let body = serde_json::json!({ "ok": false, "error": msg }).to_string();
+            let _ = write_json_response(stream, status, &body).await;
+            record_log_with(&ctx.runtime, ctx.app.as_ref(), client_ip, "GET", "/api/v1/files", status, Some(path_param));
+            return;
+        }
+    };
+
+    let meta = match fs::metadata(&resolved).await {
+        Ok(m) if m.is_dir() => m,
+        Ok(_) => {
+            let _ = write_json_response(stream, 400, r#"{"ok":false,"error":"目标路径不是目录"}"#).await;
+            return;
+        }
+        Err(_) => {
+            let _ = write_json_response(stream, 404, r#"{"ok":false,"error":"目录不存在"}"#).await;
+            return;
+        }
+    };
+    let _ = meta;
+
+    let clean_path = normalize_api_dir_path(&path_param);
+    let mut rd = match fs::read_dir(&resolved).await {
+        Ok(r) => r,
+        Err(e) => {
+            let body = serde_json::json!({ "ok": false, "error": format!("读取目录失败: {e}") }).to_string();
+            let _ = write_json_response(stream, 500, &body).await;
+            return;
+        }
+    };
+
+    let mut entries = Vec::new();
+    while let Ok(Some(ent)) = rd.next_entry().await {
+        let name = ent.file_name().to_string_lossy().to_string();
+        if !show_hidden && name.starts_with('.') {
+            continue;
+        }
+        let Ok(emeta) = ent.metadata().await else {
+            continue;
+        };
+        let is_dir = emeta.is_dir();
+        let size = if is_dir { 0 } else { emeta.len() };
+        let modified = emeta.modified().ok();
+        let modified_ms = modified
+            .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let entry_path = if clean_path == "/" {
+            format!("/{name}")
+        } else {
+            format!("{clean_path}/{name}")
+        };
+        let (kind, type_label) = file_badge_kind(&name, is_dir);
+        let preview = preview_kind(&name, is_dir).map(str::to_string);
+        let mime = if is_dir {
+            None
+        } else {
+            Some(guess_mime_type(Path::new(&name)).to_string())
+        };
+
+        entries.push(LanApiFileEntry {
+            name,
+            path: entry_path,
+            is_dir,
+            kind: kind.to_string(),
+            type_label: type_label.to_string(),
+            mime,
+            size,
+            size_text: if is_dir {
+                "—".to_string()
+            } else {
+                format_bytes(size)
+            },
+            modified_ms,
+            modified_text: format_modified(modified),
+            preview,
+        });
+    }
+
+    entries.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+
+    let resp = LanApiFilesResponse {
+        ok: true,
+        parent_path: compute_parent_path(&clean_path),
+        path: clean_path.clone(),
+        allow_upload,
+        show_hidden,
+        entries,
+    };
+    let json = serde_json::to_string(&resp).unwrap_or_else(|_| r#"{"ok":false,"error":"序列化目录失败"}"#.to_string());
+    let _ = write_json_response(stream, 200, &json).await;
+    record_log_with(
+        &ctx.runtime,
+        ctx.app.as_ref(),
+        client_ip,
+        "GET",
+        "/api/v1/files",
+        200,
+        Some(clean_path),
+    );
+}
+
+async fn handle_api_download(
+    stream: &mut TcpStream,
+    req: &HttpRequestHead,
+    show_hidden: bool,
+    client_ip: &str,
+    ctx: &ConnectionContext,
+) {
+    let head_only = req.method == "HEAD";
+    let Some(path_param) = req.query.get("path").cloned().filter(|p| !p.trim().is_empty()) else {
+        let _ = write_json_response(stream, 400, r#"{"ok":false,"error":"缺少 path 参数"}"#).await;
+        return;
+    };
+
+    let resolved = match resolve_safe_path(&ctx.canonical_root, &path_param, show_hidden).await {
+        Ok(p) => p,
+        Err(status) => {
+            let msg = match status {
+                403 => "无权访问该文件",
+                404 => "文件不存在",
+                _ => "路径参数不合法",
+            };
+            let body = serde_json::json!({ "ok": false, "error": msg }).to_string();
+            let _ = write_json_response(stream, status, &body).await;
+            record_log_with(&ctx.runtime, ctx.app.as_ref(), client_ip, &req.method, "/api/v1/download", status, Some(path_param));
+            return;
+        }
+    };
+
+    let meta = match fs::metadata(&resolved).await {
+        Ok(m) if m.is_file() => m,
+        Ok(_) => {
+            let _ = write_json_response(stream, 400, r#"{"ok":false,"error":"目标不是文件"}"#).await;
+            return;
+        }
+        Err(_) => {
+            let _ = write_json_response(stream, 404, r#"{"ok":false,"error":"文件不存在"}"#).await;
+            return;
+        }
+    };
+
+    let force_download = req
+        .query
+        .get("download")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+
+    let status = serve_file(stream, &resolved, &req.headers, force_download, head_only).await;
+    record_log_with(
+        &ctx.runtime,
+        ctx.app.as_ref(),
+        client_ip,
+        &req.method,
+        "/api/v1/download",
+        status,
+        Some(format!("{} · {}", path_param, format_bytes(meta.len()))),
+    );
+}
+
+async fn handle_connection(
+    mut stream: TcpStream,
+    peer_addr: SocketAddr,
+    ctx: ConnectionContext,
 ) {
     let client_ip = peer_addr.ip().to_string();
     let req = match read_http_request(&mut stream).await {
@@ -619,7 +1375,8 @@ async fn handle_connection(
         }
     };
 
-    let (show_hidden, serve_index, allow_upload) = runtime_state()
+    let (show_hidden, serve_index, allow_upload) = ctx
+        .runtime
         .read()
         .map(|g| (g.config.show_hidden, g.config.serve_index, g.config.allow_upload))
         .unwrap_or((false, false, false));
@@ -628,7 +1385,7 @@ async fn handle_connection(
         Ok(p) => p,
         Err(_) => {
             let _ = write_simple_response(&mut stream, 400, "text/plain; charset=utf-8", "Invalid URL encoding", false).await;
-            record_log(&app, &client_ip, &req.method, &req.raw_path, 400, Some("非法 URL 编码".to_string()));
+            record_log_with(&ctx.runtime, ctx.app.as_ref(), &client_ip, &req.method, &req.raw_path, 400, Some("非法 URL 编码".to_string()));
             return;
         }
     };
@@ -639,50 +1396,160 @@ async fn handle_connection(
         return;
     }
 
-    // Access control: every request needs the per-start token, from `?t=` or the cookie.
-    let cookie_name = token_cookie_name(port);
-    let cookie_ok = cookie_value(&req.headers, &cookie_name)
-        .map(|v| tokens_match(&access_token, v))
-        .unwrap_or(false);
-    let query_ok = req
-        .query
-        .get("t")
-        .map(|v| tokens_match(&access_token, v))
-        .unwrap_or(false);
-    if !cookie_ok && !query_ok {
-        let _ = write_simple_response(
-            &mut stream,
-            401,
-            "text/html; charset=utf-8",
-            UNAUTHORIZED_HTML,
-            req.method == "HEAD",
-        )
-        .await;
-        if decoded_path != "/favicon.ico" {
-            record_log(&app, &client_ip, &req.method, &decoded_path, 401, Some("缺少或错误的访问码".to_string()));
-        }
+    // Pairing endpoint is authenticated by the 60s single-use pair_id + HMAC(pair_secret) proof.
+    if req.method == "POST" && decoded_path == "/api/v1/pair" {
+        handle_pair_endpoint(&mut stream, &req, &client_ip, &ctx).await;
         return;
     }
-    // First visit with a valid `?t=` on a page: store the cookie and drop the token from the URL.
+
+    // Unified access control:
+    // 1. Paired device Bearer / X-OpenBox-Token header (verified against paired_devices.json hashes)
+    // 2. Existing browser `?t=` query param or per-port HttpOnly cookie
+    let cookie_name = token_cookie_name(ctx.port);
+    let bearer_header = extract_bearer_or_header_token(&req.headers);
+
+    let (auth_ctx, query_ok, cookie_ok) = if let Some(ref bearer_tok) = bearer_header {
+        let verified = ctx
+            .pairing
+            .write()
+            .ok()
+            .and_then(|mut g| g.verify_device_token(bearer_tok, &client_ip));
+        match verified {
+            Some((device_id, device_name)) => (
+                AuthContext::PairedDevice {
+                    device_id,
+                    device_name,
+                },
+                false,
+                false,
+            ),
+            None => {
+                let _ = write_json_response(
+                    &mut stream,
+                    401,
+                    r#"{"ok":false,"error":"设备授权已失效或已被撤销，请重新扫码配对","code":"unauthorized"}"#,
+                )
+                .await;
+                record_log_with(
+                    &ctx.runtime,
+                    ctx.app.as_ref(),
+                    &client_ip,
+                    &req.method,
+                    &decoded_path,
+                    401,
+                    Some("设备令牌无效或已撤销".to_string()),
+                );
+                return;
+            }
+        }
+    } else {
+        let cookie_ok = cookie_value(&req.headers, &cookie_name)
+            .map(|v| tokens_match(&ctx.access_token, v))
+            .unwrap_or(false);
+        let query_ok = req
+            .query
+            .get("t")
+            .map(|v| tokens_match(&ctx.access_token, v))
+            .unwrap_or(false);
+        if !cookie_ok && !query_ok {
+            if decoded_path.starts_with("/api/") {
+                let _ = write_json_response(
+                    &mut stream,
+                    401,
+                    r#"{"ok":false,"error":"未授权访问，请先配对设备","code":"unauthorized"}"#,
+                )
+                .await;
+            } else {
+                let _ = write_simple_response(
+                    &mut stream,
+                    401,
+                    "text/html; charset=utf-8",
+                    UNAUTHORIZED_HTML,
+                    req.method == "HEAD",
+                )
+                .await;
+            }
+            if decoded_path != "/favicon.ico" {
+                record_log_with(
+                    &ctx.runtime,
+                    ctx.app.as_ref(),
+                    &client_ip,
+                    &req.method,
+                    &decoded_path,
+                    401,
+                    Some("缺少或错误的访问码".to_string()),
+                );
+            }
+            return;
+        }
+        (AuthContext::BrowserToken, query_ok, cookie_ok)
+    };
+
+    // First browser visit with a valid `?t=` on a page: store the cookie and drop the token from the URL.
     if query_ok && !cookie_ok && req.method == "GET" && decoded_path.ends_with('/') {
         let location = percent_encode_path(&decoded_path);
         let resp = format!(
-            "HTTP/1.1 302 Found\r\nLocation: {location}\r\nSet-Cookie: {cookie_name}={access_token}; Path=/; HttpOnly; SameSite=Lax\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 302 Found\r\nLocation: {location}\r\nSet-Cookie: {cookie_name}={}; Path=/; HttpOnly; SameSite=Lax\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            ctx.access_token
         );
         let _ = stream.write_all(resp.as_bytes()).await;
         return;
     }
 
-    // Handle file upload endpoint
-    if req.method == "POST" && decoded_path == "/__openbox_upload" {
+    // Structured JSON API v1 endpoints
+    if decoded_path == "/api/v1/status" && req.method == "GET" {
+        let (mac_fingerprint, mac_name) = ctx
+            .pairing
+            .read()
+            .map(|g| (g.mac_fingerprint.clone(), g.mac_name.clone()))
+            .unwrap_or_else(|_| ("unknown".to_string(), "OpenBox Mac".to_string()));
+        let (device_id, device_name) = match &auth_ctx {
+            AuthContext::PairedDevice {
+                device_id,
+                device_name,
+            } => (Some(device_id.clone()), Some(device_name.clone())),
+            AuthContext::BrowserToken => (None, None),
+        };
+        let root_name = ctx
+            .canonical_root
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "/".to_string());
+        let resp = LanApiStatusResponse {
+            ok: true,
+            mac_fingerprint,
+            mac_name,
+            allow_upload,
+            show_hidden,
+            root_name,
+            device_id,
+            device_name,
+            server_version: env!("CARGO_PKG_VERSION").to_string(),
+        };
+        let json = serde_json::to_string(&resp).unwrap_or_else(|_| r#"{"ok":false}"#.to_string());
+        let _ = write_json_response(&mut stream, 200, &json).await;
+        return;
+    }
+
+    if decoded_path == "/api/v1/files" && req.method == "GET" {
+        handle_api_list_files(&mut stream, &req, show_hidden, allow_upload, &client_ip, &ctx).await;
+        return;
+    }
+
+    if decoded_path == "/api/v1/download" && (req.method == "GET" || req.method == "HEAD") {
+        handle_api_download(&mut stream, &req, show_hidden, &client_ip, &ctx).await;
+        return;
+    }
+
+    if req.method == "POST" && (decoded_path == "/__openbox_upload" || decoded_path == "/api/v1/upload") {
         handle_upload(
             &mut stream,
             &req,
-            &canonical_root,
+            &ctx.canonical_root,
             show_hidden,
             allow_upload,
             &client_ip,
-            &app,
+            &ctx,
         )
         .await;
         return;
@@ -693,20 +1560,21 @@ async fn handle_connection(
         handle_mkdir(
             &mut stream,
             &req,
-            &canonical_root,
+            &ctx.canonical_root,
             show_hidden,
             allow_upload,
             &client_ip,
-            &app,
+            &ctx,
         )
         .await;
         return;
     }
 
-    // Handle LAN quick-transfer notes endpoint
-    if decoded_path == "/__openbox_notes" {
+    // Handle LAN quick-transfer notes endpoints (both legacy browser path and structured /api/v1/notes)
+    if decoded_path == "/__openbox_notes" || decoded_path == "/api/v1/notes" {
         if req.method == "GET" {
-            let notes = runtime_state()
+            let notes = ctx
+                .runtime
                 .read()
                 .map(|g| g.notes.iter().cloned().collect::<Vec<_>>())
                 .unwrap_or_default();
@@ -715,21 +1583,25 @@ async fn handle_connection(
             return;
         }
         if req.method == "POST" {
-            handle_post_note(&mut stream, &req, &client_ip, &app).await;
+            let default_sender = match &auth_ctx {
+                AuthContext::PairedDevice { device_name, .. } => device_name.as_str(),
+                AuthContext::BrowserToken => client_ip.as_str(),
+            };
+            handle_post_note(&mut stream, &req, &client_ip, default_sender, &decoded_path, &ctx).await;
             return;
         }
     }
 
     if req.method != "GET" && req.method != "HEAD" {
         let _ = write_simple_response(&mut stream, 405, "text/plain; charset=utf-8", "Method Not Allowed", false).await;
-        record_log(&app, &client_ip, &req.method, &decoded_path, 405, None);
+        record_log_with(&ctx.runtime, ctx.app.as_ref(), &client_ip, &req.method, &decoded_path, 405, None);
         return;
     }
 
     let head_only = req.method == "HEAD";
 
     // Resolve safe filesystem path
-    let resolved = match resolve_safe_path(&canonical_root, &decoded_path, show_hidden).await {
+    let resolved = match resolve_safe_path(&ctx.canonical_root, &decoded_path, show_hidden).await {
         Ok(p) => p,
         Err(status) => {
             let msg = match status {
@@ -739,7 +1611,7 @@ async fn handle_connection(
             };
             let _ = write_simple_response(&mut stream, status, "text/plain; charset=utf-8", msg, head_only).await;
             if decoded_path != "/favicon.ico" {
-                record_log(&app, &client_ip, &req.method, &decoded_path, status, None);
+                record_log_with(&ctx.runtime, ctx.app.as_ref(), &client_ip, &req.method, &decoded_path, status, None);
             }
             return;
         }
@@ -749,7 +1621,7 @@ async fn handle_connection(
         Ok(m) => m,
         Err(_) => {
             let _ = write_simple_response(&mut stream, 404, "text/plain; charset=utf-8", "404 Not Found", head_only).await;
-            record_log(&app, &client_ip, &req.method, &decoded_path, 404, None);
+            record_log_with(&ctx.runtime, ctx.app.as_ref(), &client_ip, &req.method, &decoded_path, 404, None);
             return;
         }
     };
@@ -769,7 +1641,7 @@ async fn handle_connection(
         if serve_index {
             let index_candidate = resolved.join("index.html");
             if let Ok(canon_idx) = fs::canonicalize(&index_candidate).await {
-                if canon_idx.starts_with(&canonical_root) && canon_idx.is_file() {
+                if canon_idx.starts_with(&ctx.canonical_root) && canon_idx.is_file() {
                     let status = serve_file(
                         &mut stream,
                         &canon_idx,
@@ -778,8 +1650,9 @@ async fn handle_connection(
                         head_only,
                     )
                     .await;
-                    record_log(
-                        &app,
+                    record_log_with(
+                        &ctx.runtime,
+                        ctx.app.as_ref(),
                         &client_ip,
                         &req.method,
                         &decoded_path,
@@ -791,7 +1664,7 @@ async fn handle_connection(
             }
         }
 
-        match render_directory_html(&resolved, &decoded_path, show_hidden, allow_upload, &access_token).await {
+        match render_directory_html(&resolved, &decoded_path, show_hidden, allow_upload, &ctx.access_token).await {
             Ok(html) => {
                 let _ = write_simple_response(
                     &mut stream,
@@ -801,7 +1674,7 @@ async fn handle_connection(
                     head_only,
                 )
                 .await;
-                record_log(&app, &client_ip, &req.method, &decoded_path, 200, Some("目录浏览".to_string()));
+                record_log_with(&ctx.runtime, ctx.app.as_ref(), &client_ip, &req.method, &decoded_path, 200, Some("目录浏览".to_string()));
             }
             Err(e) => {
                 let _ = write_simple_response(
@@ -812,7 +1685,7 @@ async fn handle_connection(
                     head_only,
                 )
                 .await;
-                record_log(&app, &client_ip, &req.method, &decoded_path, 500, Some(e));
+                record_log_with(&ctx.runtime, ctx.app.as_ref(), &client_ip, &req.method, &decoded_path, 500, Some(e));
             }
         }
         return;
@@ -837,7 +1710,7 @@ async fn handle_connection(
         } else {
             Some(format_bytes(meta.len()))
         };
-        record_log(&app, &client_ip, &req.method, &decoded_path, status, detail);
+        record_log_with(&ctx.runtime, ctx.app.as_ref(), &client_ip, &req.method, &decoded_path, status, detail);
     } else {
         let _ = write_simple_response(&mut stream, 404, "text/plain; charset=utf-8", "Not a file", head_only).await;
     }
@@ -850,11 +1723,11 @@ async fn handle_upload(
     show_hidden: bool,
     allow_upload: bool,
     client_ip: &str,
-    app: &AppHandle,
+    ctx: &ConnectionContext,
 ) {
     if !allow_upload {
         let _ = write_json_response(stream, 403, r#"{"ok":false,"error":"当前服务器为只读模式，未开启上传"}"#).await;
-        record_log(app, client_ip, "POST", "/__openbox_upload", 403, Some("只读拒绝".to_string()));
+        record_log_with(&ctx.runtime, ctx.app.as_ref(), client_ip, "POST", &req.raw_path, 403, Some("只读拒绝".to_string()));
         return;
     }
 
@@ -862,7 +1735,7 @@ async fn handle_upload(
         Some(n) if n <= MAX_UPLOAD_BYTES => n,
         Some(_) => {
             let _ = write_json_response(stream, 413, r#"{"ok":false,"error":"文件大小超过单文件上限 (10 GB)"}"#).await;
-            record_log(app, client_ip, "POST", "/__openbox_upload", 413, Some("文件过大".to_string()));
+            record_log_with(&ctx.runtime, ctx.app.as_ref(), client_ip, "POST", &req.raw_path, 413, Some("文件过大".to_string()));
             return;
         }
         None => {
@@ -871,8 +1744,18 @@ async fn handle_upload(
         }
     };
 
-    let dir_param = req.query.get("dir").cloned().unwrap_or_else(|| "/".to_string());
-    let raw_name = req.query.get("name").cloned().unwrap_or_default();
+    let dir_param = req
+        .query
+        .get("dir")
+        .cloned()
+        .or_else(|| req.headers.get("x-target-dir").cloned())
+        .unwrap_or_else(|| "/".to_string());
+    let raw_name = req
+        .query
+        .get("name")
+        .cloned()
+        .or_else(|| req.headers.get("x-file-name").cloned())
+        .unwrap_or_default();
     let filename = raw_name.trim().to_string();
 
     if filename.is_empty()
@@ -884,7 +1767,7 @@ async fn handle_upload(
         || (!show_hidden && filename.starts_with('.'))
     {
         let _ = write_json_response(stream, 400, r#"{"ok":false,"error":"文件名不合法"}"#).await;
-        record_log(app, client_ip, "POST", &dir_param, 400, Some("非法文件名".to_string()));
+        record_log_with(&ctx.runtime, ctx.app.as_ref(), client_ip, "POST", &dir_param, 400, Some("非法文件名".to_string()));
         return;
     }
 
@@ -934,7 +1817,7 @@ async fn handle_upload(
             Ok(Ok(0)) => {
                 let _ = fs::remove_file(&final_path).await;
                 let _ = write_json_response(stream, 400, r#"{"ok":false,"error":"上传连接中断"}"#).await;
-                record_log(app, client_ip, "UPLOAD", &final_name, 400, Some("传输中断".to_string()));
+                record_log_with(&ctx.runtime, ctx.app.as_ref(), client_ip, "UPLOAD", &final_name, 400, Some("传输中断".to_string()));
                 return;
             }
             Ok(Ok(n)) => {
@@ -948,7 +1831,7 @@ async fn handle_upload(
             }
             Ok(Err(_)) | Err(_) => {
                 let _ = fs::remove_file(&final_path).await;
-                record_log(app, client_ip, "UPLOAD", &final_name, 408, Some("上传超时".to_string()));
+                record_log_with(&ctx.runtime, ctx.app.as_ref(), client_ip, "UPLOAD", &final_name, 408, Some("上传超时".to_string()));
                 return;
             }
         }
@@ -956,13 +1839,15 @@ async fn handle_upload(
 
     let _ = file.flush().await;
 
-    let display_path = if dir_param.ends_with('/') {
-        format!("{dir_param}{final_name}")
+    let clean_dir = normalize_api_dir_path(&dir_param);
+    let display_path = if clean_dir == "/" {
+        format!("/{final_name}")
     } else {
-        format!("{dir_param}/{final_name}")
+        format!("{clean_dir}/{final_name}")
     };
-    record_log(
-        app,
+    record_log_with(
+        &ctx.runtime,
+        ctx.app.as_ref(),
         client_ip,
         "UPLOAD",
         &display_path,
@@ -970,12 +1855,13 @@ async fn handle_upload(
         Some(format!("已保存 · {}", format_bytes(written))),
     );
 
-    let body = serde_json::json!({
-        "ok": true,
-        "filename": final_name,
-        "size": written,
-    })
-    .to_string();
+    let resp = LanApiUploadResponse {
+        ok: true,
+        filename: final_name,
+        path: display_path,
+        size: written,
+    };
+    let body = serde_json::to_string(&resp).unwrap_or_else(|_| r#"{"ok":true}"#.to_string());
     let _ = write_json_response(stream, 200, &body).await;
 }
 
@@ -986,11 +1872,11 @@ async fn handle_mkdir(
     show_hidden: bool,
     allow_upload: bool,
     client_ip: &str,
-    app: &AppHandle,
+    ctx: &ConnectionContext,
 ) {
     if !allow_upload {
         let _ = write_json_response(stream, 403, r#"{"ok":false,"error":"当前服务器为只读模式，未开启写入"}"#).await;
-        record_log(app, client_ip, "MKDIR", "/__openbox_mkdir", 403, Some("只读拒绝".to_string()));
+        record_log_with(&ctx.runtime, ctx.app.as_ref(), client_ip, "MKDIR", "/__openbox_mkdir", 403, Some("只读拒绝".to_string()));
         return;
     }
 
@@ -1033,7 +1919,7 @@ async fn handle_mkdir(
             } else {
                 format!("{dir_param}/{name}/")
             };
-            record_log(app, client_ip, "MKDIR", &display_path, 200, Some("新建目录".to_string()));
+            record_log_with(&ctx.runtime, ctx.app.as_ref(), client_ip, "MKDIR", &display_path, 200, Some("新建目录".to_string()));
             let body = serde_json::json!({ "ok": true, "name": name }).to_string();
             let _ = write_json_response(stream, 200, &body).await;
         }
@@ -1047,45 +1933,26 @@ async fn handle_mkdir(
 #[derive(Deserialize)]
 struct PostNotePayload {
     text: String,
+    #[serde(default)]
+    sender: Option<String>,
 }
 
 async fn handle_post_note(
     stream: &mut TcpStream,
     req: &HttpRequestHead,
     client_ip: &str,
-    app: &AppHandle,
+    default_sender: &str,
+    endpoint_path: &str,
+    ctx: &ConnectionContext,
 ) {
-    let content_length: usize = match req
-        .headers
-        .get("content-length")
-        .and_then(|v| v.parse::<usize>().ok())
-    {
-        Some(n) if n <= MAX_NOTE_BODY_BYTES => n,
-        Some(_) => {
-            let _ = write_json_response(stream, 413, r#"{"ok":false,"error":"文本内容超过 64 KB 上限"}"#).await;
-            return;
-        }
-        None => {
-            let _ = write_json_response(stream, 411, r#"{"ok":false,"error":"缺少 Content-Length"}"#).await;
+    let body_bytes = match read_bounded_body(stream, req, MAX_NOTE_BODY_BYTES).await {
+        Ok(b) => b,
+        Err((status, msg)) => {
+            let body = serde_json::json!({ "ok": false, "error": msg }).to_string();
+            let _ = write_json_response(stream, status, &body).await;
             return;
         }
     };
-
-    let mut body_bytes = Vec::with_capacity(content_length);
-    let initial = req.leftover.len().min(content_length);
-    body_bytes.extend_from_slice(&req.leftover[..initial]);
-
-    let mut buf = [0u8; 4096];
-    while body_bytes.len() < content_length {
-        let to_read = (content_length - body_bytes.len()).min(buf.len());
-        match tokio::time::timeout(Duration::from_secs(10), stream.read(&mut buf[..to_read])).await {
-            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => {
-                let _ = write_json_response(stream, 400, r#"{"ok":false,"error":"读取请求内容失败"}"#).await;
-                return;
-            }
-            Ok(Ok(n)) => body_bytes.extend_from_slice(&buf[..n]),
-        }
-    }
 
     let payload: PostNotePayload = match serde_json::from_slice(&body_bytes) {
         Ok(p) => p,
@@ -1095,13 +1962,21 @@ async fn handle_post_note(
         }
     };
 
-    match push_note_internal(app, client_ip, payload.text) {
+    let sender = payload
+        .sender
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(default_sender);
+
+    match push_note_into(&ctx.runtime, ctx.app.as_ref(), sender, payload.text) {
         Ok(note) => {
-            record_log(
-                app,
+            record_log_with(
+                &ctx.runtime,
+                ctx.app.as_ref(),
                 client_ip,
                 "NOTE",
-                "/__openbox_notes",
+                endpoint_path,
                 200,
                 Some(format!("{} 字符", note.text.chars().count())),
             );
@@ -1283,11 +2158,13 @@ fn status_reason(code: u16) -> &'static str {
         206 => "Partial Content",
         302 => "Found",
         400 => "Bad Request",
+        401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         408 => "Request Timeout",
         409 => "Conflict",
+        410 => "Gone",
         411 => "Length Required",
         413 => "Payload Too Large",
         416 => "Range Not Satisfiable",
@@ -1729,6 +2606,270 @@ mod tests {
         assert_eq!(resolve_safe_path(&root, "/.secret", false).await, Err(403));
         assert!(resolve_safe_path(&root, "/.secret", true).await.is_ok());
 
+        let _ = fs::remove_dir_all(&tmp).await;
+    }
+
+    #[test]
+    fn test_pairing_session_ttl_expiry_single_use_and_revocation() {
+        use crate::commands::lan_protocol::{
+            compute_pair_proof, decrypt_pair_response, parse_pairing_uri,
+        };
+
+        let tmp = std::env::temp_dir().join(format!("openbox_pair_unit_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let store_path = tmp.join("paired_devices.json");
+
+        let mut state = PairingState::load(store_path.clone());
+        let initial_fp = state.mac_fingerprint.clone();
+
+        // 1. Expired session (TTL exceeded) -> 410 Gone
+        let exp_session = state
+            .create_session_with_ttl("127.0.0.1".to_string(), 8080, Duration::from_secs(1))
+            .unwrap();
+        let exp_uri = parse_pairing_uri(&exp_session.qr_payload).unwrap();
+        let exp_req = PairRequest {
+            pair_id: exp_uri.pair_id.clone(),
+            device_name: "Pixel".to_string(),
+            platform: "android".to_string(),
+            client_nonce: "nonce-exp".to_string(),
+            proof: compute_pair_proof(
+                &exp_uri.pair_secret,
+                &exp_uri.pair_id,
+                "nonce-exp",
+                "Pixel",
+                "android",
+            ),
+        };
+        let expired_err = state
+            .complete_pairing(&exp_req, "127.0.0.1", Instant::now() + Duration::from_secs(5))
+            .unwrap_err();
+        assert_eq!(expired_err.0, 410);
+
+        // 2. Valid session -> wrong proof rejected with 401
+        let session = state
+            .create_session_with_ttl("127.0.0.1".to_string(), 8080, Duration::from_secs(60))
+            .unwrap();
+        let uri = parse_pairing_uri(&session.qr_payload).unwrap();
+        let bad_req = PairRequest {
+            pair_id: uri.pair_id.clone(),
+            device_name: "Pixel 9".to_string(),
+            platform: "android".to_string(),
+            client_nonce: "nonce-ok".to_string(),
+            proof: "00".repeat(32),
+        };
+        let bad_err = state
+            .complete_pairing(&bad_req, "127.0.0.1", Instant::now())
+            .unwrap_err();
+        assert_eq!(bad_err.0, 401);
+
+        // 3. Valid proof -> AES-256-GCM encrypted response, decrypts to token & fingerprint
+        let valid_req = PairRequest {
+            pair_id: uri.pair_id.clone(),
+            device_name: "Pixel 9".to_string(),
+            platform: "android".to_string(),
+            client_nonce: "nonce-ok".to_string(),
+            proof: compute_pair_proof(
+                &uri.pair_secret,
+                &uri.pair_id,
+                "nonce-ok",
+                "Pixel 9",
+                "android",
+            ),
+        };
+        let (encrypted, record) = state
+            .complete_pairing(&valid_req, "192.168.1.42", Instant::now())
+            .unwrap();
+        let secret = decrypt_pair_response(&uri.pair_secret, &uri.pair_id, "nonce-ok", &encrypted)
+            .unwrap();
+        assert_eq!(secret.device_id, record.id);
+        assert_eq!(secret.mac_fingerprint, initial_fp);
+        assert!(!secret.device_token.is_empty());
+
+        // Plaintext token must never appear in paired_devices.json
+        let disk_raw = std::fs::read_to_string(&store_path).unwrap();
+        assert!(!disk_raw.contains(&secret.device_token));
+        assert!(disk_raw.contains(&record.token_hash));
+
+        // 4. Single-use anti-replay: submitting the same pair_id again returns 409 Conflict
+        let replay_err = state
+            .complete_pairing(&valid_req, "192.168.1.42", Instant::now())
+            .unwrap_err();
+        assert_eq!(replay_err.0, 409);
+
+        // 5. Reload from disk preserves fingerprint & verifies device_token
+        let mut reloaded = PairingState::load(store_path.clone());
+        assert_eq!(reloaded.mac_fingerprint, initial_fp);
+        let verified = reloaded.verify_device_token(&secret.device_token, "192.168.1.42");
+        assert_eq!(verified, Some((record.id.clone(), "Pixel 9".to_string())));
+
+        // 6. Revoke device -> token immediately rejected
+        assert!(reloaded.revoke_device(&record.id).unwrap());
+        assert!(reloaded
+            .verify_device_token(&secret.device_token, "192.168.1.42")
+            .is_none());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_http_end_to_end_pairing_json_api_browser_compat_and_revocation() {
+        use crate::commands::mobile_client::{
+            get_notes_with_config, list_files_with_config, pair_with_mac_to_path,
+            send_note_with_config, upload_bytes_with_config,
+        };
+
+        let tmp = std::env::temp_dir().join(format!("openbox_e2e_lan_{}", uuid::Uuid::new_v4()));
+        let share_dir = tmp.join("shared");
+        fs::create_dir_all(share_dir.join("docs")).await.unwrap();
+        fs::write(share_dir.join("hello.txt"), b"hello openbox").await.unwrap();
+        fs::write(share_dir.join("docs/readme.md"), b"# Notes").await.unwrap();
+        fs::write(share_dir.join(".secret"), b"hidden").await.unwrap();
+        let canonical_root = fs::canonicalize(&share_dir).await.unwrap();
+
+        let runtime = Arc::new(RwLock::new(ServerRuntime::new(LanServerConfig {
+            root_dir: Some(canonical_root.to_string_lossy().to_string()),
+            port: 0,
+            show_hidden: false,
+            serve_index: false,
+            allow_upload: true,
+        })));
+        let pairing = Arc::new(RwLock::new(PairingState::load(
+            tmp.join("paired_devices.json"),
+        )));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let access_token: Arc<str> = Arc::from("browser-test-token-123456");
+
+        let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+        let root_clone = canonical_root.clone();
+        let tok_clone = access_token.clone();
+        let rt_clone = runtime.clone();
+        let pair_clone = pairing.clone();
+
+        let server_task = tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = shutdown_rx.changed() => break,
+                    res = listener.accept() => {
+                        if let Ok((stream, peer)) = res {
+                            let ctx = ConnectionContext {
+                                canonical_root: root_clone.clone(),
+                                access_token: tok_clone.clone(),
+                                port,
+                                app: None,
+                                runtime: rt_clone.clone(),
+                                pairing: pair_clone.clone(),
+                            };
+                            tokio::spawn(async move {
+                                handle_connection(stream, peer, ctx).await;
+                            });
+                        }
+                    }
+                }
+            }
+        });
+
+        // Create pairing session and pair via mobile_client
+        let session = pairing
+            .write()
+            .unwrap()
+            .create_session_with_ttl("127.0.0.1".to_string(), port, Duration::from_secs(60))
+            .unwrap();
+        let mobile_store = tmp.join("mobile_paired_mac.json");
+        let paired_cfg = pair_with_mac_to_path(
+            &mobile_store,
+            &session.qr_payload,
+            Some("Galaxy S24".to_string()),
+        )
+        .await
+        .unwrap();
+
+        // Replay of the same QR payload must fail (409)
+        let replay = pair_with_mac_to_path(&mobile_store, &session.qr_payload, None).await;
+        assert!(replay.is_err());
+
+        // List root directory via /api/v1/files
+        let root_listing = list_files_with_config(&paired_cfg, "/").await.unwrap();
+        assert!(root_listing.ok);
+        assert_eq!(root_listing.path, "/");
+        assert!(root_listing.parent_path.is_none());
+        assert!(root_listing.entries.iter().any(|e| e.name == "docs" && e.is_dir));
+        assert!(root_listing.entries.iter().any(|e| e.name == "hello.txt" && !e.is_dir));
+        // Hidden file must not be listed
+        assert!(!root_listing.entries.iter().any(|e| e.name == ".secret"));
+
+        // Path traversal on /api/v1/files must fail
+        assert!(list_files_with_config(&paired_cfg, "/../etc").await.is_err());
+
+        // Upload file via /api/v1/upload
+        let uploaded = upload_bytes_with_config(
+            &paired_cfg,
+            "/docs",
+            "from-phone.txt",
+            b"uploaded-from-android".to_vec(),
+        )
+        .await
+        .unwrap();
+        assert!(uploaded.ok);
+        assert_eq!(uploaded.filename, "from-phone.txt");
+        assert_eq!(
+            fs::read(share_dir.join("docs/from-phone.txt")).await.unwrap(),
+            b"uploaded-from-android"
+        );
+
+        // Download file via /api/v1/download with Bearer token
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let dl_resp = http
+            .get(format!("http://127.0.0.1:{port}/api/v1/download?path=/hello.txt"))
+            .bearer_auth(&paired_cfg.device_token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(dl_resp.status(), 200);
+        assert_eq!(dl_resp.bytes().await.unwrap().as_ref(), b"hello openbox");
+
+        // Bidirectional notes via /api/v1/notes
+        let sent_note = send_note_with_config(&paired_cfg, "验证码 654321").await.unwrap();
+        assert_eq!(sent_note.sender, "Galaxy S24");
+        assert_eq!(sent_note.text, "验证码 654321");
+
+        let notes = get_notes_with_config(&paired_cfg).await.unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].text, "验证码 654321");
+
+        // Browser auth (`?t=` + Cookie) regression check
+        let browser_no_auth = http
+            .get(format!("http://127.0.0.1:{port}/"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(browser_no_auth.status(), 401);
+
+        let browser_cookie = http
+            .get(format!("http://127.0.0.1:{port}/__openbox_notes"))
+            .header(
+                "Cookie",
+                format!("openbox_lan_t_{port}={access_token}"),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(browser_cookie.status(), 200);
+        let browser_notes_json: serde_json::Value = browser_cookie.json().await.unwrap();
+        assert_eq!(browser_notes_json["notes"][0]["text"], "验证码 654321");
+
+        // Revoke device on Mac -> Bearer requests immediately return 401
+        pairing
+            .write()
+            .unwrap()
+            .revoke_device(&paired_cfg.device_id)
+            .unwrap();
+        let after_revoke = list_files_with_config(&paired_cfg, "/").await.unwrap_err();
+        assert!(after_revoke.starts_with("UNAUTHORIZED:"));
+
+        let _ = shutdown_tx.send(true);
+        let _ = server_task.await;
         let _ = fs::remove_dir_all(&tmp).await;
     }
 }
