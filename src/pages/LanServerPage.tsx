@@ -15,6 +15,8 @@ import {
   RefreshCw,
   Send,
   Server,
+  ShieldOff,
+  Smartphone,
   Square,
   Trash2,
   Upload,
@@ -33,7 +35,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { generateQrMatrix, qrToSvgPath } from "@/lib/qrcode";
 import { cn } from "@/lib/utils";
-import type { LanServerStatus } from "@/types";
+import type { LanServerStatus, PairingSessionInfo } from "@/types";
 
 interface LanServerPageProps {
   status: LanServerStatus | null;
@@ -55,12 +57,21 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
   const [noteDraft, setNoteDraft] = useState("");
   const [sendingNote, setSendingNote] = useState(false);
   const [selectedQrUrl, setSelectedQrUrl] = useState<string | null>(null);
+  const [qrMode, setQrMode] = useState<"browser" | "android">("browser");
+  const [pairingSession, setPairingSession] = useState<PairingSessionInfo | null>(
+    null
+  );
+  const [pairingLoading, setPairingLoading] = useState(false);
+  const [pairingRemainingSec, setPairingRemainingSec] = useState(0);
+  const [copiedPairPayload, setCopiedPairPayload] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "destructive" | "info";
     text: string;
   } | null>(null);
 
   const hydratedRef = useRef(false);
+  const prevPairedCountRef = useRef<number>(status?.paired_devices?.length ?? 0);
 
   // Sync saved config on initial async hydration, and keep toggle flags synced
   useEffect(() => {
@@ -82,8 +93,43 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
       }
     } else if (!status?.running) {
       setSelectedQrUrl(null);
+      setPairingSession(null);
+      setPairingRemainingSec(0);
     }
   }, [status?.running, status?.primary_url, status?.urls, selectedQrUrl]);
+
+  useEffect(() => {
+    const nextCount = status?.paired_devices?.length ?? 0;
+    if (nextCount > prevPairedCountRef.current && qrMode === "android") {
+      const newest = status?.paired_devices?.[0];
+      setFeedback({
+        type: "success",
+        text: newest
+          ? `设备「${newest.name}」已配对成功，可在下方「已配对设备」中管理授权`
+          : "新设备已配对成功",
+      });
+      setPairingSession(null);
+      setPairingRemainingSec(0);
+    }
+    prevPairedCountRef.current = nextCount;
+  }, [status?.paired_devices, qrMode]);
+
+  useEffect(() => {
+    if (!pairingSession) {
+      setPairingRemainingSec(0);
+      return;
+    }
+    const tick = () => {
+      const diff = Math.max(
+        0,
+        Math.ceil((pairingSession.expires_at_ms - Date.now()) / 1000)
+      );
+      setPairingRemainingSec(diff);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [pairingSession]);
 
   const parsedPort = Number.parseInt(portInput, 10);
   const portValid =
@@ -96,15 +142,73 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
       (portValid && parsedPort !== status?.port));
 
   const activeQrUrl = selectedQrUrl || status?.primary_url || null;
+  const activeQrText =
+    qrMode === "android"
+      ? pairingSession?.qr_payload || null
+      : activeQrUrl;
+
   const qrData = useMemo(() => {
-    if (!activeQrUrl) return null;
-    const matrix = generateQrMatrix(activeQrUrl);
+    if (!activeQrText) return null;
+    const matrix = generateQrMatrix(activeQrText);
     if (!matrix) return null;
     return {
       size: matrix.size,
       path: qrToSvgPath(matrix),
     };
-  }, [activeQrUrl]);
+  }, [activeQrText]);
+
+  const handleGeneratePairingSession = async (overrideHostUrl?: string | null) => {
+    if (!isRunning) return;
+    setPairingLoading(true);
+    setFeedback(null);
+    try {
+      const hostHint = overrideHostUrl ?? activeQrUrl ?? undefined;
+      const session = await api.createPairingSession(hostHint);
+      setPairingSession(session);
+    } catch (e) {
+      setFeedback({ type: "destructive", text: `生成配对二维码失败: ${String(e)}` });
+    } finally {
+      setPairingLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isRunning && qrMode === "android" && !pairingSession && !pairingLoading) {
+      void handleGeneratePairingSession();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRunning, qrMode]);
+
+  const handleCopyPairPayload = async () => {
+    if (!pairingSession?.qr_payload) return;
+    try {
+      await navigator.clipboard.writeText(pairingSession.qr_payload);
+      setCopiedPairPayload(true);
+      window.setTimeout(() => setCopiedPairPayload(false), 1800);
+    } catch {
+      setFeedback({
+        type: "info",
+        text: `请手动复制配对串：${pairingSession.qr_payload}`,
+      });
+    }
+  };
+
+  const handleRevokeDevice = async (deviceId: string, deviceName: string) => {
+    setRevokingId(deviceId);
+    setFeedback(null);
+    try {
+      const next = await api.revokePairedDevice(deviceId);
+      onStatusChange(next);
+      setFeedback({
+        type: "info",
+        text: `已撤销「${deviceName}」的访问授权，该设备的令牌已立即失效`,
+      });
+    } catch (e) {
+      setFeedback({ type: "destructive", text: `撤销授权失败: ${String(e)}` });
+    } finally {
+      setRevokingId(null);
+    }
+  };
 
   const handlePickDir = async () => {
     try {
@@ -271,6 +375,7 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
 
   const logs = status?.recent_logs || [];
   const notes = status?.notes || [];
+  const pairedDevices = status?.paired_devices || [];
 
   return (
     <div className="flex h-full flex-col">
@@ -525,7 +630,12 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
                       return (
                         <div
                           key={url}
-                          onClick={() => setSelectedQrUrl(url)}
+                          onClick={() => {
+                            setSelectedQrUrl(url);
+                            if (qrMode === "android") {
+                              void handleGeneratePairingSession(url);
+                            }
+                          }}
                           className={cn(
                             "flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 transition-colors cursor-pointer",
                             isSelected
@@ -598,15 +708,53 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
                     </div>
                   </div>
 
-                  {/* Right: QR Code */}
-                  {qrData && activeQrUrl && (
-                    <div className="flex shrink-0 flex-col items-center gap-2 rounded-xl border border-border bg-muted/20 p-3.5">
-                      <div className="rounded-lg bg-white p-2.5 shadow-2xs">
+                  {/* Right: QR Code (Browser vs Android Companion Pairing) */}
+                  <div className="flex w-full shrink-0 flex-col items-center gap-2.5 rounded-xl border border-border bg-muted/20 p-3.5 md:w-56">
+                    <div className="grid w-full grid-cols-2 rounded-lg border border-border bg-background/80 p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setQrMode("browser")}
+                        className={cn(
+                          "rounded-md px-2 py-1 font-medium transition-colors cursor-pointer",
+                          qrMode === "browser"
+                            ? "bg-primary text-primary-foreground shadow-2xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        浏览器扫码
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQrMode("android")}
+                        className={cn(
+                          "rounded-md px-2 py-1 font-medium transition-colors cursor-pointer",
+                          qrMode === "android"
+                            ? "bg-primary text-primary-foreground shadow-2xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        配对安卓端
+                      </button>
+                    </div>
+
+                    <div className="relative rounded-lg bg-white p-2.5 shadow-2xs">
+                      {qrMode === "android" && pairingLoading ? (
+                        <div className="flex h-36 w-36 items-center justify-center text-muted-foreground">
+                          <Spinner className="h-5 w-5" />
+                        </div>
+                      ) : qrData ? (
                         <svg
                           viewBox={`-2 -2 ${qrData.size + 4} ${qrData.size + 4}`}
-                          className="h-32 w-32"
+                          className={cn(
+                            "h-36 w-36 transition-opacity",
+                            qrMode === "android" && pairingRemainingSec === 0 && "opacity-25"
+                          )}
                           shapeRendering="crispEdges"
-                          aria-label={`QR Code for ${activeQrUrl}`}
+                          aria-label={
+                            qrMode === "android"
+                              ? "Android Companion Pairing QR Code"
+                              : `QR Code for ${activeQrUrl}`
+                          }
                         >
                           <rect
                             x={-2}
@@ -617,17 +765,172 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
                           />
                           <path d={qrData.path} fill="#111827" />
                         </svg>
-                      </div>
+                      ) : (
+                        <div className="flex h-36 w-36 items-center justify-center px-3 text-center text-[11px] text-muted-foreground">
+                          {qrMode === "android"
+                            ? "点击下方按钮生成配对码"
+                            : "无法生成二维码"}
+                        </div>
+                      )}
+
+                      {qrMode === "android" &&
+                        pairingSession &&
+                        pairingRemainingSec === 0 && (
+                          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 rounded-lg bg-background/80 p-2 text-center backdrop-blur-[1px]">
+                            <span className="text-[11px] font-medium text-foreground">
+                              配对码已过期
+                            </span>
+                            <Button
+                              size="sm"
+                              className="h-7 px-2.5 text-[11px]"
+                              onClick={() => void handleGeneratePairingSession()}
+                            >
+                              <RefreshCw className="h-3 w-3" />
+                              重新生成
+                            </Button>
+                          </div>
+                        )}
+                    </div>
+
+                    {qrMode === "browser" ? (
                       <div className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
                         <QrCode className="h-3 w-3" />
-                        <span>手机扫码直接访问</span>
+                        <span>手机浏览器扫码直接访问</span>
                       </div>
-                    </div>
-                  )}
+                    ) : (
+                      <div className="w-full space-y-1.5 text-center">
+                        <div className="flex items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground">
+                          <Smartphone className="h-3 w-3 text-primary" />
+                          <span>
+                            {pairingSession && pairingRemainingSec > 0
+                              ? `一次性配对码 · 剩余 ${pairingRemainingSec} 秒`
+                              : "OpenBox 安卓伴侣端扫码"}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 flex-1 px-2 text-[11px]"
+                            disabled={pairingLoading}
+                            onClick={() => void handleGeneratePairingSession()}
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            刷新
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="h-7 flex-1 px-2 text-[11px]"
+                            disabled={!pairingSession || pairingRemainingSec === 0}
+                            onClick={handleCopyPairPayload}
+                          >
+                            {copiedPairPayload ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-500" />
+                                已复制
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                复制串
+                              </>
+                            )}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <div className="rounded-lg border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
                   选择上方共享目录并点击右上角「启动服务器」，即可生成局域网访问链接与二维码
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* 2.5 已配对的伴侣设备 */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Smartphone className="h-4 w-4 text-primary" />
+                  <CardTitle className="text-sm">已配对设备</CardTitle>
+                  <Badge variant="outline" className="tabular-nums">
+                    {pairedDevices.length} 台
+                  </Badge>
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs text-muted-foreground"
+                  onClick={handleRefreshStatus}
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  刷新状态
+                </Button>
+              </div>
+              <CardDescription>
+                通过「配对安卓端」建立长期信任的设备可直接浏览共享文件与双向快传，无需每次扫码；撤销后该设备令牌立即失效。
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {pairedDevices.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-border py-6 text-center text-xs text-muted-foreground">
+                  暂无已配对设备。启动服务器后，在上方二维码区切换至「配对安卓端」并使用 OpenBox 安卓伴侣端扫码即可配对。
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {pairedDevices.map((dev) => (
+                    <div
+                      key={dev.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3.5 py-2.5"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                          <Smartphone className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-xs font-semibold text-foreground">
+                              {dev.name}
+                            </span>
+                            <Badge variant="secondary" className="px-1.5 py-0 text-[10px] uppercase">
+                              {dev.platform}
+                            </Badge>
+                            <Badge
+                              variant={dev.online ? "success" : "outline"}
+                              className="px-1.5 py-0 text-[10px]"
+                            >
+                              {dev.online ? "最近活跃" : "离线"}
+                            </Badge>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+                            <span>最近活跃：{formatIsoTime(dev.last_seen_at)}</span>
+                            <span>配对于：{formatIsoTime(dev.paired_at)}</span>
+                            {dev.last_ip && (
+                              <span className="font-mono">{dev.last_ip}</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        disabled={revokingId === dev.id}
+                        onClick={() => handleRevokeDevice(dev.id, dev.name)}
+                      >
+                        {revokingId === dev.id ? (
+                          <Spinner className="h-3 w-3" />
+                        ) : (
+                          <ShieldOff className="h-3 w-3" />
+                        )}
+                        撤销授权
+                      </Button>
+                    </div>
+                  ))}
                 </div>
               )}
             </CardContent>
@@ -819,6 +1122,17 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
       </div>
     </div>
   );
+}
+
+function formatIsoTime(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso;
+  return dt.toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function ToggleOptionCard({

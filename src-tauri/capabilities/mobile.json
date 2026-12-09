@@ -1,0 +1,17 @@
+{
+  "identifier": "mobile",
+  "description": "Default capability for OpenBox Android/iOS companion",
+  "platforms": [
+    "android",
+    "iOS"
+  ],
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "opener:default",
+    "dialog:default",
+    "barcode-scanner:default"
+  ]
+}

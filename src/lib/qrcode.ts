@@ -1,24 +1,44 @@
 /**
- * Minimal zero-dependency QR Code generator (ISO/IEC 18004, Byte mode, ECC Level L, Versions 1-6).
- * Sufficient for LAN URLs up to 134 UTF-8 bytes (e.g. http://192.168.100.200:8080).
+ * Minimal zero-dependency QR Code generator (ISO/IEC 18004, Byte mode, ECC Level L, Versions 1-10).
+ * Supports payloads up to 271 UTF-8 bytes (covering LAN URLs and OpenBox device pairing URIs).
  */
+
+interface BlockGroup {
+  count: number;
+  dataCodewords: number;
+}
 
 interface VersionSpec {
   version: number;
   size: number;
-  dataCodewords: number;
-  ecCodewords: number;
+  totalDataCodewords: number;
+  ecPerBlock: number;
+  blocks: BlockGroup[];
   alignmentCenters: number[];
 }
 
-// Single-block ECC Level L tables for versions 1..6 (exact ISO/IEC 18004 Table 9)
+// Exact ISO/IEC 18004 Table 9 (ECC Level L) specifications for Versions 1..10
 const VERSION_SPECS: VersionSpec[] = [
-  { version: 1, size: 21, dataCodewords: 19, ecCodewords: 7, alignmentCenters: [] },
-  { version: 2, size: 25, dataCodewords: 34, ecCodewords: 10, alignmentCenters: [6, 18] },
-  { version: 3, size: 29, dataCodewords: 55, ecCodewords: 15, alignmentCenters: [6, 22] },
-  { version: 4, size: 33, dataCodewords: 80, ecCodewords: 20, alignmentCenters: [6, 26] },
-  { version: 5, size: 37, dataCodewords: 108, ecCodewords: 26, alignmentCenters: [6, 30] },
-  // Version 6-L uses 2 blocks of (68 data, 18 EC), handled separately below if needed
+  { version: 1, size: 21, totalDataCodewords: 19, ecPerBlock: 7, blocks: [{ count: 1, dataCodewords: 19 }], alignmentCenters: [] },
+  { version: 2, size: 25, totalDataCodewords: 34, ecPerBlock: 10, blocks: [{ count: 1, dataCodewords: 34 }], alignmentCenters: [6, 18] },
+  { version: 3, size: 29, totalDataCodewords: 55, ecPerBlock: 15, blocks: [{ count: 1, dataCodewords: 55 }], alignmentCenters: [6, 22] },
+  { version: 4, size: 33, totalDataCodewords: 80, ecPerBlock: 20, blocks: [{ count: 1, dataCodewords: 80 }], alignmentCenters: [6, 26] },
+  { version: 5, size: 37, totalDataCodewords: 108, ecPerBlock: 26, blocks: [{ count: 1, dataCodewords: 108 }], alignmentCenters: [6, 30] },
+  { version: 6, size: 41, totalDataCodewords: 136, ecPerBlock: 18, blocks: [{ count: 2, dataCodewords: 68 }], alignmentCenters: [6, 34] },
+  { version: 7, size: 45, totalDataCodewords: 156, ecPerBlock: 20, blocks: [{ count: 2, dataCodewords: 78 }], alignmentCenters: [6, 22, 38] },
+  { version: 8, size: 49, totalDataCodewords: 194, ecPerBlock: 24, blocks: [{ count: 2, dataCodewords: 97 }], alignmentCenters: [6, 24, 42] },
+  { version: 9, size: 53, totalDataCodewords: 232, ecPerBlock: 30, blocks: [{ count: 2, dataCodewords: 116 }], alignmentCenters: [6, 26, 46] },
+  {
+    version: 10,
+    size: 57,
+    totalDataCodewords: 274,
+    ecPerBlock: 18,
+    blocks: [
+      { count: 2, dataCodewords: 68 },
+      { count: 2, dataCodewords: 69 },
+    ],
+    alignmentCenters: [6, 28, 50],
+  },
 ];
 
 // GF(256) arithmetic with primitive polynomial 0x11d (x^8 + x^4 + x^3 + x^2 + 1)
@@ -80,6 +100,16 @@ function computeFormatBits(mask: number): number {
     }
   }
   return ((data << 10) | rem) ^ 0x5412;
+}
+
+function computeVersionBits(version: number): number {
+  let rem = version << 12;
+  for (let i = 5; i >= 0; i--) {
+    if (rem & (1 << (i + 12))) {
+      rem ^= 0x1f25 << i;
+    }
+  }
+  return (version << 12) | rem;
 }
 
 function maskCondition(mask: number, r: number, c: number): boolean {
@@ -156,8 +186,11 @@ export interface QrMatrix {
 
 export function generateQrMatrix(text: string): QrMatrix | null {
   const bytes = new TextEncoder().encode(text);
-  // Byte mode overhead: 4 bits mode + 8 bits length (for v1..v9) + 4 bits terminator => 2 bytes
-  const spec = VERSION_SPECS.find((s) => bytes.length + 2 <= s.dataCodewords);
+  // Byte mode overhead: 4 bits mode + (8 bits len for v1..v9, 16 bits for v10+) + up to 4 bits terminator
+  const spec = VERSION_SPECS.find((s) => {
+    const countBits = s.version <= 9 ? 8 : 16;
+    return 4 + countBits + bytes.length * 8 <= s.totalDataCodewords * 8;
+  });
   if (!spec) return null;
 
   const bits: number[] = [];
@@ -169,18 +202,18 @@ export function generateQrMatrix(text: string): QrMatrix | null {
 
   // Mode indicator: Byte (0100)
   pushBits(0b0100, 4);
-  // Character count indicator (8 bits for versions 1-9)
-  pushBits(bytes.length, 8);
+  // Character count indicator (8 bits for versions 1-9, 16 bits for versions 10-40)
+  pushBits(bytes.length, spec.version <= 9 ? 8 : 16);
   for (const b of bytes) pushBits(b, 8);
 
-  const capacityBits = spec.dataCodewords * 8;
+  const capacityBits = spec.totalDataCodewords * 8;
   // Terminator (up to 4 zeros)
   const termLen = Math.min(4, capacityBits - bits.length);
   pushBits(0, termLen);
   // Pad to byte boundary
   while (bits.length % 8 !== 0) bits.push(0);
 
-  const data = new Uint8Array(spec.dataCodewords);
+  const data = new Uint8Array(spec.totalDataCodewords);
   for (let i = 0; i < bits.length / 8; i++) {
     let byte = 0;
     for (let b = 0; b < 8; b++) {
@@ -190,15 +223,41 @@ export function generateQrMatrix(text: string): QrMatrix | null {
   }
   const padBytes = [0xec, 0x11];
   let padIdx = 0;
-  for (let i = bits.length / 8; i < spec.dataCodewords; i++) {
+  for (let i = bits.length / 8; i < spec.totalDataCodewords; i++) {
     data[i] = padBytes[padIdx % 2];
     padIdx++;
   }
 
-  const ec = rsRemainder(data, spec.ecCodewords);
-  const allCodewords = new Uint8Array(data.length + ec.length);
-  allCodewords.set(data, 0);
-  allCodewords.set(ec, data.length);
+  // Split into RS blocks and interleave data & EC codewords (ISO/IEC 18004 Section 8.6)
+  const dataBlocks: Uint8Array[] = [];
+  const ecBlocks: Uint8Array[] = [];
+  let offset = 0;
+  for (const group of spec.blocks) {
+    for (let i = 0; i < group.count; i++) {
+      const slice = data.subarray(offset, offset + group.dataCodewords);
+      offset += group.dataCodewords;
+      dataBlocks.push(slice);
+      ecBlocks.push(rsRemainder(slice, spec.ecPerBlock));
+    }
+  }
+
+  const maxDataLen = Math.max(...dataBlocks.map((b) => b.length));
+  const totalCodewords =
+    spec.totalDataCodewords + ecBlocks.length * spec.ecPerBlock;
+  const allCodewords = new Uint8Array(totalCodewords);
+  let outIdx = 0;
+  for (let i = 0; i < maxDataLen; i++) {
+    for (const block of dataBlocks) {
+      if (i < block.length) {
+        allCodewords[outIdx++] = block[i];
+      }
+    }
+  }
+  for (let i = 0; i < spec.ecPerBlock; i++) {
+    for (const ec of ecBlocks) {
+      allCodewords[outIdx++] = ec[i];
+    }
+  }
 
   const size = spec.size;
   const baseModules = new Uint8Array(size * size);
@@ -232,7 +291,11 @@ export function generateQrMatrix(text: string): QrMatrix | null {
   const centers = spec.alignmentCenters;
   for (const r of centers) {
     for (const c of centers) {
-      if ((r === 6 && c === 6) || (r === 6 && c === size - 7) || (r === size - 7 && c === 6)) {
+      if (
+        (r === 6 && c === 6) ||
+        (r === 6 && c === size - 7) ||
+        (r === size - 7 && c === 6)
+      ) {
         continue;
       }
       for (let dr = -2; dr <= 2; dr++) {
@@ -263,6 +326,18 @@ export function generateQrMatrix(text: string): QrMatrix | null {
   for (let i = 0; i < 8; i++) {
     isFunction[8 * size + (size - 1 - i)] = 1;
     isFunction[(size - 1 - i) * size + 8] = 1;
+  }
+
+  // Version information areas (required for Version >= 7)
+  if (spec.version >= 7) {
+    const vBits = computeVersionBits(spec.version);
+    for (let i = 0; i < 18; i++) {
+      const bit = ((vBits >> i) & 1) === 1;
+      const a = size - 11 + (i % 3);
+      const b = Math.floor(i / 3);
+      setFunc(a, b, bit);
+      setFunc(b, a, bit);
+    }
   }
 
   // Place data bits in zig-zag

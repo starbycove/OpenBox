@@ -157,6 +157,58 @@ export const api = {
     invoke<import("./types").LanServerStatus>("clear_lan_notes"),
   openFolderInFinder: (path: string) =>
     invoke<void>("open_folder_in_finder", { path }),
+  createPairingSession: (host?: string | null) =>
+    invoke<import("./types").PairingSessionInfo>("create_pairing_session", {
+      host: host ?? null,
+    }),
+  listPairedDevices: () =>
+    invoke<import("./types").PairedDeviceView[]>("list_paired_devices"),
+  revokePairedDevice: (deviceId: string) =>
+    invoke<import("./types").LanServerStatus>("revoke_paired_device", {
+      deviceId,
+    }),
+
+  getAppRuntimePlatform: () => invoke<string>("get_app_runtime_platform"),
+  mobileGetPairedMac: () =>
+    invoke<import("./types").PairedMacView | null>("mobile_get_paired_mac"),
+  mobilePairWithMac: (qrPayload: string, deviceName?: string | null) =>
+    invoke<import("./types").PairedMacView>("mobile_pair_with_mac", {
+      qrPayload,
+      deviceName: deviceName ?? null,
+    }),
+  mobileUnpairMac: () => invoke<void>("mobile_unpair_mac"),
+  mobileCheckMacStatus: () =>
+    invoke<import("./types").MobileMacStatus>("mobile_check_mac_status"),
+  mobileListFiles: (path: string = "/") =>
+    invoke<import("./types").LanApiFilesResponse>("mobile_list_files", {
+      path,
+    }),
+  mobileFetchFilePreview: (path: string, maxBytes?: number | null) =>
+    invoke<import("./types").MobileFilePreview>("mobile_fetch_file_preview", {
+      path,
+      maxBytes: maxBytes ?? null,
+    }),
+  mobileDownloadFile: (path: string, filename: string) =>
+    invoke<import("./types").MobileDownloadResult>("mobile_download_file", {
+      path,
+      filename,
+    }),
+  mobileUploadFile: (params: {
+    dir: string;
+    filename: string;
+    filePath?: string | null;
+    contentBase64?: string | null;
+  }) =>
+    invoke<import("./types").LanApiUploadResponse>("mobile_upload_file", {
+      dir: params.dir,
+      filename: params.filename,
+      filePath: params.filePath ?? null,
+      contentBase64: params.contentBase64 ?? null,
+    }),
+  mobileGetNotes: () =>
+    invoke<import("./types").LanNoteItem[]>("mobile_get_notes"),
+  mobileSendNote: (text: string) =>
+    invoke<import("./types").LanNoteItem>("mobile_send_note", { text }),
   pickDirectoryDialog: async (
     defaultPath?: string,
     title: string = "选择局域网共享目录"

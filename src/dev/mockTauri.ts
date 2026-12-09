@@ -22,10 +22,13 @@ import type {
   FeaturedCatalog,
   GmailFetchResult,
   GoogleAccountView,
+  LanApiFileEntry,
+  LanNoteItem,
   LanServerStatus,
   MacTweakKey,
   MacTweaksStatus,
   OpenBoxProfile,
+  PairedMacView,
   ProxyConfig,
   QuarantinedApp,
   SaveGoogleAccountInput,
@@ -86,7 +89,56 @@ const lanStatus: LanServerStatus = {
   request_count: 0,
   recent_logs: [],
   notes: [],
+  paired_devices: [
+    {
+      id: "dev-demo-1",
+      name: "Pixel 9 Pro",
+      platform: "android",
+      paired_at: new Date(Date.now() - 3600_000).toISOString(),
+      last_seen_at: new Date().toISOString(),
+      last_ip: "192.168.1.48",
+      online: true,
+    },
+  ],
 };
+
+let mockPairedMac: PairedMacView | null = null;
+const mockMobileNotes: LanNoteItem[] = [
+  {
+    id: 1,
+    time: "10:15:22",
+    sender: "本机 Mac",
+    text: "https://github.com/starbycove/OpenBox",
+  },
+];
+const mockMobileFiles: LanApiFileEntry[] = [
+  {
+    name: "Documents",
+    path: "/Documents",
+    is_dir: true,
+    kind: "dir",
+    type_label: "目录",
+    mime: null,
+    size: 0,
+    size_text: "—",
+    modified_ms: Date.now() - 120_000,
+    modified_text: "2026-12-09 10:10",
+    preview: null,
+  },
+  {
+    name: "readme.md",
+    path: "/readme.md",
+    is_dir: false,
+    kind: "doc",
+    type_label: "文档",
+    mime: "text/plain; charset=utf-8",
+    size: 128,
+    size_text: "128 B",
+    modified_ms: Date.now() - 60_000,
+    modified_text: "2026-12-09 10:12",
+    preview: "text",
+  },
+];
 
 const DEFAULT_SCREENSHOT_DIR = "/Users/demo/Desktop";
 const MOCK_TRAY_CLOCK_STORAGE_KEY = "openbox-mock-tray-clock-settings-v1";
@@ -395,6 +447,114 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     const snapshot = { ...proxyState };
     void emit("proxy-config-changed", snapshot).catch(() => {});
     return snapshot;
+  },
+  get_app_runtime_platform: () =>
+    new URLSearchParams(window.location.search).get("mode") === "mobile"
+      ? "android"
+      : "macos",
+  create_pairing_session: () => {
+    const pairId = "demoPairId123456";
+    const secret = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    return {
+      pair_id: pairId,
+      host: "192.168.1.20",
+      port: lanStatus.port || 8080,
+      qr_payload: `openbox://pair?v=1&h=192.168.1.20&p=${lanStatus.port || 8080}&i=${pairId}&s=${secret}`,
+      expires_at_ms: Date.now() + 60_000,
+      ttl_seconds: 60,
+    };
+  },
+  list_paired_devices: () => [...lanStatus.paired_devices],
+  revoke_paired_device: (args) => {
+    const id = String(args.deviceId || "");
+    lanStatus.paired_devices = lanStatus.paired_devices.filter((d) => d.id !== id);
+    const snapshot = { ...lanStatus, paired_devices: [...lanStatus.paired_devices] };
+    void emit("lan-server-status-changed", snapshot).catch(() => {});
+    return snapshot;
+  },
+  mobile_get_paired_mac: () => mockPairedMac,
+  mobile_pair_with_mac: (args) => {
+    const now = new Date().toISOString();
+    mockPairedMac = {
+      mac_fingerprint: "mac-demo-fingerprint",
+      mac_name: "Demo MacBook Pro",
+      host: "192.168.1.20",
+      port: 8080,
+      device_id: `dev-${Date.now()}`,
+      device_name: String(args.deviceName || "Android 手机"),
+      paired_at: now,
+      last_connected_at: now,
+    };
+    return mockPairedMac;
+  },
+  mobile_unpair_mac: () => {
+    mockPairedMac = null;
+    return null;
+  },
+  mobile_check_mac_status: () =>
+    mockPairedMac
+      ? {
+          paired: true,
+          reachable: true,
+          revoked: false,
+          mac_name: mockPairedMac.mac_name,
+          mac_fingerprint: mockPairedMac.mac_fingerprint,
+          allow_upload: true,
+          show_hidden: false,
+          root_name: "Downloads",
+          error: null,
+        }
+      : {
+          paired: false,
+          reachable: false,
+          revoked: false,
+          mac_name: null,
+          mac_fingerprint: null,
+          allow_upload: false,
+          show_hidden: false,
+          root_name: null,
+          error: null,
+        },
+  mobile_list_files: (args) => {
+    const p = String(args.path || "/");
+    return {
+      ok: true,
+      path: p,
+      parent_path: p === "/" ? null : "/",
+      allow_upload: true,
+      show_hidden: false,
+      entries: mockMobileFiles,
+    };
+  },
+  mobile_fetch_file_preview: () => ({
+    kind: "text",
+    mime: "text/plain; charset=utf-8",
+    size: 42,
+    truncated: false,
+    data_url: null,
+    text_content: "# OpenBox Android Companion\nPreview demo",
+  }),
+  mobile_download_file: (args) => ({
+    saved_path: `/storage/emulated/0/Download/${String(args.filename || "file")}`,
+    filename: String(args.filename || "file"),
+    size: 128,
+  }),
+  mobile_upload_file: (args) => ({
+    ok: true,
+    filename: String(args.filename || "upload.bin"),
+    path: `/${String(args.filename || "upload.bin")}`,
+    size: 1024,
+  }),
+  mobile_get_notes: () => [...mockMobileNotes],
+  mobile_send_note: (args) => {
+    const item: LanNoteItem = {
+      id: mockMobileNotes.length + 1,
+      time: new Date().toTimeString().slice(0, 8),
+      sender: mockPairedMac?.device_name || "Android 手机",
+      text: String(args.text || ""),
+    };
+    mockMobileNotes.unshift(item);
+    return item;
   },
   get_lan_server_status: () => ({ ...lanStatus }),
   start_lan_server: (args) => {

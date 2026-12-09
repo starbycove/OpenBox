@@ -6,11 +6,33 @@ import "./index.css";
 const TrayPopover = lazy(() =>
   import("./pages/TrayPopover").then((m) => ({ default: m.TrayPopover }))
 );
+const MobileApp = lazy(() =>
+  import("./MobileApp").then((m) => ({ default: m.MobileApp }))
+);
+
+async function detectMobileRuntime(isPreviewMobile: boolean): Promise<boolean> {
+  if (isPreviewMobile) return true;
+  if ("__TAURI_INTERNALS__" in window) {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const platform = await invoke<string>("get_app_runtime_platform");
+      if (platform === "android" || platform === "ios") {
+        return true;
+      }
+    } catch {
+      // Fallback to UA check when running on a mobile webview
+      if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 async function boot() {
-  const isPreviewTray =
-    import.meta.env.DEV &&
-    new URLSearchParams(window.location.search).get("window") === "tray";
+  const params = new URLSearchParams(window.location.search);
+  const isPreviewTray = import.meta.env.DEV && params.get("window") === "tray";
+  const isPreviewMobile = import.meta.env.DEV && params.get("mode") === "mobile";
 
   // Plain-browser `pnpm dev`: fake the Tauri backend so the UI can be previewed.
   if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) {
@@ -18,8 +40,10 @@ async function boot() {
     installTauriMock(isPreviewTray ? "tray" : "main");
   }
 
-  let isTrayWindow = isPreviewTray;
-  if (!isTrayWindow && "__TAURI_INTERNALS__" in window) {
+  const isMobile = await detectMobileRuntime(isPreviewMobile);
+
+  let isTrayWindow = !isMobile && isPreviewTray;
+  if (!isMobile && !isTrayWindow && "__TAURI_INTERNALS__" in window) {
     try {
       const { getCurrentWindow } = await import("@tauri-apps/api/window");
       isTrayWindow = getCurrentWindow().label === "tray";
@@ -34,7 +58,11 @@ async function boot() {
 
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
-      {isTrayWindow ? (
+      {isMobile ? (
+        <Suspense fallback={null}>
+          <MobileApp />
+        </Suspense>
+      ) : isTrayWindow ? (
         <Suspense fallback={null}>
           <TrayPopover />
         </Suspense>

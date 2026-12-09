@@ -10,10 +10,14 @@
     "tauri": "tauri",
     "icon": "tauri icon public/app-icon.png",
     "tauri:build:arm64": "tauri build --target aarch64-apple-darwin",
-    "tauri:build:intel": "tauri build --target x86_64-apple-darwin"
+    "tauri:build:intel": "tauri build --target x86_64-apple-darwin",
+    "tauri:android:init": "tauri android init",
+    "tauri:android:dev": "tauri android dev",
+    "tauri:android:build": "tauri android build --apk"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.5",
+    "@tauri-apps/plugin-barcode-scanner": "^2.5.3",
     "@tauri-apps/plugin-dialog": "^2.6.0",
     "@tauri-apps/plugin-opener": "^2.5.0",
     "class-variance-authority": "^0.7.1",
