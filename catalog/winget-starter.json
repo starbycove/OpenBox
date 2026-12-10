@@ -1,0 +1,108 @@
+{
+  "verified_at": "2026-12-10",
+  "verified_against": "microsoft/winget-pkgs manifest directories",
+  "note": "Mapped from catalog/featured.json starter_pack. A featured id is listed only when microsoft/winget-pkgs has a manifest directory for that PackageIdentifier. Unmapped apps are omitted instead of given a guessed id.",
+  "apps": [
+    {
+      "featured_id": "featured-clash-verge-rev",
+      "winget_id": "ClashVergeRev.ClashVergeRev",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-chrome",
+      "winget_id": "Google.Chrome",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-chatgpt",
+      "winget_id": "OpenAI.ChatGPT",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-antigravity",
+      "winget_id": "Google.Antigravity",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-claude",
+      "winget_id": "Anthropic.Claude",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-yuanbao",
+      "winget_id": "Tencent.Yuanbao",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-workbuddy",
+      "winget_id": "Tencent.WorkBuddy",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-trae",
+      "winget_id": "ByteDance.Trae",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-yuque",
+      "winget_id": "Alibaba.Yuque",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-wechat",
+      "winget_id": "Tencent.WeChat",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-neteasemusic",
+      "winget_id": "NetEase.CloudMusic",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-mailmaster",
+      "winget_id": "NetEase.MailMaster",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-wpsoffice",
+      "winget_id": "Kingsoft.WPSOffice",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-github-desktop",
+      "winget_id": "GitHub.GitHubDesktop",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-sublime-text",
+      "winget_id": "SublimeHQ.SublimeText.4",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-steam",
+      "winget_id": "Valve.Steam",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-epic-games",
+      "winget_id": "EpicGames.EpicGamesLauncher",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-snipaste",
+      "winget_id": "liule.Snipaste",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-jetbrains-toolbox",
+      "winget_id": "JetBrains.Toolbox",
+      "winget_source": "winget"
+    }
+  ],
+  "omitted": [
+    {
+      "featured_id": "featured-openidea",
+      "reason": "microsoft/winget-pkgs 没有 OpenIDEA 的软件包清单"
+    }
+  ]
+}

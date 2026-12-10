@@ -1,3 +1,4 @@
+#[cfg(target_os = "macos")]
 use crate::commands::env::home_dir;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
@@ -88,22 +89,32 @@ pub fn detect_app_signing_mode() -> String {
 }
 
 pub fn get_chrome_picker_default_dir_impl() -> String {
-    let home = home_dir();
-    let candidates = [
-        home.join("Library/Application Support/Google/Chrome"),
-        home.join("Library/Application Support/Google"),
-        home.join("Library/Application Support"),
-        home.join("Library"),
-        home.clone(),
-    ];
-    for cand in candidates {
-        if let Ok(meta) = std::fs::metadata(&cand) {
+    #[cfg(target_os = "macos")]
+    let candidates = {
+        let home = home_dir();
+        vec![
+            home.join("Library/Application Support/Google/Chrome"),
+            home.join("Library/Application Support/Google"),
+            home.join("Library/Application Support"),
+            home.join("Library"),
+            home,
+        ]
+    };
+    #[cfg(target_os = "windows")]
+    let candidates = windows_chrome_picker_candidates();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let candidates: Vec<PathBuf> = Vec::new();
+    for cand in &candidates {
+        if let Ok(meta) = std::fs::metadata(cand) {
             if meta.is_dir() {
                 return cand.to_string_lossy().to_string();
             }
         }
     }
-    home.to_string_lossy().to_string()
+    candidates
+        .first()
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_default()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,7 +128,35 @@ pub struct ChromeProfileInfo {
 }
 
 fn chrome_user_data_dir() -> PathBuf {
-    home_dir().join("Library/Application Support/Google/Chrome")
+    #[cfg(target_os = "macos")]
+    {
+        home_dir().join("Library/Application Support/Google/Chrome")
+    }
+    #[cfg(target_os = "windows")]
+    {
+        local_appdata().join(r"Google\Chrome\User Data")
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        PathBuf::from("chrome")
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn local_appdata() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Users\Default\AppData\Local"))
+}
+
+#[cfg(target_os = "windows")]
+fn windows_chrome_picker_candidates() -> Vec<PathBuf> {
+    let local = local_appdata();
+    vec![
+        local.join(r"Google\Chrome\User Data"),
+        local.join("Google"),
+        local,
+    ]
 }
 
 fn is_safe_profile_dir(dir: &str) -> bool {
@@ -359,13 +398,34 @@ pub fn scan_chrome_profiles_impl() -> Result<Vec<ChromeProfileInfo>, String> {
 }
 
 fn find_chrome_binary() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
     let candidates = [
         PathBuf::from("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
         home_dir().join("Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
     ];
+    #[cfg(target_os = "windows")]
+    let candidates = windows_chrome_binaries();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let candidates: [PathBuf; 0] = [];
     candidates.into_iter().find(|p| p.exists() && p.is_file())
 }
 
+#[cfg(target_os = "windows")]
+fn windows_chrome_binaries() -> [PathBuf; 3] {
+    let program_files = std::env::var_os("ProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+    let program_files_x86 = std::env::var_os("ProgramFiles(x86)")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
+    [
+        program_files.join(r"Google\Chrome\Application\chrome.exe"),
+        program_files_x86.join(r"Google\Chrome\Application\chrome.exe"),
+        local_appdata().join(r"Google\Chrome\Application\chrome.exe"),
+    ]
+}
+
+#[cfg(target_os = "macos")]
 fn is_chrome_running() -> bool {
     Command::new("/usr/bin/pgrep")
         .args(["-x", "Google Chrome"])
@@ -402,21 +462,40 @@ pub fn open_in_chrome_profile_impl(profile_dir: &str, url: &str) -> Result<(), S
 
     let profile_arg = format!("--profile-directory={dir}");
 
-    if !is_chrome_running() {
+    #[cfg(target_os = "windows")]
+    {
+        let Some(bin) = find_chrome_binary() else {
+            return Err("没有找到 Google Chrome。请先安装 Chrome。".to_string());
+        };
+        let mut cmd = Command::new(bin);
+        cmd.arg(&profile_arg).arg(target_url);
+        return spawn_and_reap(&mut cmd, "启动 Google Chrome 失败");
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        if !is_chrome_running() {
+            let mut cmd = Command::new("/usr/bin/open");
+            cmd.args(["-a", "Google Chrome", "--args", &profile_arg, target_url]);
+            return spawn_and_reap(&mut cmd, "无法拉起 Google Chrome");
+        }
+
+        if let Some(bin) = find_chrome_binary() {
+            let mut cmd = Command::new(&bin);
+            cmd.arg(&profile_arg).arg(target_url);
+            return spawn_and_reap(&mut cmd, "启动 Google Chrome 失败");
+        }
+
         let mut cmd = Command::new("/usr/bin/open");
         cmd.args(["-a", "Google Chrome", "--args", &profile_arg, target_url]);
         return spawn_and_reap(&mut cmd, "无法拉起 Google Chrome");
     }
 
-    if let Some(bin) = find_chrome_binary() {
-        let mut cmd = Command::new(&bin);
-        cmd.arg(&profile_arg).arg(target_url);
-        return spawn_and_reap(&mut cmd, "启动 Google Chrome 失败");
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = (profile_arg, target_url);
+        Err("当前平台不能打开 Chrome 个人资料".to_string())
     }
-
-    let mut cmd = Command::new("/usr/bin/open");
-    cmd.args(["-a", "Google Chrome", "--args", &profile_arg, target_url]);
-    spawn_and_reap(&mut cmd, "无法拉起 Google Chrome")
 }
 
 #[cfg(test)]

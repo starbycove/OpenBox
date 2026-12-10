@@ -749,14 +749,17 @@ mod windows_app {
     use tauri::Manager;
 
     /// Desktop shell for the same OpenBox app. macOS keeps `run_macos`; Android
-    /// and iOS keep the companion. This path only registers winget install
-    /// commands so the Windows shell can search and install without pulling in
-    /// Dock, Finder, or Homebrew commands.
+    /// and iOS keep the companion. W2 adds the curated winget list, `winget list`,
+    /// and the Google account center. Dock, Finder, Homebrew, and LAN stay out.
     pub fn run_windows() {
+        use crate::commands::google;
         tauri::Builder::default()
             .plugin(tauri_plugin_opener::init())
             .plugin(tauri_plugin_dialog::init())
             .setup(|app| {
+                if let Ok(data_dir) = app.path().app_data_dir() {
+                    crate::commands::google::storage::set_storage_dir(data_dir);
+                }
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.show();
                     let _ = win.set_focus();
@@ -768,10 +771,26 @@ mod windows_app {
                 winget::get_winget_status,
                 winget::open_app_installer,
                 winget::search_winget_catalog,
+                winget::list_installed_winget,
                 winget::install_app,
                 winget::upgrade_app,
                 winget::uninstall_app,
                 winget::cancel_install_task,
+                google::list_google_accounts,
+                google::sync_google_accounts_from_chrome,
+                google::sync_google_accounts_from_chrome_path,
+                google::get_chrome_picker_default_dir,
+                google::reorder_google_accounts,
+                google::save_google_account,
+                google::delete_google_account,
+                google::scan_chrome_profiles,
+                google::open_in_chrome_profile,
+                google::get_totp_codes,
+                google::test_gmail_imap,
+                google::fetch_gmail_inbox,
+                google::test_calendar_ics,
+                google::fetch_google_calendars,
+                google::get_cached_google_calendars,
             ])
             .run(tauri::generate_context!())
             .expect("error while running OpenBox on Windows");

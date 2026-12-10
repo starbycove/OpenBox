@@ -34,6 +34,8 @@ export const api = {
   openAppInstaller: () => invoke<void>("open_app_installer"),
   searchWingetCatalog: (query: string, limit = 40) =>
     invoke<import("./types").WingetPackage[]>("search_winget_catalog", { query, limit }),
+  listInstalledWinget: () =>
+    invoke<import("./types").WingetInstalledPackage[]>("list_installed_winget"),
 
   searchBrewCatalog: (
     query: string,

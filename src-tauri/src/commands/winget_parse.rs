@@ -23,6 +23,16 @@ pub struct WingetSearchHit {
     pub truncated: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WingetInstalledPackage {
+    pub name: String,
+    pub id: String,
+    pub version: String,
+    pub available: String,
+    pub source: String,
+    pub manageable: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallLine {
     pub stage: &'static str,
@@ -250,6 +260,14 @@ pub fn validate_source_name(source: &str) -> Result<(), String> {
     }
 }
 
+pub fn list_args() -> Vec<String> {
+    vec![
+        "list".into(),
+        "--accept-source-agreements".into(),
+        "--disable-interactivity".into(),
+    ]
+}
+
 pub fn search_args(query: &str, count: usize) -> Vec<String> {
     let count = count.clamp(1, 100);
     vec![
@@ -381,6 +399,98 @@ pub fn parse_search_output(output: &str) -> Result<Vec<WingetSearchHit>, String>
     Ok(hits)
 }
 
+pub fn parse_list_output(output: &str) -> Result<Vec<WingetInstalledPackage>, String> {
+    if output_has_source_failure(output) {
+        return Err(summary_line(output));
+    }
+    let mut rows = Vec::new();
+    let mut header: Option<Vec<&'static str>> = None;
+    for line in normalize_output_lines(output) {
+        if is_separator(&line) {
+            continue;
+        }
+        if let Some(keys) = table_header(&line) {
+            if keys.contains(&"id") {
+                header = Some(keys);
+            }
+            continue;
+        }
+        let Some(ref keys) = header else { continue };
+        if let Some(package) = package_from_list_row(keys, &split_on_multi_space(&line)) {
+            rows.push(package);
+        }
+    }
+    if rows.is_empty() && header.is_none() && !output_means_not_found(output) && !output.trim().is_empty()
+    {
+        let lower = output.to_lowercase();
+        if lower.contains("error") || lower.contains("failed") || output.contains("失败") || output.contains("错误")
+        {
+            return Err(summary_line(output));
+        }
+    }
+    Ok(rows)
+}
+
+fn package_from_list_row(header: &[&str], cells: &[String]) -> Option<WingetInstalledPackage> {
+    if cells.len() < 2 {
+        return None;
+    }
+    let aligned = if cells.len() == header.len() {
+        cells.to_vec()
+    } else if header.contains(&"available")
+        && cells.len() + 1 == header.len()
+        && cells.last().is_some_and(|cell| is_source_name(cell))
+    {
+        let mut expanded = cells.to_vec();
+        let available_at = header.iter().position(|key| *key == "available")?;
+        if available_at <= expanded.len() {
+            expanded.insert(available_at, String::new());
+        }
+        expanded
+    } else {
+        let mut expanded = cells.to_vec();
+        if expanded.last().is_some_and(|cell| is_source_name(cell)) && expanded.len() < header.len() {
+            let source = expanded.pop().unwrap_or_default();
+            while expanded.len() + 1 < header.len() {
+                expanded.push(String::new());
+            }
+            expanded.push(source);
+        } else {
+            while expanded.len() < header.len() {
+                expanded.push(String::new());
+            }
+        }
+        expanded
+    };
+    if aligned.len() < header.len() {
+        return None;
+    }
+    let id = field(header, &aligned, "id");
+    if id.is_empty() || is_separator(&id) {
+        return None;
+    }
+    let name = field(header, &aligned, "name");
+    let manageable = validate_package_id(&id).is_ok();
+    Some(WingetInstalledPackage {
+        name: if name.is_empty() { id.clone() } else { name },
+        id,
+        version: field(header, &aligned, "version"),
+        available: field(header, &aligned, "available"),
+        source: field(header, &aligned, "source"),
+        manageable,
+    })
+}
+
+fn is_source_name(value: &str) -> bool {
+    let value = value.trim();
+    !value.is_empty()
+        && value.len() <= 64
+        && !value.chars().any(|c| c.is_ascii_digit())
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
 fn is_separator(line: &str) -> bool {
     let trimmed = line.trim();
     trimmed.len() >= 8
@@ -399,6 +509,7 @@ fn canonical_header(token: &str) -> Option<&'static str> {
         "Id" | "ID" | "标识" => Some("id"),
         "Version" | "版本" => Some("version"),
         "Source" | "源" => Some("source"),
+        "Available" | "可用" => Some("available"),
         "Argument" | "Arg" | "参数" => Some("argument"),
         "Match" | "匹配" | "Tag" | "标记" => Some("match"),
         _ => None,
@@ -563,5 +674,85 @@ winget   Microsoft.Winget.Source_8wekyb3d8bbwe   https://cdn.winget.microsoft.co
         ));
         assert!(output_means_uac_cancelled("The operation was canceled by the user.", 1223));
         assert_eq!(parse_exit_code_marker("hello\nEXITCODE=5\n"), Some(5));
+    }
+
+    const ENGLISH_LIST: &str = "\
+Name                    Id                          Version    Available  Source\n\
+-------------------------------------------------------------------------------\n\
+Visual Studio Code      Microsoft.VisualStudioCode  1.96.2     1.97.0     winget\n\
+7-Zip                   7zip.7zip                   24.08                 winget\n\
+Old Installer           ARP\\Machine\\X64\\OldApp    1.0.0\n\
+Store App               XP9KHM4BK9FZ7Q              1.2.3                 msstore\n";
+
+    #[test]
+    fn parses_installed_list_and_marks_manageable_ids() {
+        let rows = parse_list_output(ENGLISH_LIST).unwrap();
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].id, "Microsoft.VisualStudioCode");
+        assert_eq!(rows[0].available, "1.97.0");
+        assert_eq!(rows[0].source, "winget");
+        assert!(rows[0].manageable);
+        assert_eq!(rows[1].id, "7zip.7zip");
+        assert_eq!(rows[1].available, "");
+        assert_eq!(rows[1].source, "winget");
+        assert!(rows[1].manageable);
+        assert!(!rows[2].manageable);
+        assert_eq!(rows[3].source, "msstore");
+        assert!(rows[3].manageable);
+
+        let chinese = "\
+名称                    ID                          版本       可用       源\n\
+-------------------------------------------------------------------------------\n\
+Visual Studio Code      Microsoft.VisualStudioCode  1.96.2     1.97.0     winget\n";
+        let zh = parse_list_output(chinese).unwrap();
+        assert_eq!(zh[0].id, "Microsoft.VisualStudioCode");
+        assert_eq!(zh[0].available, "1.97.0");
+        assert!(parse_list_output("No installed package found matching input criteria.\n")
+            .unwrap()
+            .is_empty());
+        let args = list_args().join(" ");
+        assert!(args.starts_with("list "));
+        assert!(!args.to_lowercase().contains("scoop"));
+        assert!(!args.to_lowercase().contains("choco"));
+    }
+
+    #[test]
+    fn starter_winget_map_only_uses_real_starter_ids_and_valid_package_ids() {
+        let map: serde_json::Value =
+            serde_json::from_str(include_str!("../../../catalog/winget-starter.json")).unwrap();
+        let featured: serde_json::Value =
+            serde_json::from_str(include_str!("../../../catalog/featured.json")).unwrap();
+        let starter_ids: std::collections::HashSet<&str> = featured["starter_pack"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|group| group["apps"].as_array().unwrap())
+            .map(|id| id.as_str().unwrap())
+            .collect();
+        let mut mapped = std::collections::HashSet::new();
+        for app in map["apps"].as_array().unwrap() {
+            let featured_id = app["featured_id"].as_str().unwrap();
+            let winget_id = app["winget_id"].as_str().unwrap();
+            assert!(
+                starter_ids.contains(featured_id),
+                "{featured_id} is not in the Mac starter pack"
+            );
+            validate_package_id(winget_id).unwrap();
+            assert_eq!(app["winget_source"].as_str(), Some("winget"));
+            assert!(mapped.insert(featured_id), "duplicate mapping {featured_id}");
+        }
+        let omitted: Vec<&str> = map["omitted"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["featured_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(omitted, vec!["featured-openidea"]);
+        for id in &starter_ids {
+            assert!(
+                mapped.contains(id) || omitted.contains(id),
+                "starter app {id} was neither mapped nor omitted"
+            );
+        }
     }
 }
