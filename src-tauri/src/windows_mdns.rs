@@ -84,7 +84,7 @@ impl Registration {
         let value_bufs: Vec<Vec<u16>> = txt.iter().map(|(_, value)| wide(value)).collect();
         let key_ptrs: Vec<*const u16> = key_bufs.iter().map(|buf| buf.as_ptr()).collect();
         let value_ptrs: Vec<*const u16> = value_bufs.iter().map(|buf| buf.as_ptr()).collect();
-        let mut addresses = local_ipv4_dwords();
+        let addresses = local_ipv4_dwords();
         let address_ptr = if addresses.is_empty() {
             std::ptr::null()
         } else {
