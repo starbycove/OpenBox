@@ -9,9 +9,8 @@ use std::net::Ipv4Addr;
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
-// Only these four dnsapi exports are imported. Enabling the whole
-// `Win32_NetworkManagement_Dns` windows-sys module would raw-dylib every DNS
-// API, and a missing export makes the process fail to start.
+// Resolve the four dnsapi exports at runtime. A static import makes the
+// process fail to start when the host DLL does not export one of them.
 
 #[repr(C)]
 struct DNS_SERVICE_INSTANCE {
@@ -31,29 +30,64 @@ struct DNS_SERVICE_REGISTER_REQUEST {
     unicast_enabled: i32,
 }
 
-#[link(name = "dnsapi.dll", kind = "raw-dylib", modifiers = "+verbatim")]
+type ConstructInstance = unsafe extern "system" fn(
+    *const u16,
+    *const u16,
+    *const u32,
+    *const c_void,
+    u16,
+    u16,
+    u16,
+    u32,
+    *const *const u16,
+    *const *const u16,
+) -> *mut DNS_SERVICE_INSTANCE;
+type RegisterService = unsafe extern "system" fn(*const DNS_SERVICE_REGISTER_REQUEST, *mut c_void) -> u32;
+type FreeInstance = unsafe extern "system" fn(*const DNS_SERVICE_INSTANCE);
+
+struct DnsApi {
+    construct: ConstructInstance,
+    register: RegisterService,
+    deregister: RegisterService,
+    free: FreeInstance,
+}
+
+#[link(name = "kernel32.dll", kind = "raw-dylib", modifiers = "+verbatim")]
 extern "system" {
-    fn DnsServiceConstructInstance(
-        service_name: *const u16,
-        host_name: *const u16,
-        ip4: *const u32,
-        ip6: *const c_void,
-        port: u16,
-        priority: u16,
-        weight: u16,
-        property_count: u32,
-        keys: *const *const u16,
-        values: *const *const u16,
-    ) -> *mut DNS_SERVICE_INSTANCE;
-    fn DnsServiceDeRegister(
-        request: *const DNS_SERVICE_REGISTER_REQUEST,
-        cancel: *mut c_void,
-    ) -> u32;
-    fn DnsServiceFreeInstance(instance: *const DNS_SERVICE_INSTANCE);
-    fn DnsServiceRegister(
-        request: *const DNS_SERVICE_REGISTER_REQUEST,
-        cancel: *mut c_void,
-    ) -> u32;
+    fn LoadLibraryW(name: *const u16) -> *mut c_void;
+    fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+}
+
+fn dns_api() -> Result<&'static DnsApi, String> {
+    static API: std::sync::OnceLock<Result<DnsApi, String>> = std::sync::OnceLock::new();
+    match API.get_or_init(load_dns_api) {
+        Ok(api) => Ok(api),
+        Err(err) => Err(err.clone()),
+    }
+}
+
+fn load_dns_api() -> Result<DnsApi, String> {
+    let module = unsafe { LoadLibraryW(wide("dnsapi.dll").as_ptr()) };
+    if module.is_null() {
+        return Err("无法加载 dnsapi.dll".to_string());
+    }
+    // Keep the DLL loaded for the process lifetime. The function pointers stay valid.
+    Ok(DnsApi {
+        construct: load_proc(module, "DnsServiceConstructInstance")?,
+        register: load_proc(module, "DnsServiceRegister")?,
+        deregister: load_proc(module, "DnsServiceDeRegister")?,
+        free: load_proc(module, "DnsServiceFreeInstance")?,
+    })
+}
+
+fn load_proc<T>(module: *mut c_void, name: &str) -> Result<T, String> {
+    let mut symbol = name.as_bytes().to_vec();
+    symbol.push(0);
+    let ptr = unsafe { GetProcAddress(module, symbol.as_ptr()) };
+    if ptr.is_null() {
+        return Err(format!("dnsapi.dll 没有 {name}"));
+    }
+    Ok(unsafe { std::mem::transmute_copy(&ptr) })
 }
 
 const DNS_REQUEST_PENDING: u32 = 9506;
@@ -133,8 +167,9 @@ impl Registration {
             addresses.as_ptr()
         };
 
+        let api = dns_api()?;
         let instance = unsafe {
-            DnsServiceConstructInstance(
+            (api.construct)(
                 service_w.as_ptr(),
                 host_w.as_ptr(),
                 address_ptr,
@@ -169,16 +204,16 @@ impl Registration {
             credentials: std::ptr::null_mut(),
             unicast_enabled: 0,
         };
-        let rc = unsafe { DnsServiceRegister(&request, std::ptr::null_mut()) };
+        let rc = unsafe { (api.register)(&request, std::ptr::null_mut()) };
         let _ = &mut request;
         if rc != 0 && rc != DNS_REQUEST_PENDING {
-            unsafe { DnsServiceFreeInstance(instance) };
+            unsafe { (api.free)(instance) };
             return Err(format!("注册局域网服务广播失败（{rc}）"));
         }
         match flag.wait_timeout(Duration::from_secs(3)) {
             Some(0) => {}
             Some(code) => {
-                unsafe { DnsServiceFreeInstance(instance) };
+                unsafe { (api.free)(instance) };
                 return Err(format!("局域网服务广播失败（{code}）"));
             }
             None => {
@@ -204,15 +239,18 @@ impl Registration {
             credentials: std::ptr::null_mut(),
             unicast_enabled: 0,
         };
-        let rc = unsafe { DnsServiceDeRegister(&request, std::ptr::null_mut()) };
+        let Ok(api) = dns_api() else {
+            return;
+        };
+        let rc = unsafe { (api.deregister)(&request, std::ptr::null_mut()) };
         if rc == 0 || rc == DNS_REQUEST_PENDING {
             if flag.wait_timeout(Duration::from_secs(2)).is_some() {
-                unsafe { DnsServiceFreeInstance(instance) };
+                unsafe { (api.free)(instance) };
             } else {
                 std::mem::forget(flag);
             }
         } else {
-            unsafe { DnsServiceFreeInstance(instance) };
+            unsafe { (api.free)(instance) };
         }
     }
 }
