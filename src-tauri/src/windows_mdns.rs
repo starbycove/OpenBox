@@ -9,10 +9,52 @@ use std::net::Ipv4Addr;
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
-use windows_sys::Win32::NetworkManagement::Dns::{
-    DnsServiceConstructInstance, DnsServiceDeRegister, DnsServiceFreeInstance, DnsServiceRegister,
-    DNS_SERVICE_INSTANCE, DNS_SERVICE_REGISTER_REQUEST,
-};
+// Only these four dnsapi exports are imported. Enabling the whole
+// `Win32_NetworkManagement_Dns` windows-sys module would raw-dylib every DNS
+// API, and a missing export makes the process fail to start.
+
+#[repr(C)]
+struct DNS_SERVICE_INSTANCE {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+struct DNS_SERVICE_REGISTER_REQUEST {
+    version: u32,
+    interface_index: u32,
+    service_instance: *mut DNS_SERVICE_INSTANCE,
+    register_complete: Option<
+        unsafe extern "system" fn(u32, *const c_void, *const DNS_SERVICE_INSTANCE),
+    >,
+    query_context: *mut c_void,
+    credentials: *mut c_void,
+    unicast_enabled: i32,
+}
+
+#[link(name = "dnsapi.dll", kind = "raw-dylib", modifiers = "+verbatim")]
+extern "system" {
+    fn DnsServiceConstructInstance(
+        service_name: *const u16,
+        host_name: *const u16,
+        ip4: *const u32,
+        ip6: *const c_void,
+        port: u16,
+        priority: u16,
+        weight: u16,
+        property_count: u32,
+        keys: *const *const u16,
+        values: *const *const u16,
+    ) -> *mut DNS_SERVICE_INSTANCE;
+    fn DnsServiceDeRegister(
+        request: *const DNS_SERVICE_REGISTER_REQUEST,
+        cancel: *mut c_void,
+    ) -> u32;
+    fn DnsServiceFreeInstance(instance: *const DNS_SERVICE_INSTANCE);
+    fn DnsServiceRegister(
+        request: *const DNS_SERVICE_REGISTER_REQUEST,
+        cancel: *mut c_void,
+    ) -> u32;
+}
 
 const DNS_REQUEST_PENDING: u32 = 9506;
 
@@ -119,13 +161,13 @@ impl Registration {
 
         let flag = Box::new(WaitFlag::new());
         let mut request = DNS_SERVICE_REGISTER_REQUEST {
-            Version: 1,
-            InterfaceIndex: 0,
-            pServiceInstance: instance,
-            pRegisterCompletionCallback: Some(on_dns_complete),
-            pQueryContext: &*flag as *const WaitFlag as *mut c_void,
-            hCredentials: std::ptr::null_mut(),
-            unicastEnabled: 0,
+            version: 1,
+            interface_index: 0,
+            service_instance: instance,
+            register_complete: Some(on_dns_complete),
+            query_context: &*flag as *const WaitFlag as *mut c_void,
+            credentials: std::ptr::null_mut(),
+            unicast_enabled: 0,
         };
         let rc = unsafe { DnsServiceRegister(&request, std::ptr::null_mut()) };
         let _ = &mut request;
@@ -154,13 +196,13 @@ impl Registration {
         }
         let flag = Box::new(WaitFlag::new());
         let request = DNS_SERVICE_REGISTER_REQUEST {
-            Version: 1,
-            InterfaceIndex: 0,
-            pServiceInstance: instance,
-            pRegisterCompletionCallback: Some(on_dns_complete),
-            pQueryContext: &*flag as *const WaitFlag as *mut c_void,
-            hCredentials: std::ptr::null_mut(),
-            unicastEnabled: 0,
+            version: 1,
+            interface_index: 0,
+            service_instance: instance,
+            register_complete: Some(on_dns_complete),
+            query_context: &*flag as *const WaitFlag as *mut c_void,
+            credentials: std::ptr::null_mut(),
+            unicast_enabled: 0,
         };
         let rc = unsafe { DnsServiceDeRegister(&request, std::ptr::null_mut()) };
         if rc == 0 || rc == DNS_REQUEST_PENDING {

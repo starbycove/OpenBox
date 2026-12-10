@@ -41,9 +41,7 @@ url = "2"
 tauri = { version = "2", features = ["tray-icon"] }
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
-    "Win32_NetworkManagement_Dns",
     "Win32_Security_Credentials",
-    "Win32_System_Registry",
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

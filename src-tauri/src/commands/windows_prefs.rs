@@ -68,15 +68,48 @@ fn save_prefs(prefs: &WindowsPrefs) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 mod autostart {
-    use windows_sys::Win32::System::Registry::{
-        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
-        HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ,
-    };
+    use std::ffi::c_void;
+
+    // Import only the registry calls this module uses. The windows-sys registry
+    // feature would raw-dylib every registry API and can stop the process from starting.
+    const HKEY_CURRENT_USER: *mut c_void = -2147483647i32 as usize as *mut c_void;
+    const KEY_QUERY_VALUE: u32 = 1;
+    const KEY_SET_VALUE: u32 = 2;
+    const REG_SZ: u32 = 1;
+
+    #[link(name = "advapi32.dll", kind = "raw-dylib", modifiers = "+verbatim")]
+    extern "system" {
+        fn RegCloseKey(key: *mut c_void) -> u32;
+        fn RegDeleteValueW(key: *mut c_void, name: *const u16) -> u32;
+        fn RegOpenKeyExW(
+            key: *mut c_void,
+            subkey: *const u16,
+            options: u32,
+            sam: u32,
+            result: *mut *mut c_void,
+        ) -> u32;
+        fn RegQueryValueExW(
+            key: *mut c_void,
+            name: *const u16,
+            reserved: *const u32,
+            kind: *mut u32,
+            data: *mut u8,
+            bytes: *mut u32,
+        ) -> u32;
+        fn RegSetValueExW(
+            key: *mut c_void,
+            name: *const u16,
+            reserved: u32,
+            kind: u32,
+            data: *const u8,
+            bytes: u32,
+        ) -> u32;
+    }
 
     const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     const RUN_VALUE: &str = "OpenBox";
 
-    struct RunKey(HKEY);
+    struct RunKey(*mut c_void);
 
     impl Drop for RunKey {
         fn drop(&mut self) {
