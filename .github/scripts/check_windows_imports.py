@@ -138,6 +138,8 @@ def missing_symbols(exe, kernel32):
     print(f"  {len(imported)} import groups")
     for dll, symbols in imported:
         print(f"  {dll}: {len(symbols)} symbols")
+        if len(symbols) <= 20 and not dll.lower().startswith("api-ms-win-crt"):
+            print("    " + ", ".join(symbols))
         loaded = kernel32.LoadLibraryW(dll.removesuffix(" (delay)"))
         if not loaded:
             missing.append(f"{dll}: could not load ({ctypes.get_last_error()})")
@@ -155,6 +157,16 @@ def main():
         raise SystemExit(f"no openbox_lib test exe under {root}")
     exe = max(exes, key=lambda path: path.stat().st_mtime)
     print(f"checking {exe}")
+    data = exe.read_bytes()
+    pe_off = u32(data, 0x3C)
+    characteristics = u16(data, pe_off + 4 + 18)
+    opt = pe_off + 24
+    entry = u32(data, opt + 16)
+    subsystem = u16(data, opt + 68)
+    print(
+        f"characteristics={characteristics:#x} dll={bool(characteristics & 0x2000)} "
+        f"entry={entry:#x} subsystem={subsystem}"
+    )
     kernel32 = load_checker()
     targets = [exe]
     targets.extend(sorted(exe.parent.glob("*.dll")))
