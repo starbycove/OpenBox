@@ -152,6 +152,7 @@ export default function App() {
   const [googleUnreadCount, setGoogleUnreadCount] = useState(0);
   const [runtimePlatform, setRuntimePlatform] = useState<string | null>(null);
   const [wingetStatus, setWingetStatus] = useState<WingetStatus | null>(null);
+  const [windowsConcurrency, setWindowsConcurrency] = useState<number | null>(null);
   const [wingetLoading, setWingetLoading] = useState(false);
 
   const profileRef = useRef<OpenBoxProfile | null>(null);
@@ -165,6 +166,8 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const platformRef = useRef<string | null>(null);
   platformRef.current = runtimePlatform;
+  const windowsConcurrencyRef = useRef<number | null>(null);
+  windowsConcurrencyRef.current = windowsConcurrency;
   const isWindows = runtimePlatform === "windows";
 
   const showToast = useCallback((notice: Omit<ToastNotice, "id">) => {
@@ -278,10 +281,20 @@ export default function App() {
       .listGoogleAccounts()
       .then((accs) => setGoogleAccountCount(accs.length))
       .catch(() => {});
+    api.getProxyConfig().then(setProxyConfig).catch(() => {});
+    api.getLanServerStatus().then(setLanServerStatus).catch(() => {});
+    api
+      .getInstallConcurrency()
+      .then((value) => setWindowsConcurrency(clampConcurrency(value)))
+      .catch(() => setWindowsConcurrency(MAX_INSTALL_CONCURRENCY));
   }, [runtimePlatform, refreshWinget]);
 
   useEffect(() => {
-    if (runtimePlatform === "windows" && !WINDOWS_NAV_ORDER.includes(activeTab)) {
+    if (
+      runtimePlatform === "windows" &&
+      activeTab !== "settings" &&
+      !WINDOWS_NAV_ORDER.includes(activeTab)
+    ) {
       setActiveTab("discover");
     }
   }, [runtimePlatform, activeTab]);
@@ -417,6 +430,11 @@ export default function App() {
       void emit("tray-task-summary", trayTaskSummaryRef.current).catch(() => {});
     });
 
+    const unlistenConcurrency = listen<number>("install-concurrency-changed", (event) => {
+      if (platformRef.current !== "windows") return;
+      setWindowsConcurrency(clampConcurrency(event.payload));
+    });
+
     return () => {
       unlistenProgress.then((fn) => fn());
       unlistenEnv.then((fn) => fn());
@@ -428,6 +446,7 @@ export default function App() {
       unlistenLanStatus.then((fn) => fn());
       unlistenTheme.then((fn) => fn());
       unlistenTaskReq.then((fn) => fn());
+      unlistenConcurrency.then((fn) => fn());
     };
   }, [refreshEnv]);
 
@@ -442,7 +461,10 @@ export default function App() {
   }, []);
 
   const getInstallConcurrency = useCallback(
-    () => clampConcurrency(profileRef.current?.install_concurrency),
+    () =>
+      platformRef.current === "windows"
+        ? clampConcurrency(windowsConcurrencyRef.current)
+        : clampConcurrency(profileRef.current?.install_concurrency),
     []
   );
 
@@ -713,6 +735,18 @@ export default function App() {
   const handleChangeInstallConcurrency = useCallback(
     async (value: number) => {
       const clamped = clampConcurrency(value);
+      if (platformRef.current === "windows") {
+        try {
+          const saved = await api.setInstallConcurrency(clamped);
+          const next = clampConcurrency(saved);
+          windowsConcurrencyRef.current = next;
+          setWindowsConcurrency(next);
+        } catch (e) {
+          console.error("setInstallConcurrency failed:", e);
+        }
+        drainTaskQueue();
+        return;
+      }
       const current = profileRef.current;
       if (!current) return;
       const next: OpenBoxProfile = {
@@ -838,7 +872,7 @@ export default function App() {
         }
         return;
       }
-      if (key === "," && platformRef.current !== "windows") {
+      if (key === ",") {
         e.preventDefault();
         setCommandOpen(false);
         setActiveTab("settings");
@@ -897,7 +931,9 @@ export default function App() {
     void emit("tray-task-summary", trayTaskSummary).catch(() => {});
   }, [trayTaskSummary]);
 
-  const installConcurrency = clampConcurrency(profile?.install_concurrency);
+  const installConcurrency = isWindows
+    ? clampConcurrency(windowsConcurrency)
+    : clampConcurrency(profile?.install_concurrency);
 
   const manageableLocalApps = useMemo(
     () =>
@@ -947,7 +983,7 @@ export default function App() {
           navGroups={isWindows ? WINDOWS_NAV_GROUPS : undefined}
           shortcutMod={isWindows ? "Ctrl" : "⌘"}
           shortcutOrder={isWindows ? WINDOWS_NAV_ORDER : undefined}
-          showSettings={!isWindows}
+          showSettings
           reserveTrafficLightSpace={!isWindows}
         />
 
@@ -994,6 +1030,37 @@ export default function App() {
               status={wingetStatus}
               loading={wingetLoading}
               onRefresh={() => void refreshWinget()}
+            />
+          )}
+          {isWindows && activeTab === "proxy" && (
+            <ProxyPage
+              proxyConfig={proxyConfig}
+              onProxyChange={setProxyConfig}
+              platform="windows"
+            />
+          )}
+          {isWindows && activeTab === "lan_server" && (
+            <LanServerPage
+              status={lanServerStatus}
+              onStatusChange={setLanServerStatus}
+              platform="windows"
+            />
+          )}
+          {isWindows && activeTab === "settings" && (
+            <SettingsPage
+              platform="windows"
+              env={env}
+              profile={profile}
+              updateInfo={updateInfo}
+              selfUpdateState={selfUpdateState}
+              selfUpdating={selfUpdating}
+              onSelfUpdate={handleSelfUpdate}
+              theme={theme}
+              onChangeTheme={setTheme}
+              installConcurrency={installConcurrency}
+              onChangeInstallConcurrency={handleChangeInstallConcurrency}
+              onCheckUpdate={checkUpdate}
+              onProfileUpdated={() => {}}
             />
           )}
           {isWindows && activeTab === "queue" && (

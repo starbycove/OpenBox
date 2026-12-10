@@ -4,10 +4,10 @@
 //! 普通安装先不提权；winget 报告需要管理员时，再弹出 Windows UAC。
 
 use super::winget_parse::{
-    classify_install_line, normalize_output_lines, output_has_source_failure, output_means_already_present,
-    output_means_not_found, output_means_uac_cancelled, output_needs_elevation, package_args, parse_exit_code_marker,
-    list_args, parse_list_output, parse_search_output, parse_source_list, parse_winget_version, search_args, summary_line, APP_INSTALLER_STORE_URI,
-    APP_INSTALLER_WEB_URL,
+    append_in_app_proxy_args, classify_install_line, normalize_output_lines, output_has_source_failure,
+    output_means_already_present, output_means_not_found, output_means_uac_cancelled, output_needs_elevation,
+    package_args, parse_exit_code_marker, list_args, parse_list_output, parse_search_output, parse_source_list,
+    parse_winget_version, search_args, summary_line, APP_INSTALLER_STORE_URI, APP_INSTALLER_WEB_URL,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -205,6 +205,60 @@ fn missing_winget_status() -> WingetStatus {
     }
 }
 
+fn in_app_download_args(args: Vec<String>) -> Vec<String> {
+    append_in_app_proxy_args(args, crate::commands::proxy::active_proxy_url().as_deref())
+}
+
+fn proxy_process_preamble() -> String {
+    if let Some(url) = crate::commands::proxy::active_proxy_url() {
+        let quoted = shell_quote(&url);
+        format!(
+            "$env:http_proxy = {quoted}\r\n\
+             $env:https_proxy = {quoted}\r\n\
+             $env:HTTP_PROXY = {quoted}\r\n\
+             $env:HTTPS_PROXY = {quoted}\r\n\
+             $env:all_proxy = {quoted}\r\n\
+             $env:ALL_PROXY = {quoted}\r\n"
+        )
+    } else {
+        "$env:http_proxy = $null\r\n\
+         $env:https_proxy = $null\r\n\
+         $env:HTTP_PROXY = $null\r\n\
+         $env:HTTPS_PROXY = $null\r\n\
+         $env:all_proxy = $null\r\n\
+         $env:ALL_PROXY = $null\r\n"
+            .to_string()
+    }
+}
+
+fn without_proxy_flag(args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut skip_value = false;
+    for arg in args {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if arg == "--proxy" {
+            skip_value = true;
+            continue;
+        }
+        out.push(arg.clone());
+    }
+    out
+}
+
+fn output_rejects_proxy_flag(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let mentions_flag = lower.contains("--proxy") || text.contains("proxy");
+    let unrecognized = lower.contains("unrecognized")
+        || lower.contains("unexpected")
+        || lower.contains("unknown option")
+        || text.contains("无法识别")
+        || text.contains("未知");
+    mentions_flag && unrecognized
+}
+
 async fn run_capturing(winget: &Path, args: &[String], timeout: Duration) -> Result<Captured, String> {
     let mut command = Command::new(winget);
     command
@@ -215,6 +269,7 @@ async fn run_capturing(winget: &Path, args: &[String], timeout: Duration) -> Res
         .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW)
         .env("NO_COLOR", "1");
+    crate::commands::proxy::apply_proxy_env(&mut command);
     let child = command
         .spawn()
         .map_err(|err| format!("无法启动 winget：{err}"))?;
@@ -347,6 +402,7 @@ async fn run_streaming(
         .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW)
         .env("NO_COLOR", "1");
+    crate::commands::proxy::apply_proxy_env(&mut command);
     let mut child = command
         .spawn()
         .map_err(|err| format!("无法启动 winget：{err}"))?;
@@ -420,11 +476,13 @@ fn write_elevated_script(dir: &Path, winget: &Path, args: &[String], log_path: &
         .join(", ");
     let body = format!(
         "$ErrorActionPreference = 'Continue'\r\n\
+         {proxy_env}\
          $winget = {winget}\r\n\
          $log = {log}\r\n\
          $argsList = @({arg_list})\r\n\
          & $winget @argsList *>&1 | Out-File -FilePath $log -Encoding utf8\r\n\
          \"EXITCODE=$LASTEXITCODE\" | Out-File -FilePath $log -Append -Encoding utf8\r\n",
+        proxy_env = proxy_process_preamble(),
         winget = shell_quote(&winget.display().to_string()),
         log = shell_quote(&log_path.display().to_string()),
     );
@@ -596,7 +654,10 @@ async fn run_package_verb(
     let guard = TaskGuard::register(&task_id);
     let ctrl = &guard.ctrl;
     let (package_id, source) = resolve_package(&item)?;
-    let args = package_args(verb, &package_id, source.as_deref())?;
+    let mut args = package_args(verb, &package_id, source.as_deref())?;
+    if verb != "uninstall" {
+        args = in_app_download_args(args);
+    }
     let winget = find_winget_path().ok_or_else(|| {
         finish_error(
             &app,
@@ -606,10 +667,33 @@ async fn run_package_verb(
         )
     })?;
 
+    if verb != "uninstall" {
+        let channel = format!(
+            "应用内下载通道：{}。只作用于这一次 winget，不修改 Windows 系统代理。",
+            crate::commands::proxy::describe_active_proxy()
+        );
+        emit_progress(&app, &task_id, &item.id, "start", channel, Some(6), false, false, false);
+    }
     let rendered = format!("$ winget {}", args.join(" "));
     emit_progress(&app, &task_id, &item.id, "start", rendered, Some(8), false, false, false);
 
-    let captured = run_streaming(&winget, &args, &app, &task_id, &item.id, ctrl).await?;
+    let mut captured = run_streaming(&winget, &args, &app, &task_id, &item.id, ctrl).await?;
+    if verb != "uninstall" && output_rejects_proxy_flag(&captured.text) {
+        let fallback = without_proxy_flag(&args);
+        emit_progress(
+            &app,
+            &task_id,
+            &item.id,
+            "start",
+            "当前 winget 不认识 --proxy，这次改为直连下载。没有修改 Windows 系统代理。",
+            Some(8),
+            false,
+            false,
+            false,
+        );
+        captured = run_streaming(&winget, &fallback, &app, &task_id, &item.id, ctrl).await?;
+        args = fallback;
+    }
     if ctrl.is_cancelled() {
         return Err(finish_error(&app, &task_id, &item.id, "已手动终止"));
     }
@@ -697,12 +781,12 @@ pub async fn get_winget_status() -> Result<WingetStatus, String> {
 
     let source_out = run_capturing(
         &path,
-        &[
+        &in_app_download_args(vec![
             "source".into(),
             "list".into(),
             "--accept-source-agreements".into(),
             "--disable-interactivity".into(),
-        ],
+        ]),
         Duration::from_secs(40),
     )
     .await;
@@ -732,6 +816,7 @@ pub async fn get_winget_status() -> Result<WingetStatus, String> {
             let mut args = search_args("winget", 1);
             args.push("--source".into());
             args.push(source_name);
+            let args = in_app_download_args(args);
             match run_capturing(&path, &args, Duration::from_secs(40)).await {
                 Ok(captured) => {
                     let opened = !output_has_source_failure(&captured.text)
@@ -796,7 +881,12 @@ pub async fn search_winget_catalog(
     }
     let winget = find_winget_path().ok_or_else(|| "没有找到 winget。请先安装 App Installer。".to_string())?;
     let count = limit.unwrap_or(40).clamp(1, 100);
-    let captured = run_capturing(&winget, &search_args(query, count), Duration::from_secs(45)).await?;
+    let captured = run_capturing(
+        &winget,
+        &in_app_download_args(search_args(query, count)),
+        Duration::from_secs(45),
+    )
+    .await?;
     if output_has_source_failure(&captured.text) {
         return Err(summary_line(&captured.text));
     }

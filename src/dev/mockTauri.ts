@@ -76,6 +76,9 @@ const proxyState: ProxyConfig = {
   url: "http://127.0.0.1:7897",
 };
 
+let mockAutostartEnabled = false;
+let mockInstallConcurrency = 5;
+
 const lanStatus: LanServerStatus = {
   running: false,
   root_dir: "/Users/demo/Downloads",
@@ -1118,7 +1121,19 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     return Boolean(mockTrayBubbleSettings.bubbleSoundEnabled);
   },
   quit_app: () => null,
-  get_autostart_enabled: () => false,
+  get_autostart_enabled: () => mockAutostartEnabled,
+  set_autostart_enabled: (args) => {
+    mockAutostartEnabled = Boolean(args.enabled);
+    return mockAutostartEnabled;
+  },
+  get_install_concurrency: () => mockInstallConcurrency,
+  set_install_concurrency: (args) => {
+    const raw = Number(args.value);
+    mockInstallConcurrency = Number.isFinite(raw)
+      ? Math.min(5, Math.max(1, Math.round(raw)))
+      : 5;
+    return mockInstallConcurrency;
+  },
   scan_google_drives: () => [],
   scan_chrome_profiles: () => [...mockChromeProfiles],
   discover_lan_proxies: () => [],

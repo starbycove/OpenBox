@@ -8,6 +8,10 @@ mod models;
 mod tray_bubbles;
 #[cfg(target_os = "macos")]
 mod tray_clock;
+#[cfg(target_os = "windows")]
+mod windows_mdns;
+#[cfg(any(target_os = "windows", test))]
+mod windows_tray_geom;
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use commands::{google, mobile_client, proxy};
@@ -745,29 +749,232 @@ mod macos_app {
 
 #[cfg(target_os = "windows")]
 mod windows_app {
-    use crate::commands::{mobile_client, winget};
-    use tauri::Manager;
+    use crate::commands::{google, lan_server, mobile_client, proxy, windows_prefs, winget};
+    use crate::windows_tray_geom::{compute_windows_tray_popover_position, TrayRect};
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+    use tauri::{
+        menu::{Menu, MenuItem, PredefinedMenuItem},
+        tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+        Emitter, Manager, PhysicalPosition, WebviewWindow, WindowEvent,
+    };
 
-    /// Desktop shell for the same OpenBox app. macOS keeps `run_macos`; Android
-    /// and iOS keep the companion. W2 adds the curated winget list, `winget list`,
-    /// and the Google account center. Dock, Finder, Homebrew, and LAN stay out.
+    const TRAY_POPOVER_WIDTH: f64 = 380.0;
+    const TRAY_POPOVER_HEIGHT: f64 = 560.0;
+
+    static LAST_TRAY_BLUR_AT: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+
+    fn tray_blur_slot() -> &'static Mutex<Option<Instant>> {
+        LAST_TRAY_BLUR_AT.get_or_init(|| Mutex::new(None))
+    }
+
+    fn show_main_window(app: &tauri::AppHandle) {
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    }
+
+    fn position_tray_window(win: &WebviewWindow, click_pos: PhysicalPosition<f64>, rect: tauri::Rect) {
+        let monitor = win
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| win.primary_monitor().ok().flatten());
+        let scale = monitor
+            .as_ref()
+            .map(|item| item.scale_factor())
+            .filter(|scale| *scale > 0.0)
+            .unwrap_or(1.0);
+        let click_logical = click_pos.to_logical::<f64>(scale);
+        let icon_pos = rect.position.to_logical::<f64>(scale);
+        let icon_size = rect.size.to_logical::<f64>(scale);
+        let work_area = monitor.map(|item| {
+            let work_pos = item.work_area().position.to_logical::<f64>(scale);
+            let work_size = item.work_area().size.to_logical::<f64>(scale);
+            TrayRect {
+                x: work_pos.x,
+                y: work_pos.y,
+                width: work_size.width,
+                height: work_size.height,
+            }
+        });
+        let (x, y) = compute_windows_tray_popover_position(
+            (click_logical.x, click_logical.y),
+            TrayRect {
+                x: icon_pos.x,
+                y: icon_pos.y,
+                width: icon_size.width,
+                height: icon_size.height,
+            },
+            (TRAY_POPOVER_WIDTH, TRAY_POPOVER_HEIGHT),
+            work_area,
+        );
+        let _ = win.set_position(tauri::LogicalPosition::new(x, y));
+    }
+
+    fn toggle_tray_popover(app: &tauri::AppHandle, click_pos: PhysicalPosition<f64>, rect: tauri::Rect) {
+        let Some(win) = app.get_webview_window("tray") else {
+            show_main_window(app);
+            return;
+        };
+        if win.is_visible().unwrap_or(false) {
+            let _ = win.hide();
+            return;
+        }
+        if let Ok(mut guard) = tray_blur_slot().lock() {
+            if let Some(blur_at) = *guard {
+                if blur_at.elapsed() < Duration::from_millis(280) {
+                    *guard = None;
+                    return;
+                }
+            }
+            *guard = None;
+        }
+        position_tray_window(&win, click_pos, rect);
+        let _ = win.show();
+        let _ = win.set_focus();
+        let _ = app.emit_to("tray", "tray-popover-opened", ());
+    }
+
+    #[tauri::command]
+    fn open_main_window(app: tauri::AppHandle) {
+        show_main_window(&app);
+    }
+
+    #[tauri::command]
+    fn open_main_window_tab(app: tauri::AppHandle, tab: Option<String>) {
+        if let Some(tray_win) = app.get_webview_window("tray") {
+            let _ = tray_win.hide();
+        }
+        show_main_window(&app);
+        if let Some(target_tab) = tab {
+            let _ = app.emit_to("main", "navigate-to-tab", target_tab);
+        }
+    }
+
+    #[tauri::command]
+    fn hide_tray_popover(app: tauri::AppHandle) {
+        if let Some(tray_win) = app.get_webview_window("tray") {
+            let _ = tray_win.hide();
+        }
+    }
+
+    #[tauri::command]
+    fn quit_app(app: tauri::AppHandle) {
+        lan_server::shutdown_if_running();
+        app.exit(0);
+    }
+
+    /// Same OpenBox desktop shell. W3 adds in-app LAN acceleration, the LAN file
+    /// service, the tray quick panel, and the Windows settings those panels use.
+    /// Dock, Finder, Gatekeeper, and scroll direction stay on macOS.
     pub fn run_windows() {
-        use crate::commands::google;
         tauri::Builder::default()
             .plugin(tauri_plugin_opener::init())
             .plugin(tauri_plugin_dialog::init())
             .setup(|app| {
                 if let Ok(data_dir) = app.path().app_data_dir() {
-                    crate::commands::google::storage::set_storage_dir(data_dir);
+                    let _ = std::fs::create_dir_all(&data_dir);
+                    google::storage::set_storage_dir(data_dir.clone());
+                    proxy::set_proxy_data_dir(data_dir.clone());
+                    lan_server::set_lan_data_dir(data_dir.clone());
+                    windows_prefs::set_prefs_dir(data_dir);
                 }
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.show();
                     let _ = win.set_focus();
                 }
+
+                let tray_win = tauri::WebviewWindowBuilder::new(
+                    app,
+                    "tray",
+                    tauri::WebviewUrl::App("index.html".into()),
+                )
+                .title("OpenBox 快捷面板")
+                .inner_size(TRAY_POPOVER_WIDTH, TRAY_POPOVER_HEIGHT)
+                .resizable(false)
+                .decorations(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(false)
+                .focused(false)
+                .build()?;
+
+                let _ = tray_win;
+
+                let open_item = MenuItem::with_id(app, "open", "打开主窗口", true, None::<&str>)?;
+                let sep = PredefinedMenuItem::separator(app)?;
+                let quit_item = MenuItem::with_id(app, "quit", "退出 OpenBox", true, None::<&str>)?;
+                let menu = Menu::with_items(app, &[&open_item, &sep, &quit_item])?;
+                let mut builder = TrayIconBuilder::with_id("openbox-tray")
+                    .tooltip("OpenBox")
+                    .menu(&menu)
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(|app, event| match event.id.as_ref() {
+                        "open" => {
+                            if let Some(tray_win) = app.get_webview_window("tray") {
+                                let _ = tray_win.hide();
+                            }
+                            show_main_window(app);
+                        }
+                        "quit" => {
+                            lan_server::shutdown_if_running();
+                            app.exit(0);
+                        }
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click {
+                            position,
+                            rect,
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            toggle_tray_popover(tray.app_handle(), position, rect);
+                        }
+                    });
+                if let Some(icon) = app.default_window_icon() {
+                    builder = builder.icon(icon.clone());
+                }
+                builder.build(app)?;
                 Ok(())
             })
+            .on_window_event(|window, event| match window.label() {
+                "main" => {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        let _ = window.hide();
+                        api.prevent_close();
+                    }
+                }
+                "tray" => match event {
+                    WindowEvent::Focused(false) => {
+                        let _ = window.hide();
+                        if let Ok(mut guard) = tray_blur_slot().lock() {
+                            *guard = Some(Instant::now());
+                        }
+                    }
+                    WindowEvent::CloseRequested { api, .. } => {
+                        let _ = window.hide();
+                        api.prevent_close();
+                    }
+                    _ => {}
+                },
+                _ => {}
+            })
             .invoke_handler(tauri::generate_handler![
+                open_main_window,
+                open_main_window_tab,
+                hide_tray_popover,
+                quit_app,
                 mobile_client::get_app_runtime_platform,
+                windows_prefs::get_autostart_enabled,
+                windows_prefs::set_autostart_enabled,
+                windows_prefs::get_install_concurrency,
+                windows_prefs::set_install_concurrency,
                 winget::get_winget_status,
                 winget::open_app_installer,
                 winget::search_winget_catalog,
@@ -776,6 +983,22 @@ mod windows_app {
                 winget::upgrade_app,
                 winget::uninstall_app,
                 winget::cancel_install_task,
+                proxy::get_proxy_config,
+                proxy::set_proxy_config,
+                proxy::test_proxy,
+                proxy::discover_lan_proxies,
+                lan_server::get_lan_server_status,
+                lan_server::start_lan_server,
+                lan_server::stop_lan_server,
+                lan_server::update_lan_server_config,
+                lan_server::clear_lan_server_logs,
+                lan_server::add_lan_note,
+                lan_server::clear_lan_notes,
+                lan_server::open_folder_in_finder,
+                lan_server::create_pairing_session,
+                lan_server::create_account_sync_session,
+                lan_server::list_paired_devices,
+                lan_server::revoke_paired_device,
                 google::list_google_accounts,
                 google::sync_google_accounts_from_chrome,
                 google::sync_google_accounts_from_chrome_path,
@@ -792,8 +1015,13 @@ mod windows_app {
                 google::fetch_google_calendars,
                 google::get_cached_google_calendars,
             ])
-            .run(tauri::generate_context!())
-            .expect("error while running OpenBox on Windows");
+            .build(tauri::generate_context!())
+            .expect("error while building OpenBox on Windows")
+            .run(|_app, event| {
+                if let tauri::RunEvent::Exit = event {
+                    lan_server::shutdown_if_running();
+                }
+            });
     }
 }
 

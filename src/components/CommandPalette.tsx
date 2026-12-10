@@ -295,8 +295,11 @@ export function CommandPalette({
             "nav-starter",
             "nav-discover",
             "nav-apps",
+            "nav-proxy",
+            "nav-lan",
             "nav-google",
             "nav-env",
+            "nav-settings",
             "nav-queue",
             "act-theme-light",
             "act-theme-dark",
@@ -311,8 +314,17 @@ export function CommandPalette({
       if (item.id === "nav-apps") {
         return { ...item, label: "已安装", subtitle: "用 winget list 查看、升级或卸载" };
       }
+      if (item.id === "nav-proxy") {
+        return { ...item, subtitle: "只给应用内的 winget 下载加速，不改 Windows 系统代理" };
+      }
+      if (item.id === "nav-lan") {
+        return { ...item, subtitle: "在这台 Windows 上启动局域网传文件" };
+      }
       if (item.id === "nav-google") {
         return { ...item, subtitle: "Chrome 配置、2FA、Gmail 验证码和日历" };
+      }
+      if (item.id === "nav-settings") {
+        return { ...item, subtitle: "登录自启、主题和安装并发" };
       }
       if (item.id === "nav-env") return { ...item, subtitle: "检测 winget、版本和软件源" };
       if (item.id === "nav-queue") return { ...item, subtitle: "查看安装进度、失败和重试" };

@@ -92,7 +92,7 @@ export function Sidebar({
 
   const settingsActive = activeTab === "settings";
   const settingsLabel = navLabel("settings");
-  const settingsShortcut = navShortcut("settings");
+  const settingsShortcut = navShortcut("settings", shortcutMod);
 
   const queueButton = onOpenActivity ? (
     <QueueButton

@@ -2,21 +2,23 @@
 use crate::commands::env::home_dir;
 use serde::{Deserialize, Serialize};
 #[cfg(target_os = "macos")]
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use std::collections::HashSet;
 use std::net::Ipv4Addr;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::net::SocketAddr;
 use std::path::PathBuf;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::sync::Arc;
 use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use tokio::net::TcpStream;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use tokio::process::Command;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use tokio::sync::Semaphore;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -144,9 +146,10 @@ pub fn describe_active_proxy() -> String {
     format!("{kind} {url}")
 }
 
-#[cfg(target_os = "macos")]
-/// Injects proxy environment variables into any child process (brew, curl, git, bash).
-/// Explicitly clears proxy env vars in direct mode so stale shell env cannot hijack traffic.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+/// Injects proxy environment variables into a child process OpenBox itself starts.
+/// Direct mode clears those variables so a parent shell cannot leak a proxy into the child.
+/// This never writes the operating system's global proxy settings.
 pub fn apply_proxy_env(cmd: &mut Command) {
     if let Some(url) = active_proxy_url() {
         cmd.env("http_proxy", &url)
@@ -178,7 +181,6 @@ pub fn build_http_client(timeout: Duration) -> Result<reqwest::Client, reqwest::
     builder.build()
 }
 
-#[cfg(target_os = "macos")]
 fn port_hint(port: u16) -> &'static str {
     match port {
         1082 | 7890 | 7897 | 6152 => "局域网加速节点",
@@ -370,7 +372,7 @@ pub(crate) async fn detect_local_lan_ipv4s() -> Vec<Ipv4Addr> {
     ips
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn send_udp_arp_pass(subnets: Vec<[u8; 3]>, own_ips: HashSet<Ipv4Addr>) {
     if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
         let _ = sock.set_nonblocking(true);
@@ -386,9 +388,9 @@ fn send_udp_arp_pass(subnets: Vec<[u8; 3]>, own_ips: HashSet<Ipv4Addr>) {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 /// Sends a lightweight 1-byte UDP packet to each host in the local /24 subnet(s)
-/// using a single socket (1 FD) so the macOS kernel resolves ARP for all live devices.
+/// using a single socket so the kernel resolves neighbors for live devices.
 async fn warm_arp_table(local_ips: &[Ipv4Addr]) {
     let mut subnets: Vec<[u8; 3]> = Vec::new();
     let mut own_ips: HashSet<Ipv4Addr> = HashSet::new();
@@ -566,7 +568,14 @@ pub async fn discover_lan_proxies() -> Result<Vec<DiscoveredProxy>, String> {
         }
     }
 
-    // Phase 1: Concurrent TCP connect probe with safe FD concurrency (avoids macOS GUI 256 NOFILE limit)
+    Ok(verify_discovered_candidates(candidate_targets).await)
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+async fn verify_discovered_candidates(
+    candidate_targets: Vec<(String, u16, &'static str, Option<String>)>,
+) -> Vec<DiscoveredProxy> {
+    // Concurrent TCP connect probe. The permit cap stays well under a GUI process fd limit.
     let sem = Arc::new(Semaphore::new(48));
     let mut tcp_handles = Vec::with_capacity(candidate_targets.len());
     for (host, port, source, forced_proto) in candidate_targets {
@@ -591,13 +600,12 @@ pub async fn discover_lan_proxies() -> Result<Vec<DiscoveredProxy>, String> {
     }
 
     let mut open_ports = Vec::new();
-    for h in tcp_handles {
-        if let Ok(Some(item)) = h.await {
+    for handle in tcp_handles {
+        if let Ok(Some(item)) = handle.await {
             open_ports.push(item);
         }
     }
 
-    // Phase 2: Verify each open port is a real forwarding HTTP or SOCKS5 proxy
     let verify_sem = Arc::new(Semaphore::new(16));
     let mut verify_handles = Vec::with_capacity(open_ports.len());
     for (host, port, source, forced_proto) in open_ports {
@@ -635,12 +643,215 @@ pub async fn discover_lan_proxies() -> Result<Vec<DiscoveredProxy>, String> {
     }
 
     let mut verified = Vec::new();
-    for h in verify_handles {
-        if let Ok(Some(proxy)) = h.await {
+    for handle in verify_handles {
+        if let Ok(Some(proxy)) = handle.await {
             verified.push(proxy);
         }
     }
+    verified.sort_by_key(|proxy| proxy.latency_ms);
+    verified
+}
 
-    verified.sort_by_key(|p| p.latency_ms);
-    Ok(verified)
+/// IPv4 addresses from `ipconfig` text. Skips loopback and link-local.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn parse_ipconfig_ipv4(text: &str) -> Vec<Ipv4Addr> {
+    let mut ips = Vec::new();
+    let mut seen = HashSet::new();
+    for line in text.lines() {
+        let lower = line.to_ascii_lowercase();
+        let looks_like_v4 = lower.contains("ipv4")
+            || lower.contains("ip address")
+            || lower.contains("ip 地址")
+            || lower.contains("ipv4 地址");
+        if !looks_like_v4 {
+            continue;
+        }
+        if let Some(ip) = last_ipv4_in_line(line) {
+            if !ip.is_loopback() && !ip.is_link_local() && ip.is_private() && seen.insert(ip) {
+                ips.push(ip);
+            }
+        }
+    }
+    ips
+}
+
+/// Neighbors from `arp -a` text, excluding this machine, broadcast, and multicast.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn parse_windows_arp(text: &str, own_ips: &HashSet<Ipv4Addr>) -> Vec<Ipv4Addr> {
+    let mut ips = Vec::new();
+    let mut seen = HashSet::new();
+    for line in text.lines() {
+        let lower = line.to_ascii_lowercase();
+        if lower.contains("invalid") || lower.contains("incomplete") {
+            continue;
+        }
+        let Some(ip) = first_ipv4_in_line(line) else {
+            continue;
+        };
+        let oct = ip.octets();
+        if own_ips.contains(&ip)
+            || ip.is_loopback()
+            || ip.is_link_local()
+            || ip.is_multicast()
+            || ip.is_broadcast()
+            || oct[3] == 0
+            || oct[3] == 255
+            || !seen.insert(ip)
+        {
+            continue;
+        }
+        ips.push(ip);
+    }
+    ips
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn first_ipv4_in_line(line: &str) -> Option<Ipv4Addr> {
+    line.split_whitespace().find_map(|part| {
+        part.trim_matches(|c: char| c == ',' || c == ')' || c == '(')
+            .parse::<Ipv4Addr>()
+            .ok()
+    })
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn last_ipv4_in_line(line: &str) -> Option<Ipv4Addr> {
+    line.split_whitespace().rev().find_map(|part| {
+        part.trim_matches(|c: char| c == ',' || c == ')' || c == '(')
+            .parse::<Ipv4Addr>()
+            .ok()
+    })
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) async fn detect_local_lan_ipv4s() -> Vec<Ipv4Addr> {
+    let Ok(output) = Command::new("ipconfig").output().await else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    parse_ipconfig_ipv4(&text)
+}
+
+#[cfg(target_os = "windows")]
+async fn read_arp_neighbors(own_ips: &HashSet<Ipv4Addr>) -> Vec<Ipv4Addr> {
+    let Ok(output) = Command::new("arp").arg("-a").output().await else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    parse_windows_arp(&text, own_ips)
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub async fn discover_lan_proxies() -> Result<Vec<DiscoveredProxy>, String> {
+    // Probe local and LAN listeners only. Do not read or write the Windows
+    // system proxy (WinINET, WinHTTP, or the Internet Settings registry).
+    let mut candidate_targets: Vec<(String, u16, &'static str, Option<String>)> = Vec::new();
+    let mut seen_pair: HashSet<(String, u16)> = HashSet::new();
+
+    let local_ports: [u16; 10] = [7890, 7897, 1082, 6152, 1087, 8888, 8889, 10809, 10808, 1080];
+    for port in local_ports {
+        let host = "127.0.0.1".to_string();
+        if seen_pair.insert((host.clone(), port)) {
+            candidate_targets.push((host, port, "local", None));
+        }
+    }
+
+    let local_ips = detect_local_lan_ipv4s().await;
+    let local_ip_set: HashSet<Ipv4Addr> = local_ips.iter().copied().collect();
+    warm_arp_table(&local_ips).await;
+
+    let arp_ports: [u16; 11] = [1082, 7890, 7897, 6152, 8888, 8889, 1087, 10809, 10808, 9090, 1080];
+    let arp_neighbors = read_arp_neighbors(&local_ip_set).await;
+    for ip in &arp_neighbors {
+        let host = ip.to_string();
+        for port in arp_ports {
+            if seen_pair.insert((host.clone(), port)) {
+                candidate_targets.push((host.clone(), port, "lan", None));
+            }
+        }
+    }
+
+    if arp_neighbors.is_empty() {
+        if let Some(&my_ip) = local_ips.first() {
+            let oct = my_ip.octets();
+            let scan_ports: [u16; 5] = [1082, 7890, 7897, 6152, 8888];
+            for last in 1u8..=254u8 {
+                if last == oct[3] {
+                    continue;
+                }
+                let ip = Ipv4Addr::new(oct[0], oct[1], oct[2], last);
+                let host = ip.to_string();
+                for port in scan_ports {
+                    if seen_pair.insert((host.clone(), port)) {
+                        candidate_targets.push((host.clone(), port, "lan", None));
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(verify_discovered_candidates(candidate_targets).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn parses_english_and_chinese_ipconfig() {
+        let english = "\
+Wireless LAN adapter Wi-Fi:\n\
+\n\
+   IPv4 Address. . . . . . . . . . . : 192.168.1.23\n\
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n\
+Ethernet adapter Ethernet:\n\
+\n\
+   Autoconfiguration IPv4 Address. . : 169.254.10.20\n\
+";
+        assert_eq!(
+            parse_ipconfig_ipv4(english),
+            vec!["192.168.1.23".parse::<Ipv4Addr>().unwrap()]
+        );
+
+        let chinese = "\
+无线局域网适配器 WLAN:\n\
+\n\
+   IPv4 地址 . . . . . . . . . . . . : 10.0.0.8\n\
+";
+        assert_eq!(
+            parse_ipconfig_ipv4(chinese),
+            vec!["10.0.0.8".parse::<Ipv4Addr>().unwrap()]
+        );
+    }
+
+    #[test]
+    fn parses_windows_arp_neighbors() {
+        let text = "\
+Interface: 192.168.1.23 --- 0xc\n\
+  Internet Address      Physical Address      Type\n\
+  192.168.1.1           00-11-22-33-44-55     dynamic\n\
+  192.168.1.23          aa-bb-cc-dd-ee-ff     dynamic\n\
+  192.168.1.255         ff-ff-ff-ff-ff-ff     static\n\
+  224.0.0.22            01-00-5e-00-00-16     static\n\
+  192.168.1.50          00-00-00-00-00-00     invalid\n\
+  10.0.0.9              10-00-00-00-00-01     dynamic\n\
+";
+        let own = HashSet::from(["192.168.1.23".parse().unwrap()]);
+        let neighbors = parse_windows_arp(text, &own);
+        assert_eq!(
+            neighbors,
+            vec![
+                "192.168.1.1".parse::<Ipv4Addr>().unwrap(),
+                "10.0.0.9".parse::<Ipv4Addr>().unwrap(),
+            ]
+        );
+    }
 }

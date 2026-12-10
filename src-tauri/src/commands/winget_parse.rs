@@ -281,6 +281,17 @@ pub fn search_args(query: &str, count: usize) -> Vec<String> {
     ]
 }
 
+/// Appends winget's per-execution `--proxy` when OpenBox has an in-app proxy.
+/// An empty value adds nothing, including `--no-proxy`, so a disabled OpenBox
+/// proxy does not override the Windows system proxy and does not write it.
+pub fn append_in_app_proxy_args(mut args: Vec<String>, proxy_url: Option<&str>) -> Vec<String> {
+    if let Some(url) = proxy_url.map(str::trim).filter(|value| !value.is_empty()) {
+        args.push("--proxy".into());
+        args.push(url.to_string());
+    }
+    args
+}
+
 pub fn package_args(verb: &str, id: &str, source: Option<&str>) -> Result<Vec<String>, String> {
     validate_package_id(id)?;
     let mut args = vec![
@@ -663,6 +674,20 @@ winget   Microsoft.Winget.Source_8wekyb3d8bbwe   https://cdn.winget.microsoft.co
         assert!(!lower.contains("choco"));
         assert!(validate_package_id("Git.Git…").is_err());
         assert!(package_args("install", "Git Git", None).is_err());
+    }
+
+    #[test]
+    fn in_app_proxy_flag_is_per_execution_and_absent_when_direct() {
+        let base = package_args("install", "Git.Git", None).unwrap();
+        let direct = append_in_app_proxy_args(base.clone(), None);
+        assert!(!direct.iter().any(|arg| arg == "--proxy" || arg == "--no-proxy"));
+
+        let proxied = append_in_app_proxy_args(base, Some("http://192.168.1.8:7890"));
+        assert_eq!(
+            proxied[proxied.len() - 2..],
+            ["--proxy".to_string(), "http://192.168.1.8:7890".to_string()]
+        );
+        assert!(!proxied.iter().any(|arg| arg == "--no-proxy"));
     }
 
     #[test]

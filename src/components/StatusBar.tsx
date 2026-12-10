@@ -97,6 +97,36 @@ export function StatusBar({
             >
               安装队列
             </button>
+            {proxyConfig?.enabled && proxyConfig.url && (
+              <>
+                <span className="opacity-35">·</span>
+                <button
+                  type="button"
+                  onClick={() => onSelectTab("proxy")}
+                  title={`应用内下载加速：${proxyConfig.url}`}
+                  className="flex items-center gap-1 text-emerald-600 hover:underline dark:text-emerald-400 cursor-pointer"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  <span className="max-w-[140px] truncate">
+                    加速 {proxyConfig.url.replace(/^https?:\/\/|^socks5:\/\//, "")}
+                  </span>
+                </button>
+              </>
+            )}
+            {lanServerStatus?.running && (
+              <>
+                <span className="opacity-35">·</span>
+                <button
+                  type="button"
+                  onClick={() => onSelectTab("lan_server")}
+                  title={`局域网服务运行中：${lanServerStatus.primary_url || `:${lanServerStatus.port}`}`}
+                  className="flex items-center gap-1 text-emerald-600 hover:underline dark:text-emerald-400 cursor-pointer"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  <span>服务 :{lanServerStatus.port}</span>
+                </button>
+              </>
+            )}
           </>
         ) : (
         <>

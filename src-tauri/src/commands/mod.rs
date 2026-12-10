@@ -8,7 +8,7 @@ pub mod google;
 #[cfg(target_os = "macos")]
 pub mod installer;
 pub mod lan_protocol;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod lan_server;
 pub mod mobile_client;
 #[cfg(target_os = "macos")]
@@ -20,3 +20,6 @@ pub mod tweaks;
 pub mod winget;
 #[cfg(any(target_os = "windows", test))]
 pub mod winget_parse;
+#[cfg(any(target_os = "windows", test))]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub mod windows_prefs;

@@ -1,4 +1,3 @@
-use crate::commands::env::home_dir;
 use crate::commands::google::storage::{
     export_vault_snapshot, AccountSecret, GoogleAccountRecord,
 };
@@ -645,26 +644,53 @@ impl PairingState {
 }
 
 fn detect_mac_computer_name() -> String {
-    if let Ok(out) = std::process::Command::new("/usr/sbin/scutil")
-        .args(["--get", "ComputerName"])
-        .output()
+    // The wire field stays `mac_name` and new fingerprints stay `mac-…` so the
+    // Android companion protocol does not change on Windows.
+    #[cfg(target_os = "macos")]
     {
-        if out.status.success() {
-            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if !s.is_empty() {
-                return s;
+        if let Ok(out) = std::process::Command::new("/usr/sbin/scutil")
+            .args(["--get", "ComputerName"])
+            .output()
+        {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !s.is_empty() {
+                    return s;
+                }
             }
         }
-    }
-    if let Ok(out) = std::process::Command::new("/bin/hostname").arg("-s").output() {
-        if out.status.success() {
-            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if !s.is_empty() {
-                return s;
+        if let Ok(out) = std::process::Command::new("/bin/hostname").arg("-s").output() {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !s.is_empty() {
+                    return s;
+                }
             }
         }
+        return "OpenBox Mac".to_string();
     }
-    "OpenBox Mac".to_string()
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(name) = std::env::var("COMPUTERNAME") {
+            let name = name.trim();
+            if !name.is_empty() {
+                return name.to_string();
+            }
+        }
+        if let Ok(out) = std::process::Command::new("hostname").output() {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !s.is_empty() {
+                    return s;
+                }
+            }
+        }
+        return "OpenBox".to_string();
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        "OpenBox".to_string()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -695,7 +721,10 @@ pub struct LanServerStatus {
 /// cleanly sends mDNS goodbye packets to unregister the service on stop/exit.
 struct MdnsBroadcaster {
     instance_name: String,
+    #[cfg(target_os = "macos")]
     child: Option<std::process::Child>,
+    #[cfg(target_os = "windows")]
+    registration: Option<crate::windows_mdns::Registration>,
 }
 
 fn build_dns_sd_register_args(
@@ -721,31 +750,59 @@ fn build_dns_sd_register_args(
 impl MdnsBroadcaster {
     fn start(device_fingerprint: &str, mac_name: &str, port: u16) -> Result<Self, String> {
         let (instance_name, args) = build_dns_sd_register_args(device_fingerprint, mac_name, port);
-        let child = std::process::Command::new("/usr/bin/dns-sd")
-            .args(&args)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|e| format!("启动 mDNS 广播 (/usr/bin/dns-sd) 失败: {e}"))?;
-        Ok(Self {
-            instance_name,
-            child: Some(child),
-        })
+        #[cfg(target_os = "macos")]
+        {
+            let child = std::process::Command::new("/usr/bin/dns-sd")
+                .args(&args)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("启动 mDNS 广播 (/usr/bin/dns-sd) 失败: {e}"))?;
+            return Ok(Self {
+                instance_name,
+                child: Some(child),
+            });
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let txt = build_mdns_txt_records(device_fingerprint, mac_name, port);
+            let registration = crate::windows_mdns::Registration::start(
+                &instance_name,
+                mac_name,
+                port,
+                &txt,
+            )?;
+            let _ = args;
+            return Ok(Self {
+                instance_name,
+                registration: Some(registration),
+            });
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let _ = args;
+            Err("当前系统不能启动局域网广播".to_string())
+        }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "macos"))]
     fn is_alive(&mut self) -> bool {
         match self.child.as_mut() {
-            Some(c) => matches!(c.try_wait(), Ok(None)),
+            Some(child) => matches!(child.try_wait(), Ok(None)),
             None => false,
         }
     }
 
     fn stop(&mut self) {
+        #[cfg(target_os = "macos")]
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
+        }
+        #[cfg(target_os = "windows")]
+        if let Some(mut registration) = self.registration.take() {
+            registration.stop();
         }
     }
 }
@@ -827,9 +884,29 @@ impl ServerRuntime {
 
 static SERVER_STATE: OnceLock<Arc<RwLock<ServerRuntime>>> = OnceLock::new();
 static PAIRING_STATE: OnceLock<Arc<RwLock<PairingState>>> = OnceLock::new();
+static LAN_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn set_lan_data_dir(dir: PathBuf) {
+    let _ = LAN_DATA_DIR.set(dir);
+}
 
 fn app_support_dir() -> PathBuf {
-    home_dir().join("Library/Application Support/com.starbycove.openbox")
+    if let Some(dir) = LAN_DATA_DIR.get() {
+        return dir.clone();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return crate::commands::env::home_dir()
+            .join("Library/Application Support/com.starbycove.openbox");
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("com.starbycove.openbox")
+    }
 }
 
 fn config_path() -> PathBuf {
@@ -1367,15 +1444,33 @@ pub async fn open_folder_in_finder(path: String) -> Result<(), String> {
     if trimmed.is_empty() {
         return Err("目录路径为空".to_string());
     }
-    let status = tokio::process::Command::new("/usr/bin/open")
-        .arg(trimmed)
-        .status()
-        .await
-        .map_err(|e| format!("无法打开访达: {e}"))?;
-    if !status.success() {
-        return Err("打开访达失败，请检查目录是否存在".to_string());
+    #[cfg(target_os = "macos")]
+    {
+        let status = tokio::process::Command::new("/usr/bin/open")
+            .arg(trimmed)
+            .status()
+            .await
+            .map_err(|e| format!("无法打开访达: {e}"))?;
+        if !status.success() {
+            return Err("打开访达失败，请检查目录是否存在".to_string());
+        }
+        return Ok(());
     }
-    Ok(())
+    #[cfg(target_os = "windows")]
+    {
+        tokio::process::Command::new("explorer.exe")
+            .arg(trimmed)
+            .status()
+            .await
+            .map_err(|e| format!("无法打开资源管理器: {e}"))?;
+        // explorer.exe often returns a non-zero code after showing the folder.
+        return Ok(());
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = trimmed;
+        Err("当前系统不能打开共享目录".to_string())
+    }
 }
 
 /// Gracefully stops the server on app exit if running.
@@ -3963,11 +4058,13 @@ mod tests {
             assert!(!lower.contains("secret"), "mDNS arg must not leak secret: {arg}");
         }
 
-        // Start and cleanly stop real dns-sd advertiser on macOS
-        let mut broadcaster =
-            MdnsBroadcaster::start(fp, mac_name, 18888).expect("spawn /usr/bin/dns-sd");
-        assert!(broadcaster.is_alive());
-        broadcaster.stop();
-        assert!(!broadcaster.is_alive());
+        #[cfg(target_os = "macos")]
+        {
+            let mut broadcaster =
+                MdnsBroadcaster::start(fp, mac_name, 18888).expect("spawn /usr/bin/dns-sd");
+            assert!(broadcaster.is_alive());
+            broadcaster.stop();
+            assert!(!broadcaster.is_alive());
+        }
     }
 }

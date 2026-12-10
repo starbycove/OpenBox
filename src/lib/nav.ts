@@ -79,7 +79,7 @@ export const NAV_GROUPS: NavGroup[] = [
 /** Flat nav order; the nine primary items map to ⌘1…⌘9. */
 export const NAV_ORDER: NavTab[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
 
-/** Windows W2 shell: curated winget list, installed apps, and Google accounts. */
+/** Windows shell: winget software center, LAN, and the shared settings footer. */
 export const WINDOWS_NAV_GROUPS: NavGroup[] = [
   {
     id: "account",
@@ -95,6 +95,14 @@ export const WINDOWS_NAV_GROUPS: NavGroup[] = [
       { id: "apps", label: "已安装", icon: Package },
       { id: "queue", label: NAV_LABELS.queue, icon: ListOrdered },
       { id: "env", label: NAV_LABELS.env, icon: Cpu },
+    ],
+  },
+  {
+    id: "lan",
+    label: "局域网",
+    items: [
+      { id: "proxy", label: NAV_LABELS.proxy, icon: Zap },
+      { id: "lan_server", label: NAV_LABELS.lan_server, icon: QrCode },
     ],
   },
 ];
