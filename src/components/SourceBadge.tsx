@@ -2,11 +2,12 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { AppItem, FeaturedApp, LocalAppCandidate } from "@/types";
 
-export type AppSourceKind = "brew" | "github" | "direct";
+export type AppSourceKind = "brew" | "github" | "direct" | "winget";
 
 export function resolveAppSource(
   app: Pick<AppItem | FeaturedApp, "kind" | "brew_casks" | "brew_formula" | "github_repo">
 ): AppSourceKind {
+  if (app.kind === "winget") return "winget";
   if (
     app.kind === "cask" ||
     app.kind === "formula" ||
@@ -59,6 +60,11 @@ const SOURCE_META: Record<
     label: "官网下载",
     title: "通过官网直接下载安装",
     variant: "secondary",
+  },
+  winget: {
+    label: "winget",
+    title: "由 Windows 程序包管理器 winget 安装",
+    variant: "info",
   },
 };
 

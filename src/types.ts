@@ -15,13 +15,40 @@ export interface AppItem {
   name: string;
   group: string;
   description?: string | null;
-  kind: "cask" | "formula" | "github" | "direct" | "system" | string;
+  kind: "cask" | "formula" | "github" | "direct" | "system" | "winget" | string;
   brew_casks: string[];
   brew_formula?: string | null;
   github_repo?: string | null;
   website?: string | null;
   dock_apps: string[];
   icon_url?: string | null;
+  winget_id?: string | null;
+  winget_source?: string | null;
+}
+
+export interface WingetSourceInfo {
+  name: string;
+  id: string;
+  argument: string;
+}
+
+export interface WingetStatus {
+  installed: boolean;
+  path: string | null;
+  version: string | null;
+  sources_available: boolean;
+  sources: WingetSourceInfo[];
+  source_error: string | null;
+  app_installer_store_url: string;
+  guidance: string | null;
+}
+
+export interface WingetPackage {
+  id: string;
+  name: string;
+  version: string;
+  source: string;
+  truncated: boolean;
 }
 
 export interface InstalledInfo {

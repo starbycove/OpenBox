@@ -16,3 +16,7 @@ pub mod profile;
 pub mod proxy;
 #[cfg(target_os = "macos")]
 pub mod tweaks;
+#[cfg(target_os = "windows")]
+pub mod winget;
+#[cfg(any(target_os = "windows", test))]
+pub mod winget_parse;

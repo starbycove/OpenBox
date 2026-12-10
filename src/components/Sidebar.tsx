@@ -12,7 +12,7 @@ import {
 import { api } from "@/api";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
-import { NAV_GROUPS, navLabel, navShortcut } from "@/lib/nav";
+import { NAV_GROUPS, NAV_ORDER, type NavGroup, navLabel, navShortcut } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import type {
   EnvStatus,
@@ -46,6 +46,11 @@ interface SidebarProps {
   onOpenActivity?: () => void;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
+  navGroups?: NavGroup[];
+  shortcutMod?: string;
+  shortcutOrder?: readonly NavTab[];
+  showSettings?: boolean;
+  reserveTrafficLightSpace?: boolean;
 }
 
 export function Sidebar({
@@ -68,6 +73,11 @@ export function Sidebar({
   onOpenActivity,
   collapsed = false,
   onToggleCollapsed,
+  navGroups = NAV_GROUPS,
+  shortcutMod = "⌘",
+  shortcutOrder = NAV_ORDER,
+  showSettings = true,
+  reserveTrafficLightSpace = true,
 }: SidebarProps) {
   const badgeFor = (id: NavTab): { text?: string; tone: "muted" | "accent" | "live" } | null => {
     if (id === "proxy" && proxyConfig?.enabled && proxyConfig.url) return { tone: "live" };
@@ -88,6 +98,7 @@ export function Sidebar({
     <QueueButton
       count={activeTaskCount}
       progress={activeTaskProgress}
+      shortcutMod={shortcutMod}
       onClick={onOpenActivity}
     />
   ) : null;
@@ -99,8 +110,9 @@ export function Sidebar({
         collapsed ? "w-[76px]" : "w-[236px]"
       )}
     >
-      {/* Title-bar strip: room for the macOS traffic lights, drags the window. */}
-      <div data-tauri-drag-region className="h-[38px] shrink-0" />
+      {reserveTrafficLightSpace && (
+        <div data-tauri-drag-region className="h-[38px] shrink-0" />
+      )}
 
       {/* Brand bar: logo + name, theme toggle on the right column */}
       {collapsed ? (
@@ -146,7 +158,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            title="搜索与快速跳转 (⌘K)"
+            title={`搜索与快速跳转 (${shortcutMod}K)`}
             className={cn(
               "group flex h-8 w-full items-center rounded-lg border border-sidebar-border bg-card/70 text-[12.5px] text-muted-foreground shadow-soft transition-colors hover:bg-card hover:text-foreground cursor-pointer",
               collapsed ? "justify-center px-0" : "gap-2.5 px-[9px]"
@@ -157,7 +169,7 @@ export function Sidebar({
               <>
                 <span className="flex-1 text-left">搜索或跳转…</span>
                 <kbd className="rounded-[5px] border border-border bg-muted px-1.5 font-sans text-[10px] font-medium text-muted-foreground">
-                  ⌘K
+                  {shortcutMod}K
                 </kbd>
               </>
             )}
@@ -167,7 +179,7 @@ export function Sidebar({
 
       {/* Navigation */}
       <nav className="flex-1 space-y-4 overflow-x-hidden overflow-y-auto px-3 pb-3">
-        {NAV_GROUPS.map((group, groupIdx) => (
+        {navGroups.map((group, groupIdx) => (
           <div key={group.id}>
             {collapsed ? (
               groupIdx > 0 ? (
@@ -183,7 +195,7 @@ export function Sidebar({
                 const Icon = item.icon;
                 const active = activeTab === item.id;
                 const badge = badgeFor(item.id);
-                const shortcut = navShortcut(item.id);
+                const shortcut = navShortcut(item.id, shortcutMod, shortcutOrder);
                 return (
                   <li key={item.id}>
                     <button
@@ -283,6 +295,7 @@ export function Sidebar({
           collapsed ? "flex-col items-center gap-1.5 px-3" : "items-center gap-1 pr-[15px] pl-3"
         )}
       >
+        {showSettings && (
         <button
           type="button"
           onClick={() => onSelectTab("settings")}
@@ -320,12 +333,13 @@ export function Sidebar({
             </>
           )}
         </button>
+        )}
 
         {onToggleCollapsed && (
           <button
             type="button"
             onClick={onToggleCollapsed}
-            title={collapsed ? "展开侧栏 (⌘B)" : "收起侧栏 (⌘B)"}
+            title={collapsed ? `展开侧栏 (${shortcutMod}B)` : `收起侧栏 (${shortcutMod}B)`}
             aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground cursor-pointer"
           >
@@ -361,16 +375,18 @@ function NavBadge({ text, tone }: { text?: string; tone: "muted" | "accent" | "l
 function QueueButton({
   count,
   progress,
+  shortcutMod,
   onClick,
 }: {
   count: number;
   progress: number;
+  shortcutMod: string;
   onClick: () => void;
 }) {
   const running = count > 0;
   const label = running
-    ? `任务队列：${count} 个进行中（${Math.round(progress)}%）  ⌘J`
-    : "任务队列  ⌘J";
+    ? `任务队列：${count} 个进行中（${Math.round(progress)}%）  ${shortcutMod}J`
+    : `任务队列  ${shortcutMod}J`;
   return (
     <button
       type="button"

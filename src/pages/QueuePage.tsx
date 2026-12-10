@@ -139,6 +139,8 @@ interface QueuePageProps {
   onGoSettings?: () => void;
   onGoProxy?: () => void;
   onGoDiscover?: () => void;
+  /** Windows W1 hides links to macOS-only settings and LAN proxy. */
+  hideMacShortcuts?: boolean;
 }
 
 export function QueuePage({
@@ -152,6 +154,7 @@ export function QueuePage({
   onGoSettings,
   onGoProxy,
   onGoDiscover,
+  hideMacShortcuts = false,
 }: QueuePageProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
@@ -174,6 +177,11 @@ export function QueuePage({
       <header data-tauri-drag-region className="page-header justify-between">
         <div className="titlebar-no-drag flex items-center gap-2">
           <h2 className="text-base font-semibold tracking-tight">安装队列</h2>
+          {hideMacShortcuts ? (
+            <span className="rounded-full border border-border bg-muted/60 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+              最多 {installConcurrency} 路并发
+            </span>
+          ) : (
           <button
             type="button"
             onClick={onGoSettings}
@@ -182,6 +190,8 @@ export function QueuePage({
           >
             最多 {installConcurrency} 路并发
           </button>
+          )}
+          {!hideMacShortcuts && (
           <button
             type="button"
             onClick={onGoProxy}
@@ -203,6 +213,7 @@ export function QueuePage({
             )}
             <span className="font-mono">{activeProxyInfo.shortLabel}</span>
           </button>
+          )}
         </div>
         <div className="titlebar-no-drag flex items-center gap-2">
           {hasActive && (
@@ -237,7 +248,9 @@ export function QueuePage({
               暂无安装任务
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              在「新机启航」、「发现应用」或「我的应用」中安装、更新或卸载软件，进度会实时显示在这里
+              {hideMacShortcuts
+                ? "在「发现应用」里搜索 winget 软件包并安装，进度、失败和重试会显示在这里"
+                : "在「新机启航」、「发现应用」或「我的应用」中安装、更新或卸载软件，进度会实时显示在这里"}
             </p>
             {onGoDiscover && (
               <Button
@@ -289,7 +302,7 @@ export function QueuePage({
                             {actionLabel} {task.app.name}
                           </span>
                           <SourceBadge source={resolveAppSource(task.app)} />
-                          {task.action !== "uninstall" && (() => {
+                          {!hideMacShortcuts && task.action !== "uninstall" && (() => {
                             const pInfo = classifyProxyDisplay(
                               task.status === "queued"
                                 ? proxyConfig?.enabled

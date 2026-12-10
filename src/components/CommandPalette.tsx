@@ -20,7 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { DiscoverMode } from "@/pages/DiscoverPage";
-import { navLabel, navShortcut } from "@/lib/nav";
+import { NAV_ORDER, navLabel, navShortcut } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import type { NavTab, ThemeMode } from "@/types";
 
@@ -35,6 +35,9 @@ interface CommandPaletteProps {
   onRefreshScan: () => void;
   onOpenActivity: () => void;
   onOpenFullDiskAccess: () => void;
+  windowsShell?: boolean;
+  shortcutMod?: string;
+  shortcutOrder?: readonly NavTab[];
 }
 
 interface CommandItem {
@@ -63,6 +66,9 @@ export function CommandPalette({
   onRefreshScan,
   onOpenActivity,
   onOpenFullDiskAccess,
+  windowsShell = false,
+  shortcutMod = "⌘",
+  shortcutOrder,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -74,11 +80,13 @@ export function CommandPalette({
       onSelectDiscoverMode(mode);
       onSelectTab("discover");
     };
+    const shortcutFor = (tab: NavTab) =>
+      navShortcut(tab, shortcutMod, shortcutOrder ?? NAV_ORDER);
 
-    return [
+    const commands: CommandItem[] = [
       {
         id: "nav-starter",
-        shortcut: navShortcut("starter"),
+        shortcut: shortcutFor("starter"),
         group: "页面跳转",
         label: navLabel("starter"),
         subtitle: "初始装机清单 · 一键批量安装",
@@ -89,7 +97,7 @@ export function CommandPalette({
       },
       {
         id: "nav-discover",
-        shortcut: navShortcut("discover"),
+        shortcut: shortcutFor("discover"),
         group: "页面跳转",
         label: navLabel("discover"),
         subtitle: "浏览精选软件、Homebrew 与 GitHub Releases",
@@ -136,7 +144,7 @@ export function CommandPalette({
       },
       {
         id: "nav-apps",
-        shortcut: navShortcut("apps"),
+        shortcut: shortcutFor("apps"),
         group: "页面跳转",
         label: navLabel("apps"),
         subtitle: "查看本机软件、检测更新与卸载",
@@ -147,7 +155,7 @@ export function CommandPalette({
       },
       {
         id: "nav-proxy",
-        shortcut: navShortcut("proxy"),
+        shortcut: shortcutFor("proxy"),
         group: "页面跳转",
         label: navLabel("proxy"),
         subtitle: "扫描局域网代理并配置下载加速通道",
@@ -158,7 +166,7 @@ export function CommandPalette({
       },
       {
         id: "nav-lan",
-        shortcut: navShortcut("lan_server"),
+        shortcut: shortcutFor("lan_server"),
         group: "页面跳转",
         label: navLabel("lan_server"),
         subtitle: "局域网极速传文件、二维码访问与留言板",
@@ -169,7 +177,7 @@ export function CommandPalette({
       },
       {
         id: "nav-google",
-        shortcut: navShortcut("google_accounts"),
+        shortcut: shortcutFor("google_accounts"),
         group: "页面跳转",
         label: navLabel("google_accounts"),
         subtitle: "Chrome 多账号工作区、2FA 动态码与快捷入口",
@@ -180,7 +188,7 @@ export function CommandPalette({
       },
       {
         id: "nav-dock",
-        shortcut: navShortcut("dock"),
+        shortcut: shortcutFor("dock"),
         group: "页面跳转",
         label: navLabel("dock"),
         subtitle: "自定义 Dock 图标分组、备份与一键应用",
@@ -191,7 +199,7 @@ export function CommandPalette({
       },
       {
         id: "nav-tweaks",
-        shortcut: navShortcut("tweaks"),
+        shortcut: shortcutFor("tweaks"),
         group: "页面跳转",
         label: navLabel("tweaks"),
         subtitle: "macOS 系统手感、Finder 与 Dock 实用开关",
@@ -202,7 +210,7 @@ export function CommandPalette({
       },
       {
         id: "nav-env",
-        shortcut: navShortcut("env"),
+        shortcut: shortcutFor("env"),
         group: "页面跳转",
         label: navLabel("env"),
         subtitle: "检测 Homebrew、镜像源、macOS 版本与目录",
@@ -213,7 +221,7 @@ export function CommandPalette({
       },
       {
         id: "nav-settings",
-        shortcut: navShortcut("settings"),
+        shortcut: shortcutFor("settings"),
         group: "页面跳转",
         label: navLabel("settings"),
         subtitle: "并发数、配置导入导出、iCloud 同步与检查更新",
@@ -224,7 +232,7 @@ export function CommandPalette({
       },
       {
         id: "nav-queue",
-        shortcut: navShortcut("queue"),
+        shortcut: shortcutFor("queue"),
         group: "页面跳转",
         label: navLabel("queue"),
         subtitle: "管理安装、升级与卸载进度及日志",
@@ -281,6 +289,26 @@ export function CommandPalette({
         run: onOpenFullDiskAccess,
       },
     ];
+    const visible = windowsShell
+      ? commands.filter((item) =>
+          [
+            "nav-discover",
+            "nav-env",
+            "nav-queue",
+            "act-theme-light",
+            "act-theme-dark",
+            "act-activity",
+          ].includes(item.id)
+        )
+      : commands;
+    return visible.map((item) => {
+      if (!windowsShell) return item;
+      if (item.id === "nav-discover") return { ...item, subtitle: "用 winget 搜索并安装软件" };
+      if (item.id === "nav-env") return { ...item, subtitle: "检测 winget、版本和软件源" };
+      if (item.id === "nav-queue") return { ...item, subtitle: "查看安装进度、失败和重试" };
+      if (item.id === "act-theme-light") return { ...item, subtitle: "明亮清爽的浅色界面" };
+      return item;
+    });
   }, [
     activeTab,
     onChangeTheme,
@@ -289,7 +317,10 @@ export function CommandPalette({
     onRefreshScan,
     onSelectDiscoverMode,
     onSelectTab,
+    shortcutMod,
+    shortcutOrder,
     theme,
+    windowsShell,
   ]);
 
   const filtered = useMemo(() => {
@@ -452,7 +483,7 @@ export function CommandPalette({
         {/* Footer Hints */}
         <div className="flex items-center justify-between border-t border-border/80 bg-muted/25 px-4 py-2 text-[10.5px] text-muted-foreground">
           <span>↑↓ 选择 · ↵ 确认 · Esc 关闭</span>
-          <span>⌘B 侧栏 · ⌘J 任务 · / 搜索</span>
+          <span>{shortcutMod}B 侧栏 · {shortcutMod}J 任务 · / 搜索</span>
         </div>
       </div>
     </div>

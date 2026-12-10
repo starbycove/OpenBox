@@ -166,6 +166,14 @@ flowchart LR
 
 ---
 
+## Windows（W1）
+
+Windows 桌面版和 macOS 是同一款 OpenBox，安装引擎换成系统里的 **winget**（Microsoft App Installer）。这一阶段只做四件事：同仓编译出 Windows 壳子、检测 winget 的版本和源、搜索并安装一个包、安装队列能看到进度、失败和重试。没有 winget 时引导安装 App Installer，不捆绑 Scoop 或 Chocolatey；需要管理员权限时交给 Windows UAC。
+
+精选清单、我的应用、Google 账号、Windows 凭据管理器、局域网、托盘和 GitHub Release 安装包还没做。总览在 [#17](https://github.com/starbycove/OpenBox/issues/17)。macOS 上的 Homebrew、Dock、访达和系统调优仍只在 macOS 构建里编译。
+
+---
+
 ## 🛠️ 本地开发与构建
 
 ### 环境要求
