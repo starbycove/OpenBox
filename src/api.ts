@@ -161,6 +161,14 @@ export const api = {
     invoke<import("./types").PairingSessionInfo>("create_pairing_session", {
       host: host ?? null,
     }),
+  createAccountSyncSession: (deviceId: string, host?: string | null) =>
+    invoke<import("./types").AccountSyncSessionInfo>(
+      "create_account_sync_session",
+      {
+        deviceId,
+        host: host ?? null,
+      }
+    ),
   listPairedDevices: () =>
     invoke<import("./types").PairedDeviceView[]>("list_paired_devices"),
   revokePairedDevice: (deviceId: string) =>
@@ -179,6 +187,18 @@ export const api = {
   mobileUnpairMac: () => invoke<void>("mobile_unpair_mac"),
   mobileCheckMacStatus: () =>
     invoke<import("./types").MobileMacStatus>("mobile_check_mac_status"),
+  mobileSyncAccountsByQr: (qrPayload: string) =>
+    invoke<import("./types").MobileAccountSyncResult>(
+      "mobile_sync_accounts_by_qr",
+      { qrPayload }
+    ),
+  mobileSyncAccountsByCode: (syncCode: string) =>
+    invoke<import("./types").MobileAccountSyncResult>(
+      "mobile_sync_accounts_by_code",
+      { syncCode }
+    ),
+  mobileGetSyncState: () =>
+    invoke<import("./types").MobileSyncState>("mobile_get_sync_state"),
   mobileListFiles: (path: string = "/") =>
     invoke<import("./types").LanApiFilesResponse>("mobile_list_files", {
       path,
@@ -334,6 +354,10 @@ export const api = {
     invoke<import("./types").CalendarFetchResult>("fetch_google_calendars", {
       daysAhead: daysAhead ?? null,
     }),
+  getCachedGoogleCalendars: () =>
+    invoke<import("./types").CachedCalendarResult>(
+      "get_cached_google_calendars"
+    ),
   scanGoogleDrives: () =>
     invoke<import("./types").LocalGoogleDrive[]>("scan_google_drives"),
   syncProfileGoogleDrive: (

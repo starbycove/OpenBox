@@ -1,13 +1,22 @@
+#[cfg(target_os = "macos")]
 use crate::commands::env::home_dir;
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "macos")]
 use std::collections::{HashMap, HashSet};
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::Ipv4Addr;
+#[cfg(target_os = "macos")]
+use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock, RwLock};
+#[cfg(target_os = "macos")]
+use std::sync::Arc;
+use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
+#[cfg(target_os = "macos")]
 use tokio::net::TcpStream;
+#[cfg(target_os = "macos")]
 use tokio::process::Command;
+#[cfg(target_os = "macos")]
 use tokio::sync::Semaphore;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -37,11 +46,27 @@ pub struct ProxyTestResult {
 }
 
 static PROXY_STATE: OnceLock<RwLock<ProxyConfig>> = OnceLock::new();
+static PROXY_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn set_proxy_data_dir(dir: PathBuf) {
+    let _ = PROXY_DATA_DIR.set(dir);
+}
 
 fn proxy_config_path() -> PathBuf {
-    home_dir()
-        .join("Library/Application Support/com.starbycove.openbox")
-        .join("proxy.json")
+    if let Some(dir) = PROXY_DATA_DIR.get() {
+        return dir.join("proxy.json");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        home_dir()
+            .join("Library/Application Support/com.starbycove.openbox")
+            .join("proxy.json")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        std::env::temp_dir().join("openbox").join("proxy.json")
+    }
 }
 
 fn load_config_from_disk() -> ProxyConfig {
@@ -119,6 +144,7 @@ pub fn describe_active_proxy() -> String {
     format!("{kind} {url}")
 }
 
+#[cfg(target_os = "macos")]
 /// Injects proxy environment variables into any child process (brew, curl, git, bash).
 /// Explicitly clears proxy env vars in direct mode so stale shell env cannot hijack traffic.
 pub fn apply_proxy_env(cmd: &mut Command) {
@@ -152,6 +178,7 @@ pub fn build_http_client(timeout: Duration) -> Result<reqwest::Client, reqwest::
     builder.build()
 }
 
+#[cfg(target_os = "macos")]
 fn port_hint(port: u16) -> &'static str {
     match port {
         1082 | 7890 | 7897 | 6152 => "局域网加速节点",
@@ -195,6 +222,7 @@ async fn verify_proxy_url(url: &str, timeout_ms: u64) -> Result<u64, String> {
     Err(last_err)
 }
 
+#[cfg(target_os = "macos")]
 async fn read_macos_system_proxies() -> Vec<(String, u16, String)> {
     let mut out = Vec::new();
     let Ok(output) = Command::new("/usr/sbin/scutil").arg("--proxy").output().await else {
@@ -232,6 +260,7 @@ async fn read_macos_system_proxies() -> Vec<(String, u16, String)> {
     out
 }
 
+#[cfg(target_os = "macos")]
 fn is_ignored_iface(iface: &str) -> bool {
     const IGNORED_PREFIXES: [&str; 10] = [
         "lo", "utun", "awdl", "llw", "anpi", "ap", "gif", "stf", "XHC", "ipsec",
@@ -239,6 +268,7 @@ fn is_ignored_iface(iface: &str) -> bool {
     IGNORED_PREFIXES.iter().any(|p| iface.starts_with(p))
 }
 
+#[cfg(target_os = "macos")]
 async fn get_iface_ipv4(iface: &str) -> Option<Ipv4Addr> {
     let output = Command::new("/usr/sbin/ipconfig")
         .args(["getifaddr", iface])
@@ -257,6 +287,7 @@ async fn get_iface_ipv4(iface: &str) -> Option<Ipv4Addr> {
     }
 }
 
+#[cfg(target_os = "macos")]
 pub(crate) async fn detect_local_lan_ipv4s() -> Vec<Ipv4Addr> {
     let mut ips = Vec::new();
     let mut seen = HashSet::new();
@@ -339,6 +370,7 @@ pub(crate) async fn detect_local_lan_ipv4s() -> Vec<Ipv4Addr> {
     ips
 }
 
+#[cfg(target_os = "macos")]
 fn send_udp_arp_pass(subnets: Vec<[u8; 3]>, own_ips: HashSet<Ipv4Addr>) {
     if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
         let _ = sock.set_nonblocking(true);
@@ -354,6 +386,7 @@ fn send_udp_arp_pass(subnets: Vec<[u8; 3]>, own_ips: HashSet<Ipv4Addr>) {
     }
 }
 
+#[cfg(target_os = "macos")]
 /// Sends a lightweight 1-byte UDP packet to each host in the local /24 subnet(s)
 /// using a single socket (1 FD) so the macOS kernel resolves ARP for all live devices.
 async fn warm_arp_table(local_ips: &[Ipv4Addr]) {
@@ -384,6 +417,7 @@ async fn warm_arp_table(local_ips: &[Ipv4Addr]) {
     tokio::time::sleep(Duration::from_millis(350)).await;
 }
 
+#[cfg(target_os = "macos")]
 async fn read_arp_neighbors() -> Vec<Ipv4Addr> {
     let mut ips = Vec::new();
     let mut seen = HashSet::new();
@@ -469,6 +503,7 @@ pub async fn test_proxy(url: String) -> Result<ProxyTestResult, String> {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[tauri::command]
 pub async fn discover_lan_proxies() -> Result<Vec<DiscoveredProxy>, String> {
     let mut candidate_targets: Vec<(String, u16, &'static str, Option<String>)> = Vec::new();

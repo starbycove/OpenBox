@@ -9,17 +9,20 @@ import {
   FolderOpen,
   Globe,
   Info,
+  KeyRound,
   MessageSquareText,
   Play,
   QrCode,
   RefreshCw,
   Send,
   Server,
+  ShieldCheck,
   ShieldOff,
   Smartphone,
   Square,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { api } from "@/api";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -35,7 +38,11 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { generateQrMatrix, qrToSvgPath } from "@/lib/qrcode";
 import { cn } from "@/lib/utils";
-import type { LanServerStatus, PairingSessionInfo } from "@/types";
+import type {
+  AccountSyncSessionInfo,
+  LanServerStatus,
+  PairingSessionInfo,
+} from "@/types";
 
 interface LanServerPageProps {
   status: LanServerStatus | null;
@@ -64,6 +71,15 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
   const [pairingLoading, setPairingLoading] = useState(false);
   const [pairingRemainingSec, setPairingRemainingSec] = useState(0);
   const [copiedPairPayload, setCopiedPairPayload] = useState(false);
+  const [syncSession, setSyncSession] = useState<AccountSyncSessionInfo | null>(
+    null
+  );
+  const [syncLoadingDeviceId, setSyncLoadingDeviceId] = useState<string | null>(
+    null
+  );
+  const [syncRemainingSec, setSyncRemainingSec] = useState(0);
+  const [copiedSyncPayload, setCopiedSyncPayload] = useState(false);
+  const [copiedSyncCode, setCopiedSyncCode] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "destructive" | "info";
@@ -72,6 +88,7 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
 
   const hydratedRef = useRef(false);
   const prevPairedCountRef = useRef<number>(status?.paired_devices?.length ?? 0);
+  const prevDeviceSyncMapRef = useRef<Record<string, string | null>>({});
 
   // Sync saved config on initial async hydration, and keep toggle flags synced
   useEffect(() => {
@@ -95,8 +112,48 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
       setSelectedQrUrl(null);
       setPairingSession(null);
       setPairingRemainingSec(0);
+      setSyncSession(null);
+      setSyncRemainingSec(0);
     }
   }, [status?.running, status?.primary_url, status?.urls, selectedQrUrl]);
+
+  useEffect(() => {
+    const devices = status?.paired_devices ?? [];
+    if (syncSession) {
+      const target = devices.find((d) => d.id === syncSession.device_id);
+      const prevSyncedAt = prevDeviceSyncMapRef.current[syncSession.device_id] ?? null;
+      if (target && target.last_synced_at && target.last_synced_at !== prevSyncedAt) {
+        setFeedback({
+          type: "success",
+          text: `设备「${target.name}」已完成 Google 账号端到端加密同步`,
+        });
+        setSyncSession(null);
+        setSyncRemainingSec(0);
+      }
+    }
+    const nextMap: Record<string, string | null> = {};
+    for (const d of devices) {
+      nextMap[d.id] = d.last_synced_at ?? null;
+    }
+    prevDeviceSyncMapRef.current = nextMap;
+  }, [status?.paired_devices, syncSession]);
+
+  useEffect(() => {
+    if (!syncSession) {
+      setSyncRemainingSec(0);
+      return;
+    }
+    const tick = () => {
+      const diff = Math.max(
+        0,
+        Math.ceil((syncSession.expires_at_ms - Date.now()) / 1000)
+      );
+      setSyncRemainingSec(diff);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [syncSession]);
 
   useEffect(() => {
     const nextCount = status?.paired_devices?.length ?? 0;
@@ -156,6 +213,72 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
       path: qrToSvgPath(matrix),
     };
   }, [activeQrText]);
+
+  const syncQrData = useMemo(() => {
+    if (!syncSession?.qr_payload) return null;
+    const matrix = generateQrMatrix(syncSession.qr_payload);
+    if (!matrix) return null;
+    return {
+      size: matrix.size,
+      path: qrToSvgPath(matrix),
+    };
+  }, [syncSession?.qr_payload]);
+
+  const handleStartAccountSync = async (deviceId: string) => {
+    if (!isRunning) {
+      setFeedback({
+        type: "info",
+        text: "请先启动局域网服务器，再向伴侣端发起加密账号同步",
+      });
+      return;
+    }
+    setSyncLoadingDeviceId(deviceId);
+    setFeedback(null);
+    try {
+      const session = await api.createAccountSyncSession(
+        deviceId,
+        activeQrUrl ?? undefined
+      );
+      setSyncSession(session);
+      setCopiedSyncPayload(false);
+      setCopiedSyncCode(false);
+    } catch (e) {
+      setFeedback({
+        type: "destructive",
+        text: `生成账号同步授权失败: ${String(e)}`,
+      });
+    } finally {
+      setSyncLoadingDeviceId(null);
+    }
+  };
+
+  const handleCopySyncPayload = async () => {
+    if (!syncSession?.qr_payload) return;
+    try {
+      await navigator.clipboard.writeText(syncSession.qr_payload);
+      setCopiedSyncPayload(true);
+      window.setTimeout(() => setCopiedSyncPayload(false), 1800);
+    } catch {
+      setFeedback({
+        type: "info",
+        text: `请手动复制同步串：${syncSession.qr_payload}`,
+      });
+    }
+  };
+
+  const handleCopySyncCode = async () => {
+    if (!syncSession?.sync_code) return;
+    try {
+      await navigator.clipboard.writeText(syncSession.sync_code);
+      setCopiedSyncCode(true);
+      window.setTimeout(() => setCopiedSyncCode(false), 1800);
+    } catch {
+      setFeedback({
+        type: "info",
+        text: `一次性同步确认码：${syncSession.sync_code}`,
+      });
+    }
+  };
 
   const handleGeneratePairingSession = async (overrideHostUrl?: string | null) => {
     if (!isRunning) return;
@@ -872,10 +995,136 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
                 </Button>
               </div>
               <CardDescription>
-                通过「配对安卓端」建立长期信任的设备可直接浏览共享文件与双向快传，无需每次扫码；撤销后该设备令牌立即失效。
+                长期设备令牌仅用于局域网文件快传与目录浏览；每次后续同步 Google 2FA / Gmail / 日历凭据均需在此点击「同步账号」显式授权，全程 AES-256-GCM 端到端加密。
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
+              {syncSession && (
+                <div className="rounded-xl border border-primary/40 bg-primary/5 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-primary" />
+                      <span className="text-xs font-semibold text-foreground">
+                        账号同步授权 · {syncSession.device_name}
+                      </span>
+                      <Badge
+                        variant={syncRemainingSec > 10 ? "secondary" : "destructive"}
+                        className="tabular-nums text-[10px]"
+                      >
+                        {syncRemainingSec > 0
+                          ? `单次有效 · 剩余 ${syncRemainingSec}s`
+                          : "已过期"}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        disabled={syncLoadingDeviceId === syncSession.device_id}
+                        onClick={() => void handleStartAccountSync(syncSession.device_id)}
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        刷新授权
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 w-7 p-0"
+                        aria-label="关闭同步授权"
+                        onClick={() => setSyncSession(null)}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-[156px_minmax(0,1fr)]">
+                    <div className="flex flex-col items-center gap-2 rounded-lg border border-border bg-card p-2.5">
+                      <div className="flex h-[132px] w-[132px] items-center justify-center rounded-md bg-white p-2 shadow-2xs">
+                        {syncRemainingSec === 0 ? (
+                          <div className="text-center text-[11px] text-neutral-500">
+                            授权已过期
+                          </div>
+                        ) : syncQrData ? (
+                          <svg
+                            viewBox={`0 0 ${syncQrData.size} ${syncQrData.size}`}
+                            className="h-full w-full text-neutral-950"
+                            shapeRendering="crispEdges"
+                            role="img"
+                            aria-label="Google 账号一次性同步二维码"
+                          >
+                            <rect
+                              width={syncQrData.size}
+                              height={syncQrData.size}
+                              fill="#ffffff"
+                            />
+                            <path d={syncQrData.path} fill="currentColor" />
+                          </svg>
+                        ) : (
+                          <Spinner className="h-4 w-4 text-neutral-500" />
+                        )}
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="h-7 w-full px-2 text-[11px]"
+                        disabled={syncRemainingSec === 0}
+                        onClick={handleCopySyncPayload}
+                      >
+                        {copiedSyncPayload ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-500" />
+                            已复制同步串
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            复制同步串
+                          </>
+                        )}
+                      </Button>
+                    </div>
+
+                    <div className="flex flex-col justify-between gap-2.5 rounded-lg border border-border bg-card p-3">
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-medium text-muted-foreground">
+                          方式一：使用手机扫描左侧同步码 · 方式二：在手机输入下方 6 位确认码
+                        </div>
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/35 px-3 py-2">
+                          <span className="font-mono text-xl font-bold tracking-[0.28em] text-foreground tabular-nums">
+                            {syncSession.sync_code.slice(0, 3)}{" "}
+                            {syncSession.sync_code.slice(3)}
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2.5 text-[11px]"
+                            disabled={syncRemainingSec === 0}
+                            onClick={handleCopySyncCode}
+                          >
+                            {copiedSyncCode ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-500" />
+                                已复制
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                复制码
+                              </>
+                            )}
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="text-[11px] leading-relaxed text-muted-foreground">
+                        将同步 Mac 端全部 Google 账号的 TOTP 2FA 密钥、Gmail IMAP 应用密码与日历 .ics 链接（单向覆盖快照）。局域网链路采用会话密钥 / X25519 + AES-256-GCM 端到端加密，传输中不可见任何明文。
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {pairedDevices.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border py-6 text-center text-xs text-muted-foreground">
                   暂无已配对设备。启动服务器后，在上方二维码区切换至「配对安卓端」并使用 OpenBox 安卓伴侣端扫码即可配对。
@@ -908,6 +1157,12 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
                           </div>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
                             <span>最近活跃：{formatIsoTime(dev.last_seen_at)}</span>
+                            <span>
+                              上次同步：
+                              {dev.last_synced_at
+                                ? formatIsoTime(dev.last_synced_at)
+                                : "尚未同步"}
+                            </span>
                             <span>配对于：{formatIsoTime(dev.paired_at)}</span>
                             {dev.last_ip && (
                               <span className="font-mono">{dev.last_ip}</span>
@@ -915,20 +1170,41 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
                           </div>
                         </div>
                       </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        disabled={revokingId === dev.id}
-                        onClick={() => handleRevokeDevice(dev.id, dev.name)}
-                      >
-                        {revokingId === dev.id ? (
-                          <Spinner className="h-3 w-3" />
-                        ) : (
-                          <ShieldOff className="h-3 w-3" />
-                        )}
-                        撤销授权
-                      </Button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          className="h-7 px-2.5 text-xs"
+                          disabled={!isRunning || syncLoadingDeviceId === dev.id}
+                          title={
+                            isRunning
+                              ? "生成一次性端到端加密同步授权"
+                              : "请先启动局域网服务器"
+                          }
+                          onClick={() => void handleStartAccountSync(dev.id)}
+                        >
+                          {syncLoadingDeviceId === dev.id ? (
+                            <Spinner className="h-3 w-3" />
+                          ) : (
+                            <KeyRound className="h-3 w-3" />
+                          )}
+                          同步账号
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          disabled={revokingId === dev.id}
+                          onClick={() => handleRevokeDevice(dev.id, dev.name)}
+                        >
+                          {revokingId === dev.id ? (
+                            <Spinner className="h-3 w-3" />
+                          ) : (
+                            <ShieldOff className="h-3 w-3" />
+                          )}
+                          撤销授权
+                        </Button>
+                      </div>
                     </div>
                   ))}
                 </div>

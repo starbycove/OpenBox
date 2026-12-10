@@ -1,54 +1,96 @@
-#[cfg(target_os = "macos")]
 pub mod calendar;
 #[cfg(target_os = "macos")]
 pub mod chrome;
 #[cfg(target_os = "macos")]
 pub mod drive;
-#[cfg(target_os = "macos")]
 pub mod imap;
-#[cfg(target_os = "macos")]
 pub mod storage;
-#[cfg(target_os = "macos")]
 pub mod totp;
 
-#[cfg(target_os = "macos")]
-mod desktop_commands {
-    use super::calendar::{
-        fetch_google_calendars_impl, test_calendar_ics_impl, CalendarFetchResult,
-        CalendarTestResult,
-    };
-    use super::chrome::{
-        get_chrome_picker_default_dir_impl, open_in_chrome_profile_impl, scan_chrome_profiles_impl,
-        ChromeProfileInfo,
-    };
-    use super::drive::{scan_google_drives_impl, sync_profile_google_drive_impl, LocalGoogleDrive};
-    use super::imap::{fetch_gmail_inbox_impl, test_gmail_imap_impl, GmailFetchResult, ImapTestResult};
-    use super::storage::{
-        delete_google_account_impl, list_google_accounts_impl, reorder_google_accounts_impl,
-        save_google_account_impl, sync_google_accounts_from_chrome_impl,
-        sync_google_accounts_from_chrome_path_impl, ChromeSyncResult, GoogleAccountView,
-        SaveGoogleAccountInput,
-    };
-    use super::totp::{get_totp_codes_impl, TotpCodeView};
-    use crate::models::OpenBoxProfile;
+/// Shared blocking-pool helper used by both desktop and mobile Google commands.
+async fn run_blocking<T, F>(f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("后台任务异常退出: {e}"))?
+}
 
-    /// These commands touch the disk, spawn `security`/Chrome processes or scan
-    /// profile folders synchronously. Run them on tokio's blocking pool so they
-    /// don't stall the async worker threads that serve other IPC calls.
-    async fn run_blocking<T, F>(f: F) -> Result<T, String>
-    where
-        T: Send + 'static,
-        F: FnOnce() -> Result<T, String> + Send + 'static,
-    {
-        tokio::task::spawn_blocking(f)
-            .await
-            .map_err(|e| format!("后台任务异常退出: {e}"))?
-    }
+mod shared_commands {
+    use super::calendar::{
+        fetch_google_calendars_impl, get_cached_google_calendars_impl, test_calendar_ics_impl,
+        CachedCalendarResult, CalendarFetchResult, CalendarTestResult,
+    };
+    use super::imap::{fetch_gmail_inbox_impl, test_gmail_imap_impl, GmailFetchResult, ImapTestResult};
+    use super::run_blocking;
+    use super::storage::{list_google_accounts_impl, GoogleAccountView};
+    use super::totp::{get_totp_codes_impl, TotpCodeView};
 
     #[tauri::command]
     pub async fn list_google_accounts() -> Result<Vec<GoogleAccountView>, String> {
         run_blocking(list_google_accounts_impl).await
     }
+
+    #[tauri::command]
+    pub async fn get_totp_codes() -> Result<Vec<TotpCodeView>, String> {
+        run_blocking(get_totp_codes_impl).await
+    }
+
+    #[tauri::command]
+    pub async fn test_gmail_imap(
+        account_id: Option<String>,
+        email: Option<String>,
+        app_password: Option<String>,
+    ) -> Result<ImapTestResult, String> {
+        test_gmail_imap_impl(account_id, email, app_password).await
+    }
+
+    #[tauri::command]
+    pub async fn fetch_gmail_inbox(
+        limit_per_account: Option<u32>,
+    ) -> Result<GmailFetchResult, String> {
+        fetch_gmail_inbox_impl(limit_per_account).await
+    }
+
+    #[tauri::command]
+    pub async fn test_calendar_ics(
+        account_id: Option<String>,
+        ics_url: Option<String>,
+    ) -> Result<CalendarTestResult, String> {
+        test_calendar_ics_impl(account_id, ics_url).await
+    }
+
+    #[tauri::command]
+    pub async fn fetch_google_calendars(
+        days_ahead: Option<i64>,
+    ) -> Result<CalendarFetchResult, String> {
+        fetch_google_calendars_impl(days_ahead).await
+    }
+
+    #[tauri::command]
+    pub async fn get_cached_google_calendars() -> Result<CachedCalendarResult, String> {
+        run_blocking(get_cached_google_calendars_impl).await
+    }
+}
+
+pub use shared_commands::*;
+
+#[cfg(target_os = "macos")]
+mod desktop_commands {
+    use super::chrome::{
+        get_chrome_picker_default_dir_impl, open_in_chrome_profile_impl, scan_chrome_profiles_impl,
+        ChromeProfileInfo,
+    };
+    use super::drive::{scan_google_drives_impl, sync_profile_google_drive_impl, LocalGoogleDrive};
+    use super::run_blocking;
+    use super::storage::{
+        delete_google_account_impl, reorder_google_accounts_impl, save_google_account_impl,
+        sync_google_accounts_from_chrome_impl, sync_google_accounts_from_chrome_path_impl,
+        ChromeSyncResult, GoogleAccountView, SaveGoogleAccountInput,
+    };
+    use crate::models::OpenBoxProfile;
 
     #[tauri::command]
     pub async fn sync_google_accounts_from_chrome() -> Result<ChromeSyncResult, String> {
@@ -94,42 +136,6 @@ mod desktop_commands {
     #[tauri::command]
     pub async fn open_in_chrome_profile(profile_dir: String, url: String) -> Result<(), String> {
         run_blocking(move || open_in_chrome_profile_impl(&profile_dir, &url)).await
-    }
-
-    #[tauri::command]
-    pub async fn get_totp_codes() -> Result<Vec<TotpCodeView>, String> {
-        run_blocking(get_totp_codes_impl).await
-    }
-
-    #[tauri::command]
-    pub async fn test_gmail_imap(
-        account_id: Option<String>,
-        email: Option<String>,
-        app_password: Option<String>,
-    ) -> Result<ImapTestResult, String> {
-        test_gmail_imap_impl(account_id, email, app_password).await
-    }
-
-    #[tauri::command]
-    pub async fn fetch_gmail_inbox(
-        limit_per_account: Option<u32>,
-    ) -> Result<GmailFetchResult, String> {
-        fetch_gmail_inbox_impl(limit_per_account).await
-    }
-
-    #[tauri::command]
-    pub async fn test_calendar_ics(
-        account_id: Option<String>,
-        ics_url: Option<String>,
-    ) -> Result<CalendarTestResult, String> {
-        test_calendar_ics_impl(account_id, ics_url).await
-    }
-
-    #[tauri::command]
-    pub async fn fetch_google_calendars(
-        days_ahead: Option<i64>,
-    ) -> Result<CalendarFetchResult, String> {
-        fetch_google_calendars_impl(days_ahead).await
     }
 
     #[tauri::command]

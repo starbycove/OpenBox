@@ -1,7 +1,10 @@
-use crate::commands::google::storage::{load_accounts, load_secrets};
+use crate::commands::google::storage::{
+    load_accounts, load_accounts_from_dir, load_secrets, load_secrets_from_dir, MasterKeyStore,
+};
 use chrono::Utc;
 use ring::hmac;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 use url::Url;
 
 #[derive(Debug, Clone)]
@@ -165,14 +168,11 @@ pub fn compute_totp(
     Ok(format!("{otp:0width$}", width = digits as usize))
 }
 
-pub fn get_totp_codes_impl() -> Result<Vec<TotpCodeView>, String> {
-    let accounts = load_accounts()?;
-    if accounts.is_empty() {
-        return Ok(Vec::new());
-    }
-    let secrets = load_secrets()?;
-    let now_secs = Utc::now().timestamp().max(0) as u64;
-
+pub fn compute_totp_codes_for_records(
+    accounts: &[crate::commands::google::storage::GoogleAccountRecord],
+    secrets: &std::collections::HashMap<String, crate::commands::google::storage::AccountSecret>,
+    now_secs: u64,
+) -> Vec<TotpCodeView> {
     let mut out = Vec::new();
     for acc in accounts {
         let Some(sec) = secrets.get(&acc.id) else {
@@ -189,14 +189,38 @@ pub fn get_totp_codes_impl() -> Result<Vec<TotpCodeView>, String> {
             let elapsed = now_secs % period;
             let remaining = period.saturating_sub(elapsed);
             out.push(TotpCodeView {
-                account_id: acc.id,
+                account_id: acc.id.clone(),
                 code,
                 remaining_seconds: if remaining == 0 { period } else { remaining },
                 period,
             });
         }
     }
-    Ok(out)
+    out
+}
+
+#[allow(dead_code)]
+pub fn get_totp_codes_from_dir(
+    dir: &Path,
+    store: &dyn MasterKeyStore,
+    now_secs: u64,
+) -> Result<Vec<TotpCodeView>, String> {
+    let accounts = load_accounts_from_dir(dir)?;
+    if accounts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let secrets = load_secrets_from_dir(dir, store)?;
+    Ok(compute_totp_codes_for_records(&accounts, &secrets, now_secs))
+}
+
+pub fn get_totp_codes_impl() -> Result<Vec<TotpCodeView>, String> {
+    let accounts = load_accounts()?;
+    if accounts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let secrets = load_secrets()?;
+    let now_secs = Utc::now().timestamp().max(0) as u64;
+    Ok(compute_totp_codes_for_records(&accounts, &secrets, now_secs))
 }
 
 #[cfg(test)]
@@ -230,5 +254,57 @@ mod tests {
         assert_eq!(raw.digits, 6);
 
         assert!(parse_totp_input("invalid!@#").is_err());
+    }
+
+    #[test]
+    fn test_offline_totp_from_encrypted_vault_dir() {
+        use crate::commands::google::storage::{
+            replace_vault_snapshot_in_dir, AccountSecret, GoogleAccountRecord, InMemoryKeyStore,
+        };
+        use std::collections::HashMap;
+
+        let tmp =
+            std::env::temp_dir().join(format!("openbox-totp-offline-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let store = InMemoryKeyStore::new();
+
+        let accounts = vec![GoogleAccountRecord {
+            id: "acc-rfc".to_string(),
+            email: "rfc@gmail.com".to_string(),
+            label: "RFC Test".to_string(),
+            tags: Vec::new(),
+            color: "#4f5bf0".to_string(),
+            chrome_profile_dir: None,
+            chrome_profile_name: None,
+            avatar_data_url: None,
+            recovery_email: None,
+            subscription_note: None,
+            notes: None,
+            custom_links: Vec::new(),
+            created_at: "2026-12-09T00:00:00Z".to_string(),
+            updated_at: "2026-12-09T00:00:00Z".to_string(),
+        }];
+        let mut secrets = HashMap::new();
+        secrets.insert(
+            "acc-rfc".to_string(),
+            AccountSecret {
+                totp_secret: Some("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ".to_string()),
+                totp_digits: Some(8),
+                totp_period: Some(30),
+                totp_algorithm: Some("SHA1".to_string()),
+                imap_app_password: None,
+                calendar_ics_url: None,
+            },
+        );
+        replace_vault_snapshot_in_dir(&tmp, &store, &accounts, &secrets).unwrap();
+
+        let codes = get_totp_codes_from_dir(&tmp, &store, 59).unwrap();
+        assert_eq!(codes.len(), 1);
+        assert_eq!(codes[0].account_id, "acc-rfc");
+        assert_eq!(codes[0].code, "94287082");
+        assert_eq!(codes[0].remaining_seconds, 1);
+        assert_eq!(codes[0].period, 30);
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

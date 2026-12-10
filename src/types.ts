@@ -287,12 +287,25 @@ export interface PairedDeviceView {
   last_seen_at: string;
   last_ip: string | null;
   online: boolean;
+  last_synced_at: string | null;
 }
 
 export interface PairingSessionInfo {
   pair_id: string;
   host: string;
   port: number;
+  qr_payload: string;
+  expires_at_ms: number;
+  ttl_seconds: number;
+}
+
+export interface AccountSyncSessionInfo {
+  sync_id: string;
+  device_id: string;
+  device_name: string;
+  host: string;
+  port: number;
+  sync_code: string;
   qr_payload: string;
   expires_at_ms: number;
   ttl_seconds: number;
@@ -323,6 +336,27 @@ export interface PairedMacView {
   device_name: string;
   paired_at: string;
   last_connected_at: string | null;
+  last_synced_at: string | null;
+  synced_account_count: number | null;
+}
+
+export interface MobileAccountSyncResult {
+  account_count: number;
+  totp_count: number;
+  imap_count: number;
+  calendar_count: number;
+  synced_at: string;
+  mac_name: string;
+}
+
+export interface MobileSyncState {
+  last_synced_at: string | null;
+  synced_account_count: number;
+  totp_count: number;
+  imap_count: number;
+  calendar_count: number;
+  mac_name: string | null;
+  mac_fingerprint: string | null;
 }
 
 export interface MobileMacStatus {
@@ -535,6 +569,13 @@ export interface CalendarAccountStatus {
 }
 
 export interface CalendarFetchResult {
+  statuses: CalendarAccountStatus[];
+  events: CalendarEventItem[];
+  proxy_used: string;
+}
+
+export interface CachedCalendarResult {
+  cached_at: string | null;
   statuses: CalendarAccountStatus[];
   events: CalendarEventItem[];
   proxy_used: string;

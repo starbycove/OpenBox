@@ -1,27 +1,112 @@
+#[cfg(target_os = "macos")]
 use crate::commands::env::home_dir;
+#[cfg(target_os = "macos")]
 use crate::commands::google::chrome::{
     detect_app_signing_mode, scan_chrome_profiles_detailed, scan_chrome_profiles_from_path_detailed,
     ChromeProfileInfo, ChromeScanError,
 };
+#[cfg(target_os = "macos")]
 use crate::commands::google::drive::find_drive_mount_for_email;
+#[cfg(target_os = "macos")]
 use crate::commands::google::totp::parse_totp_input;
+#[cfg(target_os = "macos")]
 use chrono::Utc;
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+#[cfg(target_os = "macos")]
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(target_os = "macos")]
 use uuid::Uuid;
 
+#[cfg(target_os = "macos")]
 const KEYCHAIN_SERVICE: &str = "com.starbycove.openbox.google";
+#[cfg(target_os = "macos")]
 const KEYCHAIN_ACCOUNT: &str = "vault-master-key";
+#[cfg(target_os = "macos")]
 const ERR_SEC_ITEM_NOT_FOUND_EXIT_CODE: i32 = 44;
 
 static MASTER_KEY_CACHE: OnceLock<Mutex<Option<[u8; 32]>>> = OnceLock::new();
+static CUSTOM_MASTER_KEY_STORE: OnceLock<Arc<dyn MasterKeyStore>> = OnceLock::new();
+static CUSTOM_STORAGE_DIR: OnceLock<PathBuf> = OnceLock::new();
 
+/// Cross-platform abstraction for obtaining or initializing the 32-byte vault
+/// master key used for local AES-256-GCM encryption of `google_secrets.enc`.
+///
+/// - macOS uses [`MacOsKeychainStore`] backed by the system Keychain.
+/// - Android registers an Android Keystore-backed implementation via
+///   [`register_master_key_store`] during mobile app setup.
+/// - Unit tests can use [`InMemoryKeyStore`] without touching OS keystores.
+pub trait MasterKeyStore: Send + Sync {
+    fn get_or_create_master_key(&self) -> Result<[u8; 32], String>;
+}
+
+/// Pure in-memory [`MasterKeyStore`] for deterministic unit/integration tests.
+#[derive(Debug)]
+pub struct InMemoryKeyStore {
+    key: Mutex<Option<[u8; 32]>>,
+}
+
+impl InMemoryKeyStore {
+    #[allow(dead_code)]
+    pub fn new() -> Self {
+        Self {
+            key: Mutex::new(None),
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn from_key(key: [u8; 32]) -> Self {
+        Self {
+            key: Mutex::new(Some(key)),
+        }
+    }
+}
+
+impl Default for InMemoryKeyStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MasterKeyStore for InMemoryKeyStore {
+    fn get_or_create_master_key(&self) -> Result<[u8; 32], String> {
+        let mut guard = self.key.lock().map_err(|_| "内存主密钥锁异常".to_string())?;
+        if let Some(existing) = *guard {
+            return Ok(existing);
+        }
+        let rng = SystemRandom::new();
+        let mut generated = [0u8; 32];
+        rng.fill(&mut generated)
+            .map_err(|_| "生成主密钥随机数失败".to_string())?;
+        *guard = Some(generated);
+        Ok(generated)
+    }
+}
+
+/// Register a platform-specific [`MasterKeyStore`] (e.g. Android Keystore plugin).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn register_master_key_store(store: Arc<dyn MasterKeyStore>) {
+    let _ = CUSTOM_MASTER_KEY_STORE.set(store);
+    if let Some(cache) = MASTER_KEY_CACHE.get() {
+        if let Ok(mut guard) = cache.lock() {
+            *guard = None;
+        }
+    }
+}
+
+/// Override the vault storage directory (used by Android/iOS with `app_data_dir()`).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn set_storage_dir(dir: PathBuf) {
+    let _ = CUSTOM_STORAGE_DIR.set(dir);
+}
+
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChromeSyncResult {
     pub error_code: String,
@@ -31,14 +116,14 @@ pub struct ChromeSyncResult {
     pub message: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct QuickLink {
     pub id: String,
     pub label: String,
     pub url: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GoogleAccountRecord {
     pub id: String,
     pub email: String,
@@ -58,7 +143,7 @@ pub struct GoogleAccountRecord {
     pub updated_at: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 pub struct AccountSecret {
     pub totp_secret: Option<String>,
     pub totp_digits: Option<u32>,
@@ -90,6 +175,7 @@ pub struct GoogleAccountView {
     pub updated_at: String,
 }
 
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveGoogleAccountInput {
     pub id: Option<String>,
@@ -114,18 +200,38 @@ pub struct SaveGoogleAccountInput {
     pub clear_calendar_ics_url: Option<bool>,
 }
 
-fn app_support_dir() -> PathBuf {
-    home_dir().join("Library/Application Support/com.starbycove.openbox")
+pub fn app_support_dir() -> PathBuf {
+    if let Some(dir) = CUSTOM_STORAGE_DIR.get() {
+        return dir.clone();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        home_dir().join("Library/Application Support/com.starbycove.openbox")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        std::env::temp_dir().join("openbox")
+    }
 }
 
+fn accounts_path_in(dir: &Path) -> PathBuf {
+    dir.join("google_accounts.json")
+}
+
+fn secrets_path_in(dir: &Path) -> PathBuf {
+    dir.join("google_secrets.enc")
+}
+
+#[cfg(target_os = "macos")]
 fn accounts_path() -> PathBuf {
-    app_support_dir().join("google_accounts.json")
+    accounts_path_in(&app_support_dir())
 }
 
 fn secrets_path() -> PathBuf {
-    app_support_dir().join("google_secrets.enc")
+    secrets_path_in(&app_support_dir())
 }
 
+#[cfg(target_os = "macos")]
 fn encode_hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
@@ -136,6 +242,7 @@ fn encode_hex(bytes: &[u8]) -> String {
     out
 }
 
+#[cfg(target_os = "macos")]
 fn decode_hex_32(hex_str: &str) -> Result<[u8; 32], String> {
     let trimmed = hex_str.trim();
     if trimmed.len() != 64 {
@@ -155,6 +262,7 @@ fn decode_hex_32(hex_str: &str) -> Result<[u8; 32], String> {
     Ok(out)
 }
 
+#[cfg(target_os = "macos")]
 fn parse_keychain_find_result(
     exit_code: Option<i32>,
     stdout: &[u8],
@@ -183,6 +291,7 @@ fn parse_keychain_find_result(
     }
 }
 
+#[cfg(target_os = "macos")]
 fn read_keychain_master_key() -> Result<Option<[u8; 32]>, String> {
     let output = Command::new("/usr/bin/security")
         .args([
@@ -199,6 +308,7 @@ fn read_keychain_master_key() -> Result<Option<[u8; 32]>, String> {
     parse_keychain_find_result(output.status.code(), &output.stdout, &output.stderr)
 }
 
+#[cfg(target_os = "macos")]
 fn write_keychain_master_key(key: &[u8; 32]) -> Result<(), String> {
     let hex_key = encode_hex(key);
     let mut child = Command::new("/usr/bin/security")
@@ -228,6 +338,42 @@ fn write_keychain_master_key(key: &[u8; 32]) -> Result<(), String> {
     Ok(())
 }
 
+/// macOS Keychain implementation of [`MasterKeyStore`].
+/// Preserves exact compatibility with existing `com.starbycove.openbox.google` items.
+#[cfg(target_os = "macos")]
+#[derive(Debug, Default)]
+pub struct MacOsKeychainStore;
+
+#[cfg(target_os = "macos")]
+impl MasterKeyStore for MacOsKeychainStore {
+    fn get_or_create_master_key(&self) -> Result<[u8; 32], String> {
+        if let Some(existing) = read_keychain_master_key()? {
+            Ok(existing)
+        } else {
+            let rng = SystemRandom::new();
+            let mut generated = [0u8; 32];
+            rng.fill(&mut generated)
+                .map_err(|_| "生成主密钥随机数失败".to_string())?;
+            write_keychain_master_key(&generated)?;
+            Ok(generated)
+        }
+    }
+}
+
+pub fn default_master_key_store() -> Result<Arc<dyn MasterKeyStore>, String> {
+    if let Some(custom) = CUSTOM_MASTER_KEY_STORE.get() {
+        return Ok(Arc::clone(custom));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Ok(Arc::new(MacOsKeychainStore))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("当前平台尚未初始化系统密钥库（Android Keystore 插件未注册）".to_string())
+    }
+}
+
 pub fn get_or_create_master_key() -> Result<[u8; 32], String> {
     let cache = MASTER_KEY_CACHE.get_or_init(|| Mutex::new(None));
     {
@@ -237,16 +383,8 @@ pub fn get_or_create_master_key() -> Result<[u8; 32], String> {
         }
     }
 
-    let key = if let Some(existing) = read_keychain_master_key()? {
-        existing
-    } else {
-        let rng = SystemRandom::new();
-        let mut generated = [0u8; 32];
-        rng.fill(&mut generated)
-            .map_err(|_| "生成主密钥随机数失败".to_string())?;
-        write_keychain_master_key(&generated)?;
-        generated
-    };
+    let store = default_master_key_store()?;
+    let key = store.get_or_create_master_key()?;
 
     if let Ok(mut guard) = cache.lock() {
         *guard = Some(key);
@@ -295,8 +433,8 @@ pub fn decrypt_bytes(key: &[u8; 32], ciphertext: &[u8]) -> Result<Vec<u8>, Strin
     Ok(plain.to_vec())
 }
 
-pub fn load_accounts() -> Result<Vec<GoogleAccountRecord>, String> {
-    let path = accounts_path();
+pub fn load_accounts_from_dir(dir: &Path) -> Result<Vec<GoogleAccountRecord>, String> {
+    let path = accounts_path_in(dir);
     if !path.exists() {
         return Ok(Vec::new());
     }
@@ -307,6 +445,115 @@ pub fn load_accounts() -> Result<Vec<GoogleAccountRecord>, String> {
     Ok(list)
 }
 
+pub fn save_accounts_to_dir(dir: &Path, accounts: &[GoogleAccountRecord]) -> Result<(), String> {
+    let path = accounts_path_in(dir);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
+    }
+    let json = serde_json::to_string_pretty(accounts)
+        .map_err(|e| format!("序列化账号台账失败: {e}"))?;
+    crate::fs_util::atomic_write(&path, json, Some(0o600))
+        .map_err(|e| format!("写入账号台账失败: {e}"))?;
+    Ok(())
+}
+
+pub fn load_secrets_from_dir(
+    dir: &Path,
+    store: &dyn MasterKeyStore,
+) -> Result<HashMap<String, AccountSecret>, String> {
+    let path = secrets_path_in(dir);
+    if !path.exists() {
+        return Ok(HashMap::new());
+    }
+    let raw = std::fs::read(&path).map_err(|e| format!("读取加密保险箱失败: {e}"))?;
+    if raw.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let key = store.get_or_create_master_key()?;
+    let plain = decrypt_bytes(&key, &raw)?;
+    let map: HashMap<String, AccountSecret> =
+        serde_json::from_slice(&plain).map_err(|e| format!("解析加密保险箱失败: {e}"))?;
+    Ok(map)
+}
+
+pub fn save_secrets_to_dir(
+    dir: &Path,
+    store: &dyn MasterKeyStore,
+    secrets: &HashMap<String, AccountSecret>,
+) -> Result<(), String> {
+    let path = secrets_path_in(dir);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
+    }
+    let key = store.get_or_create_master_key()?;
+    let plain =
+        serde_json::to_vec(secrets).map_err(|e| format!("序列化加密保险箱失败: {e}"))?;
+    let encrypted = encrypt_bytes(&key, &plain)?;
+    crate::fs_util::atomic_write(&path, encrypted, Some(0o600))
+        .map_err(|e| format!("写入加密保险箱失败: {e}"))?;
+    Ok(())
+}
+
+/// Export all accounts and secrets from a specific vault directory using the given [`MasterKeyStore`].
+#[allow(dead_code)]
+pub fn export_vault_snapshot_from_dir(
+    dir: &Path,
+    store: &dyn MasterKeyStore,
+) -> Result<(Vec<GoogleAccountRecord>, HashMap<String, AccountSecret>), String> {
+    let accounts = load_accounts_from_dir(dir)?;
+    let secrets = if secrets_path_in(dir).exists() {
+        load_secrets_from_dir(dir, store)?
+    } else {
+        HashMap::new()
+    };
+    Ok((accounts, secrets))
+}
+
+/// Export all accounts and secrets from the default vault directory (Mac source of truth).
+#[cfg(target_os = "macos")]
+pub fn export_vault_snapshot(
+) -> Result<(Vec<GoogleAccountRecord>, HashMap<String, AccountSecret>), String> {
+    let accounts = load_accounts()?;
+    let secrets = if secrets_path().exists() {
+        load_secrets()?
+    } else {
+        HashMap::new()
+    };
+    Ok((accounts, secrets))
+}
+
+/// Atomically replace the local vault snapshot (accounts + re-encrypted secrets)
+/// in `dir` using `store`. Used by Android after decrypting an E2E sync snapshot.
+#[allow(dead_code)]
+pub fn replace_vault_snapshot_in_dir(
+    dir: &Path,
+    store: &dyn MasterKeyStore,
+    accounts: &[GoogleAccountRecord],
+    secrets: &HashMap<String, AccountSecret>,
+) -> Result<(), String> {
+    // Write re-encrypted secrets first so a failure never leaves accounts pointing to stale secrets.
+    save_secrets_to_dir(dir, store, secrets)?;
+    save_accounts_to_dir(dir, accounts)?;
+    Ok(())
+}
+
+/// Replace the local vault snapshot in the default app storage directory using the platform [`MasterKeyStore`].
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn replace_vault_snapshot(
+    accounts: &[GoogleAccountRecord],
+    secrets: &HashMap<String, AccountSecret>,
+) -> Result<(), String> {
+    let dir = app_support_dir();
+    let key = get_or_create_master_key()?;
+    let store = InMemoryKeyStore::from_key(key);
+    replace_vault_snapshot_in_dir(&dir, &store, accounts, secrets)
+}
+
+pub fn load_accounts() -> Result<Vec<GoogleAccountRecord>, String> {
+    load_accounts_from_dir(&app_support_dir())
+}
+
+#[cfg(target_os = "macos")]
 pub fn save_accounts(accounts: &[GoogleAccountRecord]) -> Result<(), String> {
     let path = accounts_path();
     if let Some(parent) = path.parent() {
@@ -334,6 +581,7 @@ pub fn load_secrets() -> Result<HashMap<String, AccountSecret>, String> {
     Ok(map)
 }
 
+#[cfg(target_os = "macos")]
 pub fn save_secrets(secrets: &HashMap<String, AccountSecret>) -> Result<(), String> {
     let path = secrets_path();
     if let Some(parent) = path.parent() {
@@ -348,6 +596,7 @@ pub fn save_secrets(secrets: &HashMap<String, AccountSecret>) -> Result<(), Stri
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
 fn secret_is_empty(s: &AccountSecret) -> bool {
     s.totp_secret.is_none() && s.imap_app_password.is_none() && s.calendar_ics_url.is_none()
 }
@@ -356,6 +605,11 @@ pub fn to_account_view(
     rec: &GoogleAccountRecord,
     secret: Option<&AccountSecret>,
 ) -> GoogleAccountView {
+    #[cfg(target_os = "macos")]
+    let drive_local_path = find_drive_mount_for_email(&rec.email);
+    #[cfg(not(target_os = "macos"))]
+    let drive_local_path = None;
+
     GoogleAccountView {
         id: rec.id.clone(),
         email: rec.email.clone(),
@@ -372,7 +626,7 @@ pub fn to_account_view(
         has_totp: secret.and_then(|s| s.totp_secret.as_ref()).is_some(),
         has_imap_password: secret.and_then(|s| s.imap_app_password.as_ref()).is_some(),
         has_calendar_ics: secret.and_then(|s| s.calendar_ics_url.as_ref()).is_some(),
-        drive_local_path: find_drive_mount_for_email(&rec.email),
+        drive_local_path,
         created_at: rec.created_at.clone(),
         updated_at: rec.updated_at.clone(),
     }
@@ -391,6 +645,7 @@ pub fn list_google_accounts_impl() -> Result<Vec<GoogleAccountView>, String> {
         .collect())
 }
 
+#[cfg(target_os = "macos")]
 fn sync_accounts_with_chrome_scan(
     scan_res: Result<Vec<ChromeProfileInfo>, ChromeScanError>,
 ) -> Result<ChromeSyncResult, String> {
@@ -496,10 +751,12 @@ fn sync_accounts_with_chrome_scan(
     })
 }
 
+#[cfg(target_os = "macos")]
 pub fn sync_google_accounts_from_chrome_impl() -> Result<ChromeSyncResult, String> {
     sync_accounts_with_chrome_scan(scan_chrome_profiles_detailed())
 }
 
+#[cfg(target_os = "macos")]
 pub fn sync_google_accounts_from_chrome_path_impl(path: &str) -> Result<ChromeSyncResult, String> {
     let trimmed = path.trim();
     sync_accounts_with_chrome_scan(scan_chrome_profiles_from_path_detailed(
@@ -507,6 +764,7 @@ pub fn sync_google_accounts_from_chrome_path_impl(path: &str) -> Result<ChromeSy
     ))
 }
 
+#[cfg(target_os = "macos")]
 fn normalize_opt_string(v: Option<String>) -> Option<String> {
     v.and_then(|s| {
         let trimmed = s.trim().to_string();
@@ -518,6 +776,7 @@ fn normalize_opt_string(v: Option<String>) -> Option<String> {
     })
 }
 
+#[cfg(target_os = "macos")]
 pub fn save_google_account_impl(input: SaveGoogleAccountInput) -> Result<GoogleAccountView, String> {
     let email = input.email.trim().to_lowercase();
     if email.is_empty() || !email.contains('@') {
@@ -678,6 +937,7 @@ pub fn save_google_account_impl(input: SaveGoogleAccountInput) -> Result<GoogleA
     Ok(to_account_view(&record, secrets.get(&record_id)))
 }
 
+#[cfg(target_os = "macos")]
 pub fn delete_google_account_impl(id: &str) -> Result<(), String> {
     let mut accounts = load_accounts()?;
     let before = accounts.len();
@@ -696,6 +956,7 @@ pub fn delete_google_account_impl(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
 pub fn reorder_google_accounts_impl(
     ordered_ids: Vec<String>,
 ) -> Result<Vec<GoogleAccountView>, String> {
@@ -753,6 +1014,7 @@ mod tests {
         assert!(decrypt_bytes(&wrong_key, &encrypted).is_err());
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn test_keychain_find_result_distinguishes_not_found_from_other_errors() {
         let valid_hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n";
@@ -776,5 +1038,80 @@ mod tests {
 
         // Corrupted stdout on exit 0 must fail
         assert!(parse_keychain_find_result(Some(0), b"short", b"").is_err());
+    }
+
+    #[test]
+    fn test_master_key_store_encrypted_vault_roundtrip_and_key_isolation() {
+        let tmp = std::env::temp_dir().join(format!(
+            "openbox-vault-keystore-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let store_a = InMemoryKeyStore::new();
+        let store_b = InMemoryKeyStore::new();
+        // Lazy generation should be stable across calls on the same store
+        let key_a_1 = store_a.get_or_create_master_key().unwrap();
+        let key_a_2 = store_a.get_or_create_master_key().unwrap();
+        assert_eq!(key_a_1, key_a_2);
+        assert_ne!(key_a_1, store_b.get_or_create_master_key().unwrap());
+
+        let accounts = vec![GoogleAccountRecord {
+            id: "acc-1".to_string(),
+            email: "alice@gmail.com".to_string(),
+            label: "Alice Work".to_string(),
+            tags: vec!["work".to_string()],
+            color: "#4f5bf0".to_string(),
+            chrome_profile_dir: Some("Default".to_string()),
+            chrome_profile_name: Some("Work".to_string()),
+            avatar_data_url: None,
+            recovery_email: None,
+            subscription_note: None,
+            notes: None,
+            custom_links: Vec::new(),
+            created_at: "2026-12-09T00:00:00Z".to_string(),
+            updated_at: "2026-12-09T00:00:00Z".to_string(),
+        }];
+        let mut secrets = HashMap::new();
+        secrets.insert(
+            "acc-1".to_string(),
+            AccountSecret {
+                totp_secret: Some("JBSWY3DPEHPK3PXP".to_string()),
+                totp_digits: Some(6),
+                totp_period: Some(30),
+                totp_algorithm: Some("SHA1".to_string()),
+                imap_app_password: Some("abcd efgh ijkl mnop".to_string()),
+                calendar_ics_url: Some(
+                    "https://calendar.google.com/calendar/ical/private-secret/basic.ics"
+                        .to_string(),
+                ),
+            },
+        );
+
+        replace_vault_snapshot_in_dir(&tmp, &store_a, &accounts, &secrets).unwrap();
+
+        // Encrypted file on disk must never contain plaintext secrets
+        let raw_enc = std::fs::read(tmp.join("google_secrets.enc")).unwrap();
+        let raw_str = String::from_utf8_lossy(&raw_enc);
+        assert!(!raw_str.contains("JBSWY3DPEHPK3PXP"));
+        assert!(!raw_str.contains("abcd efgh ijkl mnop"));
+        assert!(!raw_str.contains("private-secret"));
+
+        // Decryption with the same store succeeds
+        let (loaded_accounts, loaded_secrets) =
+            export_vault_snapshot_from_dir(&tmp, &store_a).unwrap();
+        assert_eq!(loaded_accounts, accounts);
+        assert_eq!(loaded_secrets, secrets);
+
+        // Decryption with a different MasterKeyStore must fail
+        assert!(load_secrets_from_dir(&tmp, &store_b).is_err());
+
+        // Re-encrypting snapshot with store_b replaces both accounts and secrets cleanly
+        replace_vault_snapshot_in_dir(&tmp, &store_b, &[], &HashMap::new()).unwrap();
+        let (after_acc, after_sec) = export_vault_snapshot_from_dir(&tmp, &store_b).unwrap();
+        assert!(after_acc.is_empty());
+        assert!(after_sec.is_empty());
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
