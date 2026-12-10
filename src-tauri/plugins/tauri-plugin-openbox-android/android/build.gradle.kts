@@ -30,5 +30,9 @@ kotlin {
 dependencies {
     implementation(project(":tauri-android"))
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.biometric:biometric:1.1.0")
+    // Pure Java QR decoder. Do not switch this to Play Services ML Kit: that path
+    // crashes the process on HyperOS devices without a usable barcode module.
+    implementation("com.google.zxing:core:3.5.3")
 }

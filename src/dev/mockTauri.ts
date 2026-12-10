@@ -755,6 +755,11 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   }),
   mobile_set_privacy_screen: (args) => Boolean(args.enabled),
   mobile_set_keep_screen_on: (args) => Boolean(args.enabled),
+  mobile_scan_qr: () => ({
+    status: "unavailable",
+    content: null,
+    message: "桌面预览不能打开相机",
+  }),
   mobile_list_files: (args) => {
     const p = String(args.path || "/");
     return {

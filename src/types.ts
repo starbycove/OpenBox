@@ -465,6 +465,12 @@ export interface MobileBiometricAuthResult {
   error: string | null;
 }
 
+export interface MobileQrScanResult {
+  status: "ok" | "denied" | "cancelled" | "unavailable" | string;
+  content?: string | null;
+  message?: string | null;
+}
+
 export interface LanApiFileEntry {
   name: string;
   path: string;

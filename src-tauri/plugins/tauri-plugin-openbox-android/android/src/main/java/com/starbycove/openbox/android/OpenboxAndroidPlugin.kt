@@ -3,6 +3,8 @@ package com.starbycove.openbox.android
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import androidx.activity.result.ActivityResult
+import app.tauri.annotation.ActivityCallback
 import android.net.Uri
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -64,11 +66,13 @@ class BooleanFlagArgs {
  * 2. Share Sheet (`ACTION_SEND` & `ACTION_SEND_MULTIPLE`) cold-start & hot-start (`onNewIntent`) URI staging.
  * 3. `BiometricPrompt` authentication (biometrics + device credential PIN/pattern/password).
  * 4. Window flags: `FLAG_SECURE` (privacy / anti-shoulder-surfing) and `FLAG_KEEP_SCREEN_ON` (foreground uploads).
+ * 5. In-app QR scan that does not go through Play Services ML Kit.
  */
 @TauriPlugin
 class OpenboxAndroidPlugin(private val activity: Activity) : Plugin(activity) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private var restoreSecureAfterScan = false
     private val nsdExecutor = Executors.newCachedThreadPool()
 
     private val shareLock = Object()
@@ -727,6 +731,54 @@ class OpenboxAndroidPlugin(private val activity: Activity) : Plugin(activity) {
             } catch (e: Exception) {
                 invoke.reject("Failed to toggle FLAG_SECURE: ${e.message}")
             }
+        }
+    }
+
+    // =========================================================================
+    // 5. QR scan (Camera2 + ZXing). Never call the Tauri barcode plugin here:
+    //    its ML Kit client throws on the main thread and kills the process.
+    // =========================================================================
+
+    @Command
+    fun scanQr(invoke: Invoke) {
+        mainHandler.post {
+            try {
+                val hadSecure =
+                    activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+                restoreSecureAfterScan = hadSecure
+                if (hadSecure) {
+                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+                val intent = Intent(activity, QrScanActivity::class.java)
+                startActivityForResult(invoke, intent, "qrScanResult")
+            } catch (e: Exception) {
+                restoreSecureFlag()
+                invoke.reject("无法打开扫码界面: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    @ActivityCallback
+    private fun qrScanResult(invoke: Invoke, result: ActivityResult) {
+        restoreSecureFlag()
+        val data = result.data
+        val status = data?.getStringExtra(QrScanActivity.EXTRA_STATUS)
+            ?: QrScanActivity.STATUS_CANCELLED
+        val content = data?.getStringExtra(QrScanActivity.EXTRA_CONTENT)
+        val message = data?.getStringExtra(QrScanActivity.EXTRA_MESSAGE)
+        val ret = JSObject()
+        ret.put("status", status)
+        if (!content.isNullOrEmpty()) ret.put("content", content)
+        if (!message.isNullOrEmpty()) ret.put("message", message)
+        invoke.resolve(ret)
+    }
+
+    private fun restoreSecureFlag() {
+        if (!restoreSecureAfterScan) return
+        restoreSecureAfterScan = false
+        try {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } catch (_: Exception) {
         }
     }
 

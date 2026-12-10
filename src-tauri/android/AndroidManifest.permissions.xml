@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Barcode plugin omits required, which defaults to true. Keep it optional. -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <!-- M3: Same Wi-Fi mDNS/NSD discovery (`_openbox._tcp.local.`) -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />

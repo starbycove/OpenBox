@@ -274,42 +274,54 @@ export function MobileDeviceTab({
     }
   };
 
+  const scanOpenBoxQr = async (): Promise<
+    | { kind: "text"; content: string }
+    | { kind: "denied" }
+    | { kind: "cancelled" }
+    | { kind: "failed"; message: string }
+  > => {
+    try {
+      const result = await api.mobileScanQr();
+      if (result.status === "ok" && result.content?.trim()) {
+        return { kind: "text", content: result.content.trim() };
+      }
+      if (result.status === "denied") return { kind: "denied" };
+      if (result.status === "cancelled") return { kind: "cancelled" };
+      return {
+        kind: "failed",
+        message: result.message?.trim() || "扫码界面没有打开",
+      };
+    } catch (e) {
+      return { kind: "failed", message: String(e) };
+    }
+  };
+
   const handleScanQr = async () => {
     setScanning(true);
     setFeedback(null);
     try {
-      const scanner = await import("@tauri-apps/plugin-barcode-scanner");
-      let perm = await scanner.checkPermissions();
-      if (perm !== "granted") {
-        perm = await scanner.requestPermissions();
+      const scanned = await scanOpenBoxQr();
+      if (scanned.kind === "text") {
+        await performPair(scanned.content);
+        return;
       }
-      if (perm !== "granted") {
+      if (scanned.kind === "cancelled") {
+        setFeedback({ type: "info", text: "已取消扫码" });
+        return;
+      }
+      if (scanned.kind === "denied") {
         setFeedback({
           type: "destructive",
-          text: "未授予相机权限，请在系统设置中允许相机访问，或展开下方手动粘贴配对串",
+          text: "未授予相机权限。请在系统设置中允许 OpenBox 使用相机，或在下方手动粘贴配对串。",
         });
         setShowManual(true);
         return;
       }
-
-      const result = await scanner.scan({
-        windowed: false,
-        formats: [scanner.Format.QRCode],
+      setFeedback({
+        type: "destructive",
+        text: `扫码不可用（${scanned.message}），可使用下方手动输入配对串完成配对`,
       });
-      if (result?.content) {
-        await performPair(result.content);
-      }
-    } catch (e) {
-      const msg = String(e);
-      if (msg.toLowerCase().includes("cancel")) {
-        setFeedback({ type: "info", text: "已取消扫码" });
-      } else {
-        setFeedback({
-          type: "destructive",
-          text: `扫码不可用（${msg}），可使用下方手动输入配对串完成配对`,
-        });
-        setShowManual(true);
-      }
+      setShowManual(true);
     } finally {
       setScanning(false);
     }
@@ -353,38 +365,28 @@ export function MobileDeviceTab({
     setScanningSyncQr(true);
     setFeedback(null);
     try {
-      const scanner = await import("@tauri-apps/plugin-barcode-scanner");
-      let perm = await scanner.checkPermissions();
-      if (perm !== "granted") {
-        perm = await scanner.requestPermissions();
+      const scanned = await scanOpenBoxQr();
+      if (scanned.kind === "text") {
+        await performSyncByQr(scanned.content);
+        return;
       }
-      if (perm !== "granted") {
+      if (scanned.kind === "cancelled") {
+        setFeedback({ type: "info", text: "已取消扫描同步码" });
+        return;
+      }
+      if (scanned.kind === "denied") {
         setFeedback({
           type: "destructive",
-          text: "未授予相机权限，请输入 Mac 上显示的 6 位一次性同步确认码，或粘贴同步串",
+          text: "未授予相机权限。请在系统设置中允许 OpenBox 使用相机，或输入 6 位同步确认码，或粘贴同步串。",
         });
         setShowManualSync(true);
         return;
       }
-
-      const result = await scanner.scan({
-        windowed: false,
-        formats: [scanner.Format.QRCode],
+      setFeedback({
+        type: "destructive",
+        text: `扫码不可用（${scanned.message}），可直接使用 6 位确认码或手动粘贴同步串`,
       });
-      if (result?.content) {
-        await performSyncByQr(result.content);
-      }
-    } catch (e) {
-      const msg = String(e);
-      if (msg.toLowerCase().includes("cancel")) {
-        setFeedback({ type: "info", text: "已取消扫描同步码" });
-      } else {
-        setFeedback({
-          type: "destructive",
-          text: `扫码不可用（${msg}），可直接使用 6 位确认码或手动粘贴同步串`,
-        });
-        setShowManualSync(true);
-      }
+      setShowManualSync(true);
     } finally {
       setScanningSyncQr(false);
     }

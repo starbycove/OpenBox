@@ -202,6 +202,14 @@ impl<R: Runtime> OpenboxAndroid<R> {
             .map_err(|e| format!("切换屏幕常亮失败: {e}"))?;
         Ok(resp.enabled)
     }
+
+    /// Opens the in-app QR screen. Resolves only after the user finishes or the screen cannot open.
+    /// `status` is `ok`, `denied`, `cancelled`, or `unavailable`.
+    pub fn scan_qr(&self) -> Result<serde_json::Value, String> {
+        self.0
+            .run_mobile_plugin("scanQr", serde_json::json!({}))
+            .map_err(|e| format!("打开扫码界面失败: {e}"))
+    }
 }
 
 #[cfg(target_os = "android")]

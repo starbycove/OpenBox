@@ -39,6 +39,24 @@ const REQUIRED_PERMISSIONS = [
 const CAMERA_FEATURE_TAG =
   '    <uses-feature android:name="android.hardware.camera" android:required="false" />';
 
+// The barcode plugin declares camera.any with required defaulting to true.
+// tools:replace keeps sideload installs working on phones and avoids a merger conflict.
+const CAMERA_ANY_FEATURE_TAG =
+  '    <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required" />';
+
+function hasExactAndroidName(xml, name) {
+  const escaped = name.replace(/[.]/g, "\\.");
+  return new RegExp(`android:name="${escaped}"(?![\\w.])`).test(xml);
+}
+
+function ensureToolsNamespace(xml) {
+  if (xml.includes("xmlns:tools=")) return xml;
+  return xml.replace(
+    /<manifest\b([^>]*)>/,
+    `<manifest$1 xmlns:tools="http://schemas.android.com/tools">`
+  );
+}
+
 const SHARE_START_MARKER = "<!-- OPENBOX_SHARE_INTENT_FILTERS_START -->";
 const SHARE_END_MARKER = "<!-- OPENBOX_SHARE_INTENT_FILTERS_END -->";
 
@@ -71,15 +89,25 @@ const SHARE_INTENT_FILTERS_BLOCK = `            ${SHARE_START_MARKER}
             ${SHARE_END_MARKER}`;
 
 export function patchAndroidManifest(rawXml) {
-  let xml = rawXml;
+  let xml = ensureToolsNamespace(rawXml);
+
+  const cameraAnyRe =
+    /<uses-feature\b[^>]*android:name="android\.hardware\.camera\.any"[^>]*\/?>/;
+  const hadCameraAny = cameraAnyRe.test(xml);
+  if (hadCameraAny) {
+    xml = xml.replace(cameraAnyRe, CAMERA_ANY_FEATURE_TAG.trim());
+  }
 
   // 1. Ensure all required <uses-permission> tags exist before <application
   const missingPermTags = REQUIRED_PERMISSIONS.filter(
     (perm) => !xml.includes(`android:name="${perm}"`)
   ).map((perm) => `    <uses-permission android:name="${perm}" />`);
 
-  if (!xml.includes('android:name="android.hardware.camera"')) {
+  if (!hasExactAndroidName(xml, "android.hardware.camera")) {
     missingPermTags.push(CAMERA_FEATURE_TAG);
+  }
+  if (!hadCameraAny) {
+    missingPermTags.push(CAMERA_ANY_FEATURE_TAG);
   }
 
   if (missingPermTags.length > 0) {
@@ -169,6 +197,17 @@ function runSelfTest() {
   }
   if (!once.includes('android:launchMode="singleTask"')) {
     throw new Error("MainActivity launchMode was not updated to singleTask");
+  }
+  if (!once.includes('xmlns:tools="http://schemas.android.com/tools"')) {
+    throw new Error("tools namespace was not added");
+  }
+  if (
+    !hasExactAndroidName(once, "android.hardware.camera") ||
+    !once.includes('android:name="android.hardware.camera.any"') ||
+    !once.includes('android:required="false"') ||
+    !once.includes('tools:replace="android:required"')
+  ) {
+    throw new Error("Camera features were not marked optional");
   }
   if (
     !once.includes("android.intent.action.SEND") ||

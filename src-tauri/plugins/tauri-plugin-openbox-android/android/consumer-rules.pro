@@ -1,1 +1,2 @@
 -keep class com.starbycove.openbox.android.** { *; }
+-keep class com.google.zxing.** { *; }

@@ -101,6 +101,17 @@ pub struct MobileBiometricAuthResult {
     pub error: Option<String>,
 }
 
+/// Result of the Android companion QR screen.
+/// `status` is `ok`, `denied`, `cancelled`, or `unavailable`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MobileQrScanResult {
+    pub status: String,
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MobileMdnsReconnectResult {
     pub discovered_count: usize,
@@ -1438,6 +1449,53 @@ pub async fn mobile_set_privacy_screen(app: AppHandle, enabled: bool) -> Result<
     }
 }
 
+fn parse_mobile_qr_scan(value: &serde_json::Value) -> MobileQrScanResult {
+    let status = value
+        .get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("unavailable")
+        .to_string();
+    let content = value
+        .get("content")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let message = value
+        .get("message")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    MobileQrScanResult {
+        status,
+        content,
+        message,
+    }
+}
+
+#[tauri::command]
+pub async fn mobile_scan_qr(app: AppHandle) -> Result<MobileQrScanResult, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_openbox_android::OpenboxAndroidExt;
+        let app_clone = app.clone();
+        let value = tokio::task::spawn_blocking(move || app_clone.openbox_android().scan_qr())
+            .await
+            .map_err(|e| format!("后台扫码任务异常: {e}"))??;
+        return Ok(parse_mobile_qr_scan(&value));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(MobileQrScanResult {
+            status: "unavailable".to_string(),
+            content: None,
+            message: Some("扫码仅在安卓伴侣端可用".to_string()),
+        })
+    }
+}
+
 #[tauri::command]
 pub async fn mobile_set_keep_screen_on(app: AppHandle, enabled: bool) -> Result<bool, String> {
     #[cfg(target_os = "android")]
@@ -1877,6 +1935,29 @@ pub async fn mobile_send_note(app: AppHandle, text: String) -> Result<LanNoteIte
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn qr_scan_result_keeps_denial_and_drops_blank_content() {
+        let denied = parse_mobile_qr_scan(&serde_json::json!({
+            "status": "denied",
+            "message": "  未授予相机权限  "
+        }));
+        assert_eq!(denied.status, "denied");
+        assert_eq!(denied.content, None);
+        assert_eq!(denied.message.as_deref(), Some("未授予相机权限"));
+
+        let blank = parse_mobile_qr_scan(&serde_json::json!({
+            "status": "ok",
+            "content": "   "
+        }));
+        assert_eq!(blank.status, "ok");
+        assert_eq!(blank.content, None);
+
+        let missing = parse_mobile_qr_scan(&serde_json::json!({}));
+        assert_eq!(missing.status, "unavailable");
+        assert_eq!(missing.content, None);
+        assert_eq!(missing.message, None);
+    }
 
     #[test]
     fn sanitize_and_mime_classification() {
