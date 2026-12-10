@@ -59,6 +59,7 @@ import type {
 interface GoogleAccountsPageProps {
   showToast: (notice: Omit<ToastNotice, "id">) => void;
   onSummaryChange?: (accountCount: number, unreadCount: number) => void;
+  platform?: "macos" | "windows";
 }
 
 type AccountSortMode =
@@ -205,6 +206,7 @@ function formatTotpCode(code: string): string {
 export function GoogleAccountsPage({
   showToast,
   onSummaryChange,
+  platform = "macos",
 }: GoogleAccountsPageProps) {
   const [accounts, setAccounts] = useState<GoogleAccountView[]>([]);
   const { sites: quickSites, saveSites: saveQuickSites } = useQuickSites();
@@ -717,7 +719,9 @@ export function GoogleAccountsPage({
             {accounts.length}
           </span>
           <span className="hidden truncate text-xs text-muted-foreground @3xl:inline">
-            Chrome 多账号工作区 · 本地钥匙串 2FA · 快捷服务直达
+            {platform === "windows"
+              ? "Chrome 多账号工作区 · 凭据管理器 2FA · 快捷服务直达"
+              : "Chrome 多账号工作区 · 本地钥匙串 2FA · 快捷服务直达"}
           </span>
         </div>
 
@@ -752,14 +756,18 @@ export function GoogleAccountsPage({
               <div className="flex flex-1 flex-col gap-3">
                 <div>
                   <AlertTitle>
-                    {isStaleChromeAuth
-                      ? "应用签名已更新，需要重新授权或改用免权限目录导入"
-                      : "需要授权读取 Chrome 资料目录（支持免「完全磁盘访问权限」导入）"}
+                    {platform === "windows"
+                      ? "无法直接读取 Chrome 资料目录"
+                      : isStaleChromeAuth
+                        ? "应用签名已更新，需要重新授权或改用免权限目录导入"
+                        : "需要授权读取 Chrome 资料目录（支持免「完全磁盘访问权限」导入）"}
                   </AlertTitle>
                   <AlertDescription>
-                    {isStaleChromeAuth
-                      ? "当前版本采用临时签名，更新后系统设置里的「完全磁盘访问权限」开关虽仍显示开启，但旧签名授权已失配。推荐直接点击下方「选择 Chrome 目录导入」立即完成同步（无需重启）；如需恢复一键直扫，请先移除旧条目或运行重置命令后再重新勾选。"
-                      : "macOS 拦截了跨应用直接读取 Chrome 资料目录。你可以直接点击下方「选择 Chrome 目录导入」通过系统安全选框完成授权（无需开启全局「完全磁盘访问权限」、无需重启应用），或在添加账号时手动填写 Profile 目录名。"}
+                    {platform === "windows"
+                      ? "可以选择 Chrome 的 User Data 目录或 Local State 文件导入，也可以在添加账号时手动填写 Profile 目录名。"
+                      : isStaleChromeAuth
+                        ? "当前版本采用临时签名，更新后系统设置里的「完全磁盘访问权限」开关虽仍显示开启，但旧签名授权已失配。推荐直接点击下方「选择 Chrome 目录导入」立即完成同步（无需重启）；如需恢复一键直扫，请先移除旧条目或运行重置命令后再重新勾选。"
+                        : "macOS 拦截了跨应用直接读取 Chrome 资料目录。你可以直接点击下方「选择 Chrome 目录导入」通过系统安全选框完成授权（无需开启全局「完全磁盘访问权限」、无需重启应用），或在添加账号时手动填写 Profile 目录名。"}
                   </AlertDescription>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -773,7 +781,7 @@ export function GoogleAccountsPage({
                     ) : (
                       <FolderOpen className="h-3.5 w-3.5" />
                     )}
-                    选择 Chrome 目录导入（免完全磁盘访问）
+                    {platform === "windows" ? "选择 Chrome 目录导入" : "选择 Chrome 目录导入（免完全磁盘访问）"}
                   </Button>
                   <Button
                     size="sm"
@@ -794,33 +802,37 @@ export function GoogleAccountsPage({
                     <RefreshCw className="h-3.5 w-3.5" />
                     重试同步
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="bg-card"
-                    onClick={() =>
-                      void handleCopy(
-                        "tcc-reset-cmd",
-                        TCC_RESET_CMD,
-                        "权限重置命令"
-                      )
-                    }
-                  >
-                    {copiedKey === "tcc-reset-cmd" ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                    复制重置命令
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="bg-card"
-                    onClick={() => void api.openSystemPane("full_disk_access")}
-                  >
-                    去系统设置授权
-                  </Button>
+                  {platform !== "windows" && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="bg-card"
+                        onClick={() =>
+                          void handleCopy(
+                            "tcc-reset-cmd",
+                            TCC_RESET_CMD,
+                            "权限重置命令"
+                          )
+                        }
+                      >
+                        {copiedKey === "tcc-reset-cmd" ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        复制重置命令
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="bg-card"
+                        onClick={() => void api.openSystemPane("full_disk_access")}
+                      >
+                        去系统设置授权
+                      </Button>
+                    </>
+                  )}
                 </div>
               </div>
               <button
@@ -1528,7 +1540,9 @@ export function GoogleAccountsPage({
                   {form.id ? "编辑 Google 账号" : "添加 Google 账号"}
                 </CardTitle>
                 <CardDescription>
-                  敏感凭据会加密存入本地保险箱，主密钥由 macOS 钥匙串托管
+                  {platform === "windows"
+                    ? "2FA 密钥、邮箱密码和日历链接会加密保存，主密钥放在 Windows 凭据管理器，不会写入普通文件或日志"
+                    : "敏感凭据会加密存入本地保险箱，主密钥由 macOS 钥匙串托管"}
                 </CardDescription>
               </div>
               <button

@@ -292,7 +292,10 @@ export function CommandPalette({
     const visible = windowsShell
       ? commands.filter((item) =>
           [
+            "nav-starter",
             "nav-discover",
+            "nav-apps",
+            "nav-google",
             "nav-env",
             "nav-queue",
             "act-theme-light",
@@ -303,7 +306,14 @@ export function CommandPalette({
       : commands;
     return visible.map((item) => {
       if (!windowsShell) return item;
+      if (item.id === "nav-starter") return { ...item, subtitle: "从新机启航映射到 winget 的精选软件" };
       if (item.id === "nav-discover") return { ...item, subtitle: "用 winget 搜索并安装软件" };
+      if (item.id === "nav-apps") {
+        return { ...item, label: "已安装", subtitle: "用 winget list 查看、升级或卸载" };
+      }
+      if (item.id === "nav-google") {
+        return { ...item, subtitle: "Chrome 配置、2FA、Gmail 验证码和日历" };
+      }
       if (item.id === "nav-env") return { ...item, subtitle: "检测 winget、版本和软件源" };
       if (item.id === "nav-queue") return { ...item, subtitle: "查看安装进度、失败和重试" };
       if (item.id === "act-theme-light") return { ...item, subtitle: "明亮清爽的浅色界面" };

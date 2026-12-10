@@ -51,6 +51,15 @@ export interface WingetPackage {
   truncated: boolean;
 }
 
+export interface WingetInstalledPackage {
+  id: string;
+  name: string;
+  version: string;
+  available: string;
+  source: string;
+  manageable: boolean;
+}
+
 export interface InstalledInfo {
   id: string;
   installed: boolean;

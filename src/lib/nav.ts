@@ -79,13 +79,20 @@ export const NAV_GROUPS: NavGroup[] = [
 /** Flat nav order; the nine primary items map to ⌘1…⌘9. */
 export const NAV_ORDER: NavTab[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
 
-/** Windows W1 shell: search, install queue, and winget environment only. */
+/** Windows W2 shell: curated winget list, installed apps, and Google accounts. */
 export const WINDOWS_NAV_GROUPS: NavGroup[] = [
+  {
+    id: "account",
+    label: "账号管理",
+    items: [{ id: "google_accounts", label: NAV_LABELS.google_accounts, icon: KeyRound }],
+  },
   {
     id: "software",
     label: "软件中心",
     items: [
+      { id: "starter", label: NAV_LABELS.starter, icon: Rocket },
       { id: "discover", label: NAV_LABELS.discover, icon: Compass },
+      { id: "apps", label: "已安装", icon: Package },
       { id: "queue", label: NAV_LABELS.queue, icon: ListOrdered },
       { id: "env", label: NAV_LABELS.env, icon: Cpu },
     ],

@@ -494,6 +494,24 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     };
   },
   open_app_installer: () => null,
+  list_installed_winget: () => [
+    {
+      id: "Google.Chrome",
+      name: "Google Chrome",
+      version: "131.0.6778.86",
+      available: "132.0.6834.84",
+      source: "winget",
+      manageable: true,
+    },
+    {
+      id: "ARP\\Machine\\X64\\OldApp",
+      name: "旧安装记录",
+      version: "1.0.0",
+      available: "",
+      source: "",
+      manageable: false,
+    },
+  ],
   search_winget_catalog: (args) => {
     const q = String(args.query ?? "").toLowerCase();
     const all = [

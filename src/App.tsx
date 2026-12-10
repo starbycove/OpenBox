@@ -31,6 +31,8 @@ import {
 import { DiscoverPage, type DiscoverMode } from "./pages/DiscoverPage";
 import { WingetDiscoverPage } from "./pages/WingetDiscoverPage";
 import { WingetEnvPage } from "./pages/WingetEnvPage";
+import { WingetInstalledPage } from "./pages/WingetInstalledPage";
+import { WingetStarterPage } from "./pages/WingetStarterPage";
 import type {
   AppItem,
   EnvLogEvent,
@@ -264,8 +266,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!runtimePlatform) return;
+    document.title =
+      runtimePlatform === "windows" ? "OpenBox" : "OpenBox — macOS 软件中心";
+  }, [runtimePlatform]);
+
+  useEffect(() => {
     if (runtimePlatform !== "windows") return;
     void refreshWinget();
+    api
+      .listGoogleAccounts()
+      .then((accs) => setGoogleAccountCount(accs.length))
+      .catch(() => {});
   }, [runtimePlatform, refreshWinget]);
 
   useEffect(() => {
@@ -942,12 +954,39 @@ export default function App() {
         <main className="@container min-w-0 flex-1 overflow-hidden bg-background">
           <PageErrorBoundary key={activeTab} pageLabel={navLabel(activeTab)}>
           <Suspense fallback={<PageFallback />}>
+          {isWindows && activeTab === "starter" && (
+            <WingetStarterPage
+              tasks={tasks}
+              winget={wingetStatus}
+              onInstall={(item) => enqueueAndRun([item], "install")}
+              onOpenEnv={() => setActiveTab("env")}
+            />
+          )}
           {isWindows && activeTab === "discover" && (
             <WingetDiscoverPage
               tasks={tasks}
               winget={wingetStatus}
               onInstall={(item) => enqueueAndRun([item], "install")}
               onOpenEnv={() => setActiveTab("env")}
+            />
+          )}
+          {isWindows && activeTab === "apps" && (
+            <WingetInstalledPage
+              tasks={tasks}
+              winget={wingetStatus}
+              onUpgrade={(item) => enqueueAndRun([item], "upgrade")}
+              onUninstall={(item) => enqueueAndRun([item], "uninstall")}
+              onOpenEnv={() => setActiveTab("env")}
+            />
+          )}
+          {isWindows && activeTab === "google_accounts" && (
+            <GoogleAccountsPage
+              platform="windows"
+              showToast={showToast}
+              onSummaryChange={(accCount, unreadCount) => {
+                setGoogleAccountCount(accCount);
+                setGoogleUnreadCount(unreadCount);
+              }}
             />
           )}
           {isWindows && activeTab === "env" && (

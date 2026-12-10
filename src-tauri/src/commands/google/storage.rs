@@ -1,15 +1,15 @@
 #[cfg(target_os = "macos")]
 use crate::commands::env::home_dir;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use crate::commands::google::chrome::{
     detect_app_signing_mode, scan_chrome_profiles_detailed, scan_chrome_profiles_from_path_detailed,
     ChromeProfileInfo, ChromeScanError,
 };
 #[cfg(target_os = "macos")]
 use crate::commands::google::drive::find_drive_mount_for_email;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use crate::commands::google::totp::parse_totp_input;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use chrono::Utc;
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use ring::rand::{SecureRandom, SystemRandom};
@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use uuid::Uuid;
 
 #[cfg(target_os = "macos")]
@@ -106,7 +106,7 @@ pub fn set_storage_dir(dir: PathBuf) {
     let _ = CUSTOM_STORAGE_DIR.set(dir);
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChromeSyncResult {
     pub error_code: String,
@@ -175,7 +175,7 @@ pub struct GoogleAccountView {
     pub updated_at: String,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveGoogleAccountInput {
     pub id: Option<String>,
@@ -206,12 +206,32 @@ pub fn app_support_dir() -> PathBuf {
     }
     #[cfg(target_os = "macos")]
     {
-        home_dir().join("Library/Application Support/com.starbycove.openbox")
+        return home_dir().join("Library/Application Support/com.starbycove.openbox");
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        let base = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Users\Default\AppData\Roaming"));
+        return base.join("com.starbycove.openbox");
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         std::env::temp_dir().join("openbox")
     }
+}
+
+/// Accept only a 32-byte credential blob. The bytes themselves are never written into the error.
+pub fn master_key_from_credential_blob(blob: &[u8]) -> Result<[u8; 32], String> {
+    if blob.len() != 32 {
+        return Err(format!(
+            "Windows 凭据管理器里的主密钥长度异常 ({})",
+            blob.len()
+        ));
+    }
+    let mut out = [0u8; 32];
+    out.copy_from_slice(blob);
+    Ok(out)
 }
 
 fn accounts_path_in(dir: &Path) -> PathBuf {
@@ -222,7 +242,7 @@ fn secrets_path_in(dir: &Path) -> PathBuf {
     dir.join("google_secrets.enc")
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn accounts_path() -> PathBuf {
     accounts_path_in(&app_support_dir())
 }
@@ -368,7 +388,11 @@ pub fn default_master_key_store() -> Result<Arc<dyn MasterKeyStore>, String> {
     {
         Ok(Arc::new(MacOsKeychainStore))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        Ok(Arc::new(super::wincred::WindowsCredentialStore))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         Err("当前平台尚未初始化系统密钥库（Android Keystore 插件未注册）".to_string())
     }
@@ -553,7 +577,7 @@ pub fn load_accounts() -> Result<Vec<GoogleAccountRecord>, String> {
     load_accounts_from_dir(&app_support_dir())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn save_accounts(accounts: &[GoogleAccountRecord]) -> Result<(), String> {
     let path = accounts_path();
     if let Some(parent) = path.parent() {
@@ -581,7 +605,7 @@ pub fn load_secrets() -> Result<HashMap<String, AccountSecret>, String> {
     Ok(map)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn save_secrets(secrets: &HashMap<String, AccountSecret>) -> Result<(), String> {
     let path = secrets_path();
     if let Some(parent) = path.parent() {
@@ -596,7 +620,7 @@ pub fn save_secrets(secrets: &HashMap<String, AccountSecret>) -> Result<(), Stri
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn secret_is_empty(s: &AccountSecret) -> bool {
     s.totp_secret.is_none() && s.imap_app_password.is_none() && s.calendar_ics_url.is_none()
 }
@@ -645,7 +669,7 @@ pub fn list_google_accounts_impl() -> Result<Vec<GoogleAccountView>, String> {
         .collect())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn sync_accounts_with_chrome_scan(
     scan_res: Result<Vec<ChromeProfileInfo>, ChromeScanError>,
 ) -> Result<ChromeSyncResult, String> {
@@ -751,12 +775,12 @@ fn sync_accounts_with_chrome_scan(
     })
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn sync_google_accounts_from_chrome_impl() -> Result<ChromeSyncResult, String> {
     sync_accounts_with_chrome_scan(scan_chrome_profiles_detailed())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn sync_google_accounts_from_chrome_path_impl(path: &str) -> Result<ChromeSyncResult, String> {
     let trimmed = path.trim();
     sync_accounts_with_chrome_scan(scan_chrome_profiles_from_path_detailed(
@@ -764,7 +788,7 @@ pub fn sync_google_accounts_from_chrome_path_impl(path: &str) -> Result<ChromeSy
     ))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn normalize_opt_string(v: Option<String>) -> Option<String> {
     v.and_then(|s| {
         let trimmed = s.trim().to_string();
@@ -776,7 +800,7 @@ fn normalize_opt_string(v: Option<String>) -> Option<String> {
     })
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn save_google_account_impl(input: SaveGoogleAccountInput) -> Result<GoogleAccountView, String> {
     let email = input.email.trim().to_lowercase();
     if email.is_empty() || !email.contains('@') {
@@ -937,7 +961,7 @@ pub fn save_google_account_impl(input: SaveGoogleAccountInput) -> Result<GoogleA
     Ok(to_account_view(&record, secrets.get(&record_id)))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn delete_google_account_impl(id: &str) -> Result<(), String> {
     let mut accounts = load_accounts()?;
     let before = accounts.len();
@@ -956,7 +980,7 @@ pub fn delete_google_account_impl(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn reorder_google_accounts_impl(
     ordered_ids: Vec<String>,
 ) -> Result<Vec<GoogleAccountView>, String> {
@@ -1038,6 +1062,40 @@ mod tests {
 
         // Corrupted stdout on exit 0 must fail
         assert!(parse_keychain_find_result(Some(0), b"short", b"").is_err());
+    }
+
+    #[test]
+    fn credential_blob_rejects_any_length_other_than_32_without_echoing_bytes() {
+        assert!(master_key_from_credential_blob(&[1, 2, 3]).is_err());
+        let key = master_key_from_credential_blob(&[7u8; 32]).unwrap();
+        assert_eq!(key, [7u8; 32]);
+        let err = master_key_from_credential_blob(b"secret-password-should-not-appear").unwrap_err();
+        assert!(!err.contains("secret-password"));
+    }
+
+    #[test]
+    fn account_record_json_does_not_carry_secret_fields() {
+        let record = GoogleAccountRecord {
+            id: "acc".into(),
+            email: "a@gmail.com".into(),
+            label: "A".into(),
+            tags: Vec::new(),
+            color: "#2563eb".into(),
+            chrome_profile_dir: None,
+            chrome_profile_name: None,
+            avatar_data_url: None,
+            recovery_email: None,
+            subscription_note: None,
+            notes: None,
+            custom_links: Vec::new(),
+            created_at: "2026-12-10T00:00:00Z".into(),
+            updated_at: "2026-12-10T00:00:00Z".into(),
+        };
+        let json = serde_json::to_string(&record).unwrap();
+        assert!(!json.contains("totp"));
+        assert!(!json.contains("imap"));
+        assert!(!json.contains("calendar_ics"));
+        assert!(!json.contains("password"));
     }
 
     #[test]

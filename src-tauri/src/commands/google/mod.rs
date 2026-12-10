@@ -1,11 +1,13 @@
 pub mod calendar;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod chrome;
 #[cfg(target_os = "macos")]
 pub mod drive;
 pub mod imap;
 pub mod storage;
 pub mod totp;
+#[cfg(target_os = "windows")]
+pub mod wincred;
 
 /// Shared blocking-pool helper used by both desktop and mobile Google commands.
 async fn run_blocking<T, F>(f: F) -> Result<T, String>
@@ -77,12 +79,13 @@ mod shared_commands {
 
 pub use shared_commands::*;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod desktop_commands {
     use super::chrome::{
         get_chrome_picker_default_dir_impl, open_in_chrome_profile_impl, scan_chrome_profiles_impl,
         ChromeProfileInfo,
     };
+    #[cfg(target_os = "macos")]
     use super::drive::{scan_google_drives_impl, sync_profile_google_drive_impl, LocalGoogleDrive};
     use super::run_blocking;
     use super::storage::{
@@ -90,6 +93,7 @@ mod desktop_commands {
         sync_google_accounts_from_chrome_impl, sync_google_accounts_from_chrome_path_impl,
         ChromeSyncResult, GoogleAccountView, SaveGoogleAccountInput,
     };
+    #[cfg(target_os = "macos")]
     use crate::models::OpenBoxProfile;
 
     #[tauri::command]
@@ -138,11 +142,13 @@ mod desktop_commands {
         run_blocking(move || open_in_chrome_profile_impl(&profile_dir, &url)).await
     }
 
+    #[cfg(target_os = "macos")]
     #[tauri::command]
     pub async fn scan_google_drives() -> Result<Vec<LocalGoogleDrive>, String> {
         run_blocking(|| Ok(scan_google_drives_impl())).await
     }
 
+    #[cfg(target_os = "macos")]
     #[tauri::command]
     pub async fn sync_profile_google_drive(
         my_drive_path: String,
@@ -153,5 +159,5 @@ mod desktop_commands {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub use desktop_commands::*;

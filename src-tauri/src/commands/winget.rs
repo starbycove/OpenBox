@@ -6,7 +6,7 @@
 use super::winget_parse::{
     classify_install_line, normalize_output_lines, output_has_source_failure, output_means_already_present,
     output_means_not_found, output_means_uac_cancelled, output_needs_elevation, package_args, parse_exit_code_marker,
-    parse_search_output, parse_source_list, parse_winget_version, search_args, summary_line, APP_INSTALLER_STORE_URI,
+    list_args, parse_list_output, parse_search_output, parse_source_list, parse_winget_version, search_args, summary_line, APP_INSTALLER_STORE_URI,
     APP_INSTALLER_WEB_URL,
 };
 use serde::{Deserialize, Serialize};
@@ -769,6 +769,20 @@ pub async fn open_app_installer() -> Result<(), String> {
         return Ok(());
     }
     Err("无法打开 App Installer 的安装页面".to_string())
+}
+
+#[tauri::command]
+pub async fn list_installed_winget() -> Result<Vec<super::winget_parse::WingetInstalledPackage>, String> {
+    let winget = find_winget_path().ok_or_else(|| "没有找到 winget。请先安装 App Installer。".to_string())?;
+    let captured = run_capturing(&winget, &list_args(), Duration::from_secs(90)).await?;
+    if output_has_source_failure(&captured.text) {
+        return Err(summary_line(&captured.text));
+    }
+    let rows = parse_list_output(&captured.text)?;
+    if rows.is_empty() && captured.code != 0 && !output_means_not_found(&captured.text) {
+        return Err(failure_text(&captured.text, captured.code));
+    }
+    Ok(rows)
 }
 
 #[tauri::command]
