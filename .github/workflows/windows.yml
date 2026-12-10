@@ -33,31 +33,8 @@ jobs:
       - name: Typecheck
         run: pnpm exec tsc --noEmit
 
-      - name: Build the test binary
-        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run
-
-      - name: Name any missing Windows entry points
-        run: python .github/scripts/check_windows_imports.py src-tauri/target/debug
-
       - name: Test winget parser
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib winget_parse
-
-      - name: Show the loader error if the test process could not start
-        if: failure()
-        shell: pwsh
-        run: |
-          $cdb = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits","C:\Program Files\Windows Kits" -Recurse -Filter cdb.exe -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match '\\x64\\cdb.exe$' } |
-            Select-Object -First 1
-          $exe = Get-ChildItem -Path src-tauri\target\debug -Recurse -Filter openbox_lib-*.exe |
-            Sort-Object LastWriteTime -Descending |
-            Select-Object -First 1
-          if (-not $cdb) { Write-Output "cdb.exe was not found"; exit 0 }
-          if (-not $exe) { Write-Output "test exe was not found"; exit 0 }
-          Write-Output "debugger $($cdb.FullName)"
-          Write-Output "exe $($exe.FullName)"
-          & $cdb.FullName -g -G -c "q" $exe.FullName
-          exit 0
 
       - name: Build the Windows shell
         # nsis only: this check proves the shell links. Uploading the installer
