@@ -112,25 +112,38 @@ class PE:
         return found
 
 
-def missing_symbols(exe):
+def load_checker():
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    load_library = kernel32.LoadLibraryW
-    load_library.argtypes = [ctypes.c_wchar_p]
-    load_library.restype = ctypes.c_void_p
-    get_proc = kernel32.GetProcAddress
-    get_proc.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
-    get_proc.restype = ctypes.c_void_p
+    kernel32.SetDllDirectoryW.argtypes = [ctypes.c_wchar_p]
+    kernel32.SetDllDirectoryW.restype = ctypes.c_int
+    kernel32.LoadLibraryW.argtypes = [ctypes.c_wchar_p]
+    kernel32.LoadLibraryW.restype = ctypes.c_void_p
+    kernel32.GetProcAddress.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    kernel32.GetProcAddress.restype = ctypes.c_void_p
+    return kernel32
 
+
+def resolve(kernel32, loaded, name):
+    if name.startswith("#"):
+        return kernel32.GetProcAddress(loaded, int(name[1:]))
+    buf = ctypes.create_string_buffer(name.encode("ascii"))
+    return kernel32.GetProcAddress(loaded, ctypes.addressof(buf))
+
+
+def missing_symbols(exe, kernel32):
+    # Match the loader: DLLs beside the exe are preferred over System32.
+    kernel32.SetDllDirectoryW(str(Path(exe).parent))
     missing = []
-    for dll, symbols in PE(Path(exe).read_bytes()).imports():
-        loaded = load_library(dll.removesuffix(" (delay)"))
+    imported = PE(Path(exe).read_bytes()).imports()
+    print(f"  {len(imported)} import groups")
+    for dll, symbols in imported:
+        print(f"  {dll}: {len(symbols)} symbols")
+        loaded = kernel32.LoadLibraryW(dll.removesuffix(" (delay)"))
         if not loaded:
-            missing.append(f"{dll}: could not load")
+            missing.append(f"{dll}: could not load ({ctypes.get_last_error()})")
             continue
         for name in symbols:
-            if name.startswith("#"):
-                continue
-            if not get_proc(loaded, name.encode("ascii")):
+            if not resolve(kernel32, loaded, name):
                 missing.append(f"{dll}: {name}")
     return missing
 
@@ -142,9 +155,23 @@ def main():
         raise SystemExit(f"no openbox_lib test exe under {root}")
     exe = max(exes, key=lambda path: path.stat().st_mtime)
     print(f"checking {exe}")
-    missing = missing_symbols(exe)
+    kernel32 = load_checker()
+    targets = [exe]
+    targets.extend(sorted(exe.parent.glob("*.dll")))
+    missing = []
+    saw_imports = False
+    for path in targets:
+        print(f"file {path.name}")
+        found = missing_symbols(path, kernel32)
+        groups = PE(path.read_bytes()).imports()
+        if groups:
+            saw_imports = True
+        missing.extend(f"{path.name}: {item}" for item in found)
+    if not saw_imports:
+        print("parser found no imports; the PE walk is wrong")
+        return 1
     if not missing:
-        print("all named imports exist")
+        print("all named and ordinal imports exist")
         return 0
     print("missing entry points:")
     for item in missing:

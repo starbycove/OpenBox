@@ -42,6 +42,13 @@ jobs:
       - name: Test winget parser
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib winget_parse
 
+      - name: Show the loader error if the test process could not start
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-20)} -MaxEvents 40 -ErrorAction SilentlyContinue |
+            ForEach-Object { $_.TimeCreated.ToString('s') + "`n" + $_.ProviderName + "`n" + $_.Message + "`n---" }
+
       - name: Build the Windows shell
         # nsis only: this check proves the shell links. Uploading the installer
         # to a GitHub Release happens in release.yml when a v* tag is pushed.
