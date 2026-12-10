@@ -33,6 +33,12 @@ jobs:
       - name: Typecheck
         run: pnpm exec tsc --noEmit
 
+      - name: Build the test binary
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run
+
+      - name: Name any missing Windows entry points
+        run: python .github/scripts/check_windows_imports.py src-tauri/target/debug
+
       - name: Test winget parser
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib winget_parse
 
