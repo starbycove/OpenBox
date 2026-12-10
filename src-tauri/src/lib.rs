@@ -768,7 +768,9 @@ fn run_mobile() {
     let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
 
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_openbox_keystore::init());
+    let builder = builder
+        .plugin(tauri_plugin_openbox_keystore::init())
+        .plugin(tauri_plugin_openbox_android::init());
 
     builder
         .setup(|app| {
@@ -792,6 +794,15 @@ fn run_mobile() {
             mobile_client::mobile_pair_with_mac,
             mobile_client::mobile_unpair_mac,
             mobile_client::mobile_check_mac_status,
+            mobile_client::mobile_discover_and_reconnect,
+            mobile_client::mobile_get_settings,
+            mobile_client::mobile_update_settings,
+            mobile_client::mobile_get_pending_share,
+            mobile_client::mobile_clear_pending_share,
+            mobile_client::mobile_get_biometric_capability,
+            mobile_client::mobile_authenticate_biometric,
+            mobile_client::mobile_set_privacy_screen,
+            mobile_client::mobile_set_keep_screen_on,
             mobile_client::mobile_sync_accounts_by_qr,
             mobile_client::mobile_sync_accounts_by_code,
             mobile_client::mobile_get_sync_state,

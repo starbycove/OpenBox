@@ -1,14 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Minimal Android permissions required by OpenBox Android companion (M1).
-  After running `pnpm tauri android init`, ensure these permissions are present in
+  Reference Android manifest permissions & Share Sheet intent filters required by
+  OpenBox Android companion (M1 + M2 + M3).
+
+  Run `pnpm tauri:android:init` (or `node scripts/prepare-android.mjs` after
+  `pnpm tauri android init`) to deterministically patch these entries into
   `src-tauri/gen/android/app/src/main/AndroidManifest.xml`.
-  Note: `INTERNET` is added by Tauri's template and `CAMERA` is also declared by
-  `tauri-plugin-barcode-scanner`. `ACCESS_NETWORK_STATE` is used for LAN status checks.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- M1: LAN HTTP companion & QR pairing -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+    <!-- M3: Same Wi-Fi mDNS/NSD discovery (`_openbox._tcp.local.`) -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+
+    <!-- M3: BiometricPrompt / system lock-screen authentication -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!--
+      MainActivity should use `android:launchMode="singleTask"` and register:
+        - android.intent.action.SEND (text/plain, image/*, */*)
+        - android.intent.action.SEND_MULTIPLE (image/*, */*)
+      Injected automatically by `scripts/prepare-android.mjs`.
+    -->
 </manifest>

@@ -14,9 +14,9 @@ use crate::commands::lan_protocol::{
     compute_pair_proof, compute_sync_proof, decode_base64url, decrypt_account_sync_with_ecdh,
     decrypt_account_sync_with_secret, decrypt_pair_response, encode_base64url,
     generate_sync_ephemeral_keypair, parse_pairing_uri, parse_sync_uri, random_bytes,
-    AccountSyncRequest, AccountSyncResponse, LanApiErrorResponse, LanApiFilesResponse,
-    LanApiNotesResponse, LanApiPostNoteResponse, LanApiStatusResponse, LanApiUploadResponse,
-    LanNoteItem, PairRequest, PairResponse,
+    select_best_mdns_match, AccountSyncRequest, AccountSyncResponse, LanApiErrorResponse,
+    LanApiFilesResponse, LanApiNotesResponse, LanApiPostNoteResponse, LanApiStatusResponse,
+    LanApiUploadResponse, LanNoteItem, MdnsDiscoveredMac, PairRequest, PairResponse,
 };
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use base64::Engine as _;
@@ -30,8 +30,86 @@ use tokio::fs::{self, File};
 use tokio::io::AsyncWriteExt;
 
 const PAIRED_MAC_FILE: &str = "paired_mac.json";
+const MOBILE_SETTINGS_FILE: &str = "mobile_settings.json";
 const DEFAULT_PREVIEW_MAX_BYTES: u64 = 16 * 1024 * 1024; // 16 MiB inline preview safety cap
 const TEXT_PREVIEW_MAX_BYTES: u64 = 512 * 1024; // 512 KiB text preview cap
+const MDNS_DISCOVERY_TIMEOUT_MS: u32 = 3500;
+
+fn default_true() -> bool {
+    true
+}
+
+/// Companion-local preferences persisted in `mobile_settings.json` (`0o600`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MobileCompanionSettings {
+    #[serde(default = "default_true")]
+    pub auto_discovery_enabled: bool,
+    #[serde(default)]
+    pub app_lock_enabled: bool,
+    #[serde(default = "default_true")]
+    pub privacy_shield_enabled: bool,
+    #[serde(default)]
+    pub lock_timeout_secs: u64,
+}
+
+impl Default for MobileCompanionSettings {
+    fn default() -> Self {
+        Self {
+            auto_discovery_enabled: true,
+            app_lock_enabled: false,
+            privacy_shield_enabled: true,
+            lock_timeout_secs: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MobileSharedFile {
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MobileIncomingShare {
+    pub id: String,
+    /// `"text"` | `"files"` | `"mixed"`
+    pub kind: String,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub subject: Option<String>,
+    #[serde(default)]
+    pub files: Vec<MobileSharedFile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MobileBiometricCapability {
+    pub available: bool,
+    pub biometric_available: bool,
+    pub device_credential_available: bool,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MobileBiometricAuthResult {
+    pub authenticated: bool,
+    #[serde(default)]
+    pub cancelled: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MobileMdnsReconnectResult {
+    pub discovered_count: usize,
+    pub matched_mac: Option<MdnsDiscoveredMac>,
+    pub reconnected: bool,
+    pub updated_host: Option<String>,
+    pub updated_port: Option<u16>,
+    pub status: MobileMacStatus,
+}
 
 /// Persisted on disk in the mobile app's private data directory (`0o600`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,10 +189,16 @@ pub struct MobileMacStatus {
     pub revoked: bool,
     pub mac_name: Option<String>,
     pub mac_fingerprint: Option<String>,
+    #[serde(default)]
+    pub host: Option<String>,
+    #[serde(default)]
+    pub port: Option<u16>,
     pub allow_upload: bool,
     pub show_hidden: bool,
     pub root_name: Option<String>,
     pub error: Option<String>,
+    #[serde(default)]
+    pub reconnected_via_mdns: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,6 +235,148 @@ fn paired_mac_path(app: &AppHandle) -> Result<PathBuf, String> {
         .app_data_dir()
         .map_err(|e| format!("无法获取应用私有数据目录: {e}"))?;
     Ok(dir.join(PAIRED_MAC_FILE))
+}
+
+fn mobile_settings_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("无法获取应用私有数据目录: {e}"))?;
+    Ok(dir.join(MOBILE_SETTINGS_FILE))
+}
+
+pub fn load_mobile_settings_from_path(path: &Path) -> MobileCompanionSettings {
+    if !path.exists() {
+        return MobileCompanionSettings::default();
+    }
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<MobileCompanionSettings>(&s).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_mobile_settings_to_path(
+    path: &Path,
+    settings: &MobileCompanionSettings,
+) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建数据目录失败: {e}"))?;
+    }
+    let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    crate::fs_util::atomic_write(path, json, Some(0o600))
+        .map_err(|e| format!("保存伴侣端设置失败: {e}"))
+}
+
+/// Pure Share Sheet payload normalizer (shared between Android bridge and tests).
+pub fn normalize_incoming_share(mut payload: MobileIncomingShare) -> Option<MobileIncomingShare> {
+    payload.text = payload
+        .text
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    payload.subject = payload
+        .subject
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    payload
+        .files
+        .retain(|f| !f.path.trim().is_empty() && !f.name.trim().is_empty());
+
+    let has_text = payload.text.is_some();
+    let has_files = !payload.files.is_empty();
+    if !has_text && !has_files {
+        return None;
+    }
+
+    payload.kind = match (has_files, has_text) {
+        (true, true) => "mixed".to_string(),
+        (true, false) => "files".to_string(),
+        (false, true) => "text".to_string(),
+        (false, false) => unreachable!(),
+    };
+    Some(payload)
+}
+
+/// Combine optional Share Sheet subject + text into a clean quick-transfer note body.
+pub fn format_shared_note_text(subject: Option<&str>, text: &str) -> String {
+    let trimmed_text = text.trim();
+    match subject.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(subj) if !trimmed_text.contains(subj) => format!("{subj}\n{trimmed_text}"),
+        _ => trimmed_text.to_string(),
+    }
+}
+
+/// Deterministic App Lock & Privacy Shield state machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppLockState {
+    pub unlocked: bool,
+    pub backgrounded_at_ms: Option<i64>,
+}
+
+impl AppLockState {
+    pub fn new(settings: &MobileCompanionSettings) -> Self {
+        Self {
+            unlocked: !settings.app_lock_enabled,
+            backgrounded_at_ms: None,
+        }
+    }
+
+    pub fn is_sensitive_tab(tab: &str) -> bool {
+        matches!(tab, "codes" | "calendar")
+    }
+
+    pub fn on_background(&mut self, settings: &MobileCompanionSettings, now_ms: i64) {
+        if settings.app_lock_enabled {
+            self.backgrounded_at_ms = Some(now_ms);
+            if settings.lock_timeout_secs == 0 {
+                self.unlocked = false;
+            }
+        }
+    }
+
+    pub fn on_foreground(&mut self, settings: &MobileCompanionSettings, now_ms: i64) -> bool {
+        if !settings.app_lock_enabled {
+            self.unlocked = true;
+            self.backgrounded_at_ms = None;
+            return false;
+        }
+        if let Some(bg_ms) = self.backgrounded_at_ms.take() {
+            let elapsed_ms = now_ms.saturating_sub(bg_ms);
+            let timeout_ms = (settings.lock_timeout_secs as i64).saturating_mul(1000);
+            if elapsed_ms >= timeout_ms {
+                self.unlocked = false;
+            }
+        }
+        !self.unlocked
+    }
+
+    pub fn on_authenticated(&mut self) {
+        self.unlocked = true;
+        self.backgrounded_at_ms = None;
+    }
+
+    pub fn on_lock_toggled(&mut self, enabled: bool) {
+        self.backgrounded_at_ms = None;
+        // Enabling lock keeps the current verified session unlocked until next background/re-entry;
+        // disabling lock immediately unlocks.
+        if !enabled {
+            self.unlocked = true;
+        }
+    }
+
+    pub fn should_block_view(&self, settings: &MobileCompanionSettings) -> bool {
+        settings.app_lock_enabled && !self.unlocked
+    }
+
+    pub fn should_enable_flag_secure(
+        &self,
+        settings: &MobileCompanionSettings,
+        active_tab: &str,
+    ) -> bool {
+        if settings.privacy_shield_enabled {
+            return true;
+        }
+        settings.app_lock_enabled && (!self.unlocked || Self::is_sensitive_tab(active_tab))
+    }
 }
 
 fn load_paired_mac_from_path(path: &Path) -> Result<Option<PairedMacConfig>, String> {
@@ -776,25 +1002,14 @@ pub async fn mobile_unpair_mac(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub async fn mobile_check_mac_status(app: AppHandle) -> Result<MobileMacStatus, String> {
-    let path = paired_mac_path(&app)?;
-    let Some(mut cfg) = load_paired_mac_from_path(&path)? else {
-        return Ok(MobileMacStatus {
-            paired: false,
-            reachable: false,
-            revoked: false,
-            mac_name: None,
-            mac_fingerprint: None,
-            allow_upload: false,
-            show_hidden: false,
-            root_name: None,
-            error: None,
-        });
-    };
-
-    let client = build_lan_http_client(6)?;
-    let url = format!("{}/api/v1/status", base_url(&cfg));
+async fn probe_mac_status_endpoint(
+    cfg: &PairedMacConfig,
+    host: &str,
+    port: u16,
+    timeout_secs: u64,
+) -> Result<MobileMacStatus, String> {
+    let client = build_lan_http_client(timeout_secs)?;
+    let url = format!("http://{host}:{port}/api/v1/status");
     match client.get(&url).bearer_auth(&cfg.device_token).send().await {
         Ok(resp) => {
             let status = resp.status();
@@ -804,12 +1019,15 @@ pub async fn mobile_check_mac_status(app: AppHandle) -> Result<MobileMacStatus, 
                     paired: true,
                     reachable: true,
                     revoked: true,
-                    mac_name: Some(cfg.mac_name),
-                    mac_fingerprint: Some(cfg.mac_fingerprint),
+                    mac_name: Some(cfg.mac_name.clone()),
+                    mac_fingerprint: Some(cfg.mac_fingerprint.clone()),
+                    host: Some(host.to_string()),
+                    port: Some(port),
                     allow_upload: false,
                     show_hidden: false,
                     root_name: None,
                     error: Some("设备授权已被 Mac 撤销，请重新扫码配对".to_string()),
+                    reconnected_via_mdns: false,
                 });
             }
             if !status.is_success() {
@@ -817,41 +1035,45 @@ pub async fn mobile_check_mac_status(app: AppHandle) -> Result<MobileMacStatus, 
                     paired: true,
                     reachable: false,
                     revoked: false,
-                    mac_name: Some(cfg.mac_name),
-                    mac_fingerprint: Some(cfg.mac_fingerprint),
+                    mac_name: Some(cfg.mac_name.clone()),
+                    mac_fingerprint: Some(cfg.mac_fingerprint.clone()),
+                    host: Some(host.to_string()),
+                    port: Some(port),
                     allow_upload: false,
                     show_hidden: false,
                     root_name: None,
                     error: Some(parse_error_body(status, &text)),
+                    reconnected_via_mdns: false,
                 });
             }
             match serde_json::from_str::<LanApiStatusResponse>(&text) {
-                Ok(info) => {
-                    cfg.mac_name = info.mac_name.clone();
-                    cfg.last_connected_at = Some(Utc::now().to_rfc3339());
-                    let _ = save_paired_mac_to_path(&path, &cfg);
-                    Ok(MobileMacStatus {
-                        paired: true,
-                        reachable: true,
-                        revoked: false,
-                        mac_name: Some(info.mac_name),
-                        mac_fingerprint: Some(info.mac_fingerprint),
-                        allow_upload: info.allow_upload,
-                        show_hidden: info.show_hidden,
-                        root_name: Some(info.root_name),
-                        error: None,
-                    })
-                }
+                Ok(info) => Ok(MobileMacStatus {
+                    paired: true,
+                    reachable: true,
+                    revoked: false,
+                    mac_name: Some(info.mac_name),
+                    mac_fingerprint: Some(info.mac_fingerprint),
+                    host: Some(host.to_string()),
+                    port: Some(port),
+                    allow_upload: info.allow_upload,
+                    show_hidden: info.show_hidden,
+                    root_name: Some(info.root_name),
+                    error: None,
+                    reconnected_via_mdns: false,
+                }),
                 Err(e) => Ok(MobileMacStatus {
                     paired: true,
                     reachable: false,
                     revoked: false,
-                    mac_name: Some(cfg.mac_name),
-                    mac_fingerprint: Some(cfg.mac_fingerprint),
+                    mac_name: Some(cfg.mac_name.clone()),
+                    mac_fingerprint: Some(cfg.mac_fingerprint.clone()),
+                    host: Some(host.to_string()),
+                    port: Some(port),
                     allow_upload: false,
                     show_hidden: false,
                     root_name: None,
                     error: Some(format!("解析 Mac 状态失败: {e}")),
+                    reconnected_via_mdns: false,
                 }),
             }
         }
@@ -859,13 +1081,377 @@ pub async fn mobile_check_mac_status(app: AppHandle) -> Result<MobileMacStatus, 
             paired: true,
             reachable: false,
             revoked: false,
-            mac_name: Some(cfg.mac_name),
-            mac_fingerprint: Some(cfg.mac_fingerprint),
+            mac_name: Some(cfg.mac_name.clone()),
+            mac_fingerprint: Some(cfg.mac_fingerprint.clone()),
+            host: Some(host.to_string()),
+            port: Some(port),
             allow_upload: false,
             show_hidden: false,
             root_name: None,
-            error: Some(format!("无法连接 Mac ({}:{}): {e}", cfg.host, cfg.port)),
+            error: Some(format!("无法连接 Mac ({host}:{port}): {e}")),
+            reconnected_via_mdns: false,
         }),
+    }
+}
+
+/// Match mDNS candidates against `cfg.mac_fingerprint`, probe the discovered LAN IP/port
+/// with `device_token`, verify the server's `mac_fingerprint` matches, and persist the
+/// refreshed IP/port on success.
+pub async fn attempt_mdns_silent_reconnect_with_candidates(
+    store_path: &Path,
+    cfg: &mut PairedMacConfig,
+    candidates: &[MdnsDiscoveredMac],
+) -> Option<(MdnsDiscoveredMac, MobileMacStatus)> {
+    let matched = select_best_mdns_match(candidates, &cfg.mac_fingerprint)?.clone();
+    let mut probed = probe_mac_status_endpoint(cfg, &matched.host, matched.port, 4)
+        .await
+        .ok()?;
+
+    if probed.revoked {
+        return Some((matched, probed));
+    }
+    if !probed.reachable {
+        return None;
+    }
+    // Security check: confirm the responding Mac actually owns our paired fingerprint
+    if probed.mac_fingerprint.as_deref() != Some(cfg.mac_fingerprint.as_str()) {
+        return None;
+    }
+
+    cfg.host = matched.host.clone();
+    cfg.port = matched.port;
+    if let Some(ref name) = probed.mac_name {
+        cfg.mac_name = name.clone();
+    }
+    cfg.last_connected_at = Some(Utc::now().to_rfc3339());
+    let _ = save_paired_mac_to_path(store_path, cfg);
+
+    probed.reconnected_via_mdns = true;
+    Some((matched, probed))
+}
+
+async fn discover_mdns_mac_candidates(
+    app: &AppHandle,
+    target_fingerprint: Option<String>,
+) -> Vec<MdnsDiscoveredMac> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_openbox_android::OpenboxAndroidExt;
+        let app_clone = app.clone();
+        let services = tokio::task::spawn_blocking(move || {
+            app_clone
+                .openbox_android()
+                .discover_mac_services(MDNS_DISCOVERY_TIMEOUT_MS, target_fingerprint.as_deref())
+        })
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+        .unwrap_or_default();
+
+        services
+            .into_iter()
+            .map(|s| MdnsDiscoveredMac {
+                instance_name: s.instance_name,
+                fingerprint: s.fingerprint,
+                mac_name: s.mac_name,
+                host: s.host,
+                port: s.port,
+                protocol_version: s.protocol_version,
+            })
+            .collect()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, target_fingerprint);
+        Vec::new()
+    }
+}
+
+#[tauri::command]
+pub async fn mobile_check_mac_status(
+    app: AppHandle,
+    allow_mdns: Option<bool>,
+) -> Result<MobileMacStatus, String> {
+    let path = paired_mac_path(&app)?;
+    let Some(mut cfg) = load_paired_mac_from_path(&path)? else {
+        return Ok(MobileMacStatus {
+            paired: false,
+            reachable: false,
+            revoked: false,
+            mac_name: None,
+            mac_fingerprint: None,
+            host: None,
+            port: None,
+            allow_upload: false,
+            show_hidden: false,
+            root_name: None,
+            error: None,
+            reconnected_via_mdns: false,
+        });
+    };
+
+    let settings = mobile_settings_path(&app)
+        .map(|p| load_mobile_settings_from_path(&p))
+        .unwrap_or_default();
+    let should_try_mdns = allow_mdns.unwrap_or(settings.auto_discovery_enabled);
+    let initial_timeout = if should_try_mdns { 3 } else { 6 };
+
+    let initial = probe_mac_status_endpoint(&cfg, &cfg.host, cfg.port, initial_timeout).await?;
+    if initial.reachable && !initial.revoked {
+        if let Some(ref name) = initial.mac_name {
+            cfg.mac_name = name.clone();
+        }
+        cfg.last_connected_at = Some(Utc::now().to_rfc3339());
+        let _ = save_paired_mac_to_path(&path, &cfg);
+        return Ok(initial);
+    }
+    if initial.revoked || !should_try_mdns {
+        return Ok(initial);
+    }
+
+    // Current saved IP is unreachable and auto-discovery is enabled: query mDNS `_openbox._tcp.local.`
+    let candidates =
+        discover_mdns_mac_candidates(&app, Some(cfg.mac_fingerprint.clone())).await;
+    if let Some((_, reconnected)) =
+        attempt_mdns_silent_reconnect_with_candidates(&path, &mut cfg, &candidates).await
+    {
+        return Ok(reconnected);
+    }
+
+    Ok(initial)
+}
+
+#[tauri::command]
+pub async fn mobile_discover_and_reconnect(
+    app: AppHandle,
+) -> Result<MobileMdnsReconnectResult, String> {
+    let path = paired_mac_path(&app)?;
+    let Some(mut cfg) = load_paired_mac_from_path(&path)? else {
+        return Ok(MobileMdnsReconnectResult {
+            discovered_count: 0,
+            matched_mac: None,
+            reconnected: false,
+            updated_host: None,
+            updated_port: None,
+            status: MobileMacStatus {
+                paired: false,
+                reachable: false,
+                revoked: false,
+                mac_name: None,
+                mac_fingerprint: None,
+                host: None,
+                port: None,
+                allow_upload: false,
+                show_hidden: false,
+                root_name: None,
+                error: Some("尚未配对 Mac".to_string()),
+                reconnected_via_mdns: false,
+            },
+        });
+    };
+
+    let candidates =
+        discover_mdns_mac_candidates(&app, Some(cfg.mac_fingerprint.clone())).await;
+    let discovered_count = candidates.len();
+
+    if let Some((matched, status)) =
+        attempt_mdns_silent_reconnect_with_candidates(&path, &mut cfg, &candidates).await
+    {
+        let reconnected = status.reachable && !status.revoked;
+        return Ok(MobileMdnsReconnectResult {
+            discovered_count,
+            updated_host: reconnected.then(|| matched.host.clone()),
+            updated_port: reconnected.then_some(matched.port),
+            matched_mac: Some(matched),
+            reconnected,
+            status,
+        });
+    }
+
+    // Fallback to direct probe of saved host:port
+    let direct = probe_mac_status_endpoint(&cfg, &cfg.host, cfg.port, 4).await?;
+    let direct_ok = direct.reachable && !direct.revoked;
+    if direct_ok {
+        cfg.last_connected_at = Some(Utc::now().to_rfc3339());
+        let _ = save_paired_mac_to_path(&path, &cfg);
+    }
+    Ok(MobileMdnsReconnectResult {
+        discovered_count,
+        matched_mac: None,
+        reconnected: direct_ok,
+        updated_host: direct_ok.then(|| cfg.host.clone()),
+        updated_port: direct_ok.then_some(cfg.port),
+        status: direct,
+    })
+}
+
+#[tauri::command]
+pub async fn mobile_get_settings(app: AppHandle) -> Result<MobileCompanionSettings, String> {
+    let path = mobile_settings_path(&app)?;
+    Ok(load_mobile_settings_from_path(&path))
+}
+
+#[tauri::command]
+pub async fn mobile_update_settings(
+    app: AppHandle,
+    settings: MobileCompanionSettings,
+) -> Result<MobileCompanionSettings, String> {
+    let path = mobile_settings_path(&app)?;
+    save_mobile_settings_to_path(&path, &settings)?;
+    Ok(settings)
+}
+
+#[tauri::command]
+pub async fn mobile_get_pending_share(
+    app: AppHandle,
+) -> Result<Option<MobileIncomingShare>, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_openbox_android::OpenboxAndroidExt;
+        let app_clone = app.clone();
+        let res = tokio::task::spawn_blocking(move || app_clone.openbox_android().get_pending_share())
+            .await
+            .map_err(|e| format!("后台读取分享任务异常: {e}"))??;
+        Ok(res.and_then(|p| {
+            normalize_incoming_share(MobileIncomingShare {
+                id: p.id,
+                kind: p.kind,
+                text: p.text,
+                subject: p.subject,
+                files: p
+                    .files
+                    .into_iter()
+                    .map(|f| MobileSharedFile {
+                        name: f.name,
+                        mime: f.mime,
+                        size: f.size,
+                        path: f.path,
+                    })
+                    .collect(),
+            })
+        }))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+pub async fn mobile_clear_pending_share(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_openbox_android::OpenboxAndroidExt;
+        let app_clone = app.clone();
+        tokio::task::spawn_blocking(move || app_clone.openbox_android().clear_pending_share())
+            .await
+            .map_err(|e| format!("后台清理分享任务异常: {e}"))??;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn mobile_get_biometric_capability(
+    app: AppHandle,
+) -> Result<MobileBiometricCapability, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_openbox_android::OpenboxAndroidExt;
+        let app_clone = app.clone();
+        let cap = tokio::task::spawn_blocking(move || {
+            app_clone.openbox_android().get_biometric_capability()
+        })
+        .await
+        .map_err(|e| format!("后台查询生物识别异常: {e}"))??;
+        Ok(MobileBiometricCapability {
+            available: cap.available,
+            biometric_available: cap.biometric_available,
+            device_credential_available: cap.device_credential_available,
+            status: cap.status,
+        })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(MobileBiometricCapability {
+            available: false,
+            biometric_available: false,
+            device_credential_available: false,
+            status: "unsupported_platform".to_string(),
+        })
+    }
+}
+
+#[tauri::command]
+pub async fn mobile_authenticate_biometric(
+    app: AppHandle,
+    title: Option<String>,
+    subtitle: Option<String>,
+) -> Result<MobileBiometricAuthResult, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_openbox_android::OpenboxAndroidExt;
+        let app_clone = app.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            app_clone
+                .openbox_android()
+                .authenticate_biometric(title.as_deref(), subtitle.as_deref(), None)
+        })
+        .await
+        .map_err(|e| format!("后台生物识别认证异常: {e}"))??;
+        Ok(MobileBiometricAuthResult {
+            authenticated: res.authenticated,
+            cancelled: res.cancelled,
+            error: res.error,
+        })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, title, subtitle);
+        Ok(MobileBiometricAuthResult {
+            authenticated: true,
+            cancelled: false,
+            error: None,
+        })
+    }
+}
+
+#[tauri::command]
+pub async fn mobile_set_privacy_screen(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_openbox_android::OpenboxAndroidExt;
+        let app_clone = app.clone();
+        tokio::task::spawn_blocking(move || app_clone.openbox_android().set_privacy_screen(enabled))
+            .await
+            .map_err(|e| format!("后台切换防窥状态异常: {e}"))?
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(enabled)
+    }
+}
+
+#[tauri::command]
+pub async fn mobile_set_keep_screen_on(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_openbox_android::OpenboxAndroidExt;
+        let app_clone = app.clone();
+        tokio::task::spawn_blocking(move || app_clone.openbox_android().set_keep_screen_on(enabled))
+            .await
+            .map_err(|e| format!("后台切换屏幕常亮异常: {e}"))?
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(enabled)
     }
 }
 
@@ -1191,7 +1777,14 @@ pub async fn mobile_upload_file(
             .append_pair("dir", clean_dir)
             .append_pair("name", &safe_name);
 
-        let stream = tokio_util_file_stream(file);
+        let transfer_id = uuid::Uuid::new_v4().to_string();
+        let stream = tokio_util_file_stream(
+            file,
+            app.clone(),
+            transfer_id.clone(),
+            safe_name.clone(),
+            file_len,
+        );
         let resp = client
             .post(url)
             .bearer_auth(&cfg.device_token)
@@ -1210,29 +1803,63 @@ pub async fn mobile_upload_file(
         if !status.is_success() {
             return Err(parse_error_body(status, &text));
         }
-        return serde_json::from_str::<LanApiUploadResponse>(&text)
-            .map_err(|e| format!("解析上传响应失败: {e}"));
+        let parsed = serde_json::from_str::<LanApiUploadResponse>(&text)
+            .map_err(|e| format!("解析上传响应失败: {e}"))?;
+        let _ = app.emit(
+            "mobile-transfer-progress",
+            MobileTransferProgressEvent {
+                id: transfer_id,
+                direction: "upload".to_string(),
+                filename: safe_name,
+                transferred: file_len,
+                total: Some(file_len),
+                done: true,
+            },
+        );
+        return Ok(parsed);
     }
 
     Err("缺少上传文件内容或本地路径".to_string())
 }
 
-/// Minimal async file chunk stream (avoids adding `tokio-util` dependency).
+/// Minimal async file chunk stream emitting real-time upload progress events.
 fn tokio_util_file_stream(
     file: File,
+    app: AppHandle,
+    transfer_id: String,
+    filename: String,
+    total: u64,
 ) -> impl futures_util::Stream<Item = Result<Vec<u8>, std::io::Error>> {
     use tokio::io::AsyncReadExt;
-    futures_util::stream::unfold(file, |mut f| async move {
-        let mut buf = vec![0u8; 64 * 1024];
-        match f.read(&mut buf).await {
-            Ok(0) => None,
-            Ok(n) => {
-                buf.truncate(n);
-                Some((Ok(buf), f))
+    futures_util::stream::unfold(
+        (file, 0u64, 0u64, app, transfer_id, filename, total),
+        |(mut f, mut sent, mut last_emit, app, id, name, total)| async move {
+            let mut buf = vec![0u8; 64 * 1024];
+            match f.read(&mut buf).await {
+                Ok(0) => None,
+                Ok(n) => {
+                    buf.truncate(n);
+                    sent = sent.saturating_add(n as u64);
+                    if sent == total || sent.saturating_sub(last_emit) >= 64 * 1024 {
+                        last_emit = sent;
+                        let _ = app.emit(
+                            "mobile-transfer-progress",
+                            MobileTransferProgressEvent {
+                                id: id.clone(),
+                                direction: "upload".to_string(),
+                                filename: name.clone(),
+                                transferred: sent,
+                                total: Some(total),
+                                done: false,
+                            },
+                        );
+                    }
+                    Some((Ok(buf), (f, sent, last_emit, app, id, name, total)))
+                }
+                Err(e) => Some((Err(e), (f, sent, last_emit, app, id, name, total))),
             }
-            Err(e) => Some((Err(e), f)),
-        }
-    })
+        },
+    )
 }
 
 #[tauri::command]
@@ -1291,6 +1918,216 @@ mod tests {
         let view = PairedMacView::from(&loaded);
         assert_eq!(view.mac_name, "Test Mac");
 
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn mobile_settings_roundtrip_and_share_payload_normalization() {
+        let tmp = std::env::temp_dir().join(format!("openbox-m3-settings-{}", uuid::Uuid::new_v4()));
+        let settings_path = tmp.join(MOBILE_SETTINGS_FILE);
+
+        let def = load_mobile_settings_from_path(&settings_path);
+        assert!(def.auto_discovery_enabled);
+        assert!(!def.app_lock_enabled);
+        assert!(def.privacy_shield_enabled);
+
+        let updated = MobileCompanionSettings {
+            auto_discovery_enabled: false,
+            app_lock_enabled: true,
+            privacy_shield_enabled: true,
+            lock_timeout_secs: 30,
+        };
+        save_mobile_settings_to_path(&settings_path, &updated).unwrap();
+        assert_eq!(load_mobile_settings_from_path(&settings_path), updated);
+
+        // Share Sheet payload normalization & note formatting
+        assert!(normalize_incoming_share(MobileIncomingShare {
+            id: "empty".to_string(),
+            kind: "text".to_string(),
+            text: Some("   ".to_string()),
+            subject: None,
+            files: vec![],
+        })
+        .is_none());
+
+        let normalized_mixed = normalize_incoming_share(MobileIncomingShare {
+            id: "mix".to_string(),
+            kind: "files".to_string(),
+            text: Some("  https://openbox.app  ".to_string()),
+            subject: Some("OpenBox Repo".to_string()),
+            files: vec![
+                MobileSharedFile {
+                    name: "img.png".to_string(),
+                    mime: "image/png".to_string(),
+                    size: 4096,
+                    path: "/cache/img.png".to_string(),
+                },
+                MobileSharedFile {
+                    name: "".to_string(),
+                    mime: "image/png".to_string(),
+                    size: 0,
+                    path: "".to_string(),
+                },
+            ],
+        })
+        .unwrap();
+        assert_eq!(normalized_mixed.kind, "mixed");
+        assert_eq!(normalized_mixed.files.len(), 1);
+        assert_eq!(
+            format_shared_note_text(
+                normalized_mixed.subject.as_deref(),
+                normalized_mixed.text.as_deref().unwrap()
+            ),
+            "OpenBox Repo\nhttps://openbox.app"
+        );
+        assert_eq!(
+            format_shared_note_text(Some("https://openbox.app"), "https://openbox.app"),
+            "https://openbox.app"
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn app_lock_state_machine_and_privacy_flag_rules() {
+        let mut settings = MobileCompanionSettings {
+            auto_discovery_enabled: true,
+            app_lock_enabled: true,
+            privacy_shield_enabled: false,
+            lock_timeout_secs: 0,
+        };
+
+        // Cold launch with lock enabled starts locked
+        let mut state = AppLockState::new(&settings);
+        assert!(state.should_block_view(&settings));
+        assert!(state.should_enable_flag_secure(&settings, "transfer"));
+
+        // Unlocking clears lock block; FLAG_SECURE stays active on sensitive tabs
+        state.on_authenticated();
+        assert!(!state.should_block_view(&settings));
+        assert!(!state.should_enable_flag_secure(&settings, "transfer"));
+        assert!(state.should_enable_flag_secure(&settings, "codes"));
+        assert!(state.should_enable_flag_secure(&settings, "calendar"));
+
+        // Immediate re-lock when backgrounded with timeout=0
+        state.on_background(&settings, 10_000);
+        assert!(state.on_foreground(&settings, 10_500));
+        assert!(state.should_block_view(&settings));
+
+        // Configurable grace period (30s)
+        settings.lock_timeout_secs = 30;
+        state.on_authenticated();
+        state.on_background(&settings, 20_000);
+        assert!(!state.on_foreground(&settings, 35_000)); // 15s < 30s -> stays unlocked
+        state.on_background(&settings, 40_000);
+        assert!(state.on_foreground(&settings, 75_000)); // 35s >= 30s -> re-locked
+
+        // Global privacy shield enforces FLAG_SECURE on every tab
+        settings.privacy_shield_enabled = true;
+        state.on_authenticated();
+        assert!(state.should_enable_flag_secure(&settings, "transfer"));
+        assert!(state.should_enable_flag_secure(&settings, "device"));
+
+        // Turning off app lock immediately unlocks
+        settings.app_lock_enabled = false;
+        state.on_lock_toggled(false);
+        assert!(!state.should_block_view(&settings));
+    }
+
+    #[tokio::test]
+    async fn mdns_silent_reconnect_updates_host_and_rejects_mismatched_fingerprint() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let new_port = listener.local_addr().unwrap().port();
+
+        let server = tokio::spawn(async move {
+            // Serve two probes: first matching fingerprint, second mismatched fingerprint
+            for fp in ["mac-fp-expected", "mac-fp-spoofed"] {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 2048];
+                let _ = sock.read(&mut buf).await;
+                let body = serde_json::json!({
+                    "ok": true,
+                    "mac_fingerprint": fp,
+                    "mac_name": "Star's New IP Mac",
+                    "allow_upload": true,
+                    "show_hidden": false,
+                    "root_name": "Downloads",
+                    "device_id": "dev-1",
+                    "device_name": "Pixel 9",
+                    "server_version": "0.0.16"
+                })
+                .to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let tmp = std::env::temp_dir().join(format!("openbox-mdns-reconn-{}", uuid::Uuid::new_v4()));
+        let store_path = tmp.join(PAIRED_MAC_FILE);
+        let mut cfg = PairedMacConfig {
+            mac_fingerprint: "mac-fp-expected".to_string(),
+            mac_name: "Old Mac Name".to_string(),
+            host: "192.168.1.250".to_string(), // stale router IP
+            port: 8080,
+            device_id: "dev-1".to_string(),
+            device_name: "Pixel 9".to_string(),
+            device_token: "long-term-token".to_string(),
+            paired_at: "2026-12-09T10:00:00Z".to_string(),
+            last_connected_at: None,
+            last_synced_at: None,
+            synced_account_count: None,
+        };
+        save_paired_mac_to_path(&store_path, &cfg).unwrap();
+
+        let candidates = vec![
+            MdnsDiscoveredMac {
+                instance_name: "OtherMac".to_string(),
+                fingerprint: "mac-other".to_string(),
+                mac_name: "Other".to_string(),
+                host: "127.0.0.1".to_string(),
+                port: new_port,
+                protocol_version: 1,
+            },
+            MdnsDiscoveredMac {
+                instance_name: "OpenBox-Star".to_string(),
+                fingerprint: "mac-fp-expected".to_string(),
+                mac_name: "Star's New IP Mac".to_string(),
+                host: "127.0.0.1".to_string(),
+                port: new_port,
+                protocol_version: 1,
+            },
+        ];
+
+        let (matched, status) =
+            attempt_mdns_silent_reconnect_with_candidates(&store_path, &mut cfg, &candidates)
+                .await
+                .expect("should silently reconnect via mDNS candidate");
+        assert_eq!(matched.port, new_port);
+        assert!(status.reachable);
+        assert!(status.reconnected_via_mdns);
+        assert_eq!(cfg.host, "127.0.0.1");
+        assert_eq!(cfg.port, new_port);
+        assert_eq!(cfg.mac_name, "Star's New IP Mac");
+
+        let reloaded = load_paired_mac_from_path(&store_path).unwrap().unwrap();
+        assert_eq!(reloaded.host, "127.0.0.1");
+        assert_eq!(reloaded.port, new_port);
+
+        // Second probe returns a spoofed fingerprint in HTTP /status -> must reject update
+        cfg.host = "10.0.0.99".to_string();
+        let rejected =
+            attempt_mdns_silent_reconnect_with_candidates(&store_path, &mut cfg, &candidates).await;
+        assert!(rejected.is_none());
+        assert_eq!(cfg.host, "10.0.0.99");
+
+        let _ = server.await;
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

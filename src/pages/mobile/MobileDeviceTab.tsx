@@ -2,11 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  EyeOff,
+  Fingerprint,
   Globe,
   KeyRound,
   Laptop,
   Link2Off,
   QrCode,
+  Radar,
   RefreshCw,
   ScanLine,
   ShieldAlert,
@@ -28,6 +31,8 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import type {
   MobileAccountSyncResult,
+  MobileBiometricCapability,
+  MobileCompanionSettings,
   MobileMacStatus,
   MobileSyncState,
   PairedMacView,
@@ -39,6 +44,12 @@ interface MobileDeviceTabProps {
   macStatus: MobileMacStatus | null;
   checkingStatus: boolean;
   syncVersion: number;
+  settings: MobileCompanionSettings;
+  onUpdateSettings: (next: MobileCompanionSettings) => Promise<void>;
+  onDiscoverReconnect: () => Promise<{
+    reconnected: boolean;
+    message: string;
+  }>;
   onPaired: (mac: PairedMacView) => void;
   onUnpaired: () => void;
   onRefreshStatus: () => void;
@@ -62,6 +73,9 @@ export function MobileDeviceTab({
   macStatus,
   checkingStatus,
   syncVersion,
+  settings,
+  onUpdateSettings,
+  onDiscoverReconnect,
   onPaired,
   onUnpaired,
   onRefreshStatus,
@@ -73,6 +87,11 @@ export function MobileDeviceTab({
   const [scanning, setScanning] = useState(false);
   const [pairing, setPairing] = useState(false);
   const [unpairing, setUnpairing] = useState(false);
+  const [discoveringMdns, setDiscoveringMdns] = useState(false);
+  const [togglingLock, setTogglingLock] = useState(false);
+  const [togglingPrivacy, setTogglingPrivacy] = useState(false);
+  const [biometricCap, setBiometricCap] =
+    useState<MobileBiometricCapability | null>(null);
 
   // Account sync state
   const [syncState, setSyncState] = useState<MobileSyncState | null>(null);
@@ -100,17 +119,124 @@ export function MobileDeviceTab({
 
   const loadSyncAndProxyState = useCallback(async () => {
     try {
-      const [s, p] = await Promise.all([
+      const [s, p, bio] = await Promise.all([
         api.mobileGetSyncState(),
         api.getProxyConfig(),
+        api.mobileGetBiometricCapability().catch(() => null),
       ]);
       setSyncState(s);
       setProxyConfig(p);
       setProxyUrlDraft(p.url || "");
+      if (bio) setBiometricCap(bio);
     } catch {
       // ignore initial read errors
     }
   }, []);
+
+  const handleToggleAutoDiscovery = async () => {
+    const nextEnabled = !settings.auto_discovery_enabled;
+    try {
+      await onUpdateSettings({
+        ...settings,
+        auto_discovery_enabled: nextEnabled,
+      });
+      setFeedback({
+        type: "info",
+        text: nextEnabled
+          ? "已开启同 Wi-Fi mDNS 自动发现，回到局域网将自动刷新 Mac IP 并无感重连"
+          : "已关闭同 Wi-Fi 自动发现，将仅连接上次保存的局域网地址",
+      });
+    } catch (e) {
+      setFeedback({ type: "destructive", text: `保存设置失败: ${String(e)}` });
+    }
+  };
+
+  const handleScanMdnsNow = async () => {
+    setDiscoveringMdns(true);
+    setFeedback(null);
+    try {
+      const res = await onDiscoverReconnect();
+      setFeedback({
+        type: res.reconnected ? "success" : "info",
+        text: res.message,
+      });
+    } catch (e) {
+      setFeedback({ type: "destructive", text: `mDNS 发现失败: ${String(e)}` });
+    } finally {
+      setDiscoveringMdns(false);
+    }
+  };
+
+  const handleToggleAppLock = async () => {
+    const enabling = !settings.app_lock_enabled;
+    setTogglingLock(true);
+    setFeedback(null);
+    try {
+      if (enabling) {
+        const cap = await api.mobileGetBiometricCapability();
+        setBiometricCap(cap);
+        if (!cap.available) {
+          setFeedback({
+            type: "destructive",
+            text: "当前设备未启用指纹、面容或系统锁屏密码，请先在系统安全设置中开启后再启用应用锁",
+          });
+          return;
+        }
+        const auth = await api.mobileAuthenticateBiometric(
+          "开启 OpenBox 应用锁",
+          "验证指纹、面容或锁屏密码以确认启用保护"
+        );
+        if (!auth.authenticated) {
+          setFeedback({
+            type: auth.cancelled ? "info" : "destructive",
+            text: auth.cancelled
+              ? "已取消开启应用锁"
+              : auth.error || "身份验证未通过，未开启应用锁",
+          });
+          return;
+        }
+      }
+      await onUpdateSettings({
+        ...settings,
+        app_lock_enabled: enabling,
+      });
+      setFeedback({
+        type: "success",
+        text: enabling
+          ? "已开启应用锁：重新进入 App 时需通过生物识别或锁屏验证，保护「验证码」与「日历」"
+          : "已关闭应用锁",
+      });
+    } catch (e) {
+      setFeedback({ type: "destructive", text: `切换应用锁失败: ${String(e)}` });
+    } finally {
+      setTogglingLock(false);
+    }
+  };
+
+  const handleTogglePrivacyShield = async () => {
+    const nextEnabled = !settings.privacy_shield_enabled;
+    setTogglingPrivacy(true);
+    setFeedback(null);
+    try {
+      await onUpdateSettings({
+        ...settings,
+        privacy_shield_enabled: nextEnabled,
+      });
+      setFeedback({
+        type: "info",
+        text: nextEnabled
+          ? "已开启后台防窥与防截屏保护（FLAG_SECURE），切至多任务视图不暴露明文 2FA 验证码"
+          : "已关闭全局防窥保护（开启应用锁时敏感页仍受保护）",
+      });
+    } catch (e) {
+      setFeedback({
+        type: "destructive",
+        text: `切换防窥保护失败: ${String(e)}`,
+      });
+    } finally {
+      setTogglingPrivacy(false);
+    }
+  };
 
   useEffect(() => {
     void loadSyncAndProxyState();
@@ -473,15 +599,15 @@ export function MobileDeviceTab({
                   variant="outline"
                   size="sm"
                   className="h-9 text-xs"
-                  disabled={checkingStatus}
-                  onClick={onRefreshStatus}
+                  disabled={checkingStatus || discoveringMdns}
+                  onClick={() => void handleScanMdnsNow()}
                 >
-                  {checkingStatus ? (
+                  {checkingStatus || discoveringMdns ? (
                     <Spinner className="h-3.5 w-3.5" />
                   ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
+                    <Radar className="h-3.5 w-3.5" />
                   )}
-                  检测连接
+                  mDNS 重连
                 </Button>
                 <Button
                   size="sm"
@@ -496,6 +622,38 @@ export function MobileDeviceTab({
                   )}
                   重新扫码配对
                 </Button>
+              </div>
+
+              {/* 同 Wi-Fi mDNS 自动发现开关 */}
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5">
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-foreground">
+                    同 Wi-Fi 自动发现（mDNS）
+                  </div>
+                  <div className="text-[11px] leading-snug text-muted-foreground">
+                    回到同一局域网自动发现 Mac 最新 IP 并静默重连
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.auto_discovery_enabled}
+                  aria-label="切换同 Wi-Fi 自动发现"
+                  onClick={() => void handleToggleAutoDiscovery()}
+                  className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    settings.auto_discovery_enabled
+                      ? "bg-primary"
+                      : "bg-muted-foreground/30"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                      settings.auto_discovery_enabled
+                        ? "translate-x-4.5"
+                        : "translate-x-0.5"
+                    }`}
+                  />
+                </button>
               </div>
 
               <Button
@@ -686,6 +844,96 @@ export function MobileDeviceTab({
           </CardContent>
         </Card>
       )}
+
+      {/* 安全锁屏与防窥保护（M3） */}
+      <Card>
+        <CardHeader className="pb-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Fingerprint className="h-4 w-4 text-primary" />
+              <CardTitle className="text-sm">应用锁与后台防窥保护</CardTitle>
+            </div>
+            <Badge
+              variant={settings.app_lock_enabled ? "success" : "secondary"}
+              className="px-1.5 py-0 text-[10px]"
+            >
+              {settings.app_lock_enabled ? "已开启锁屏" : "未锁定"}
+            </Badge>
+          </div>
+          <CardDescription className="text-xs leading-relaxed">
+            使用指纹、面容或系统锁屏密码保护「验证码」与「日历」敏感数据，并防止切至后台多任务视图时泄露明文 2FA 动态码。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2.5">
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                <Fingerprint className="h-3.5 w-3.5 text-primary" />
+                <span>应用锁（生物识别 / 锁屏验证）</span>
+              </div>
+              <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                {biometricCap && !biometricCap.available
+                  ? "未检测到系统生物识别或锁屏密码，请先在系统设置开启"
+                  : "冷启动或从后台返回时验证身份，保护 2FA 与日历"}
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              disabled={togglingLock}
+              aria-checked={settings.app_lock_enabled}
+              aria-label="切换生物识别应用锁"
+              onClick={() => void handleToggleAppLock()}
+              className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
+                settings.app_lock_enabled
+                  ? "bg-primary"
+                  : "bg-muted-foreground/30"
+              }`}
+            >
+              <span
+                className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                  settings.app_lock_enabled
+                    ? "translate-x-4.5"
+                    : "translate-x-0.5"
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />
+                <span>后台防窥与防截屏（FLAG_SECURE）</span>
+              </div>
+              <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                禁止系统截屏/录屏，并在切换至后台多任务卡片时遮罩敏感页面
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              disabled={togglingPrivacy}
+              aria-checked={settings.privacy_shield_enabled}
+              aria-label="切换后台防窥与防截屏保护"
+              onClick={() => void handleTogglePrivacyShield()}
+              className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
+                settings.privacy_shield_enabled
+                  ? "bg-primary"
+                  : "bg-muted-foreground/30"
+              }`}
+            >
+              <span
+                className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                  settings.privacy_shield_enabled
+                    ? "translate-x-4.5"
+                    : "translate-x-0.5"
+                }`}
+              />
+            </button>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* 网络代理设置（用于 Gmail IMAP 与 Google Calendar .ics） */}
       <Card>

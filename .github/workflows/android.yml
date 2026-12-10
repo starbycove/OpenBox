@@ -1,0 +1,153 @@
+name: Build Android APK
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Build Android Companion APK (arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK Platform 35, Build-Tools & NDK r27
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018"
+          echo "NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Setup Rust (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: android-arm64
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Self-test Android manifest patcher
+        run: node scripts/prepare-android.mjs --self-test
+
+      - name: Initialize Tauri Android project
+        run: pnpm tauri android init --ci --skip-targets-install
+
+      - name: Apply OpenBox M1/M2/M3 Android manifest patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/prepare-android.mjs
+          echo "=== Patched AndroidManifest.xml ==="
+          cat src-tauri/gen/android/app/src/main/AndroidManifest.xml
+
+      - name: Build Android Release APK (aarch64)
+        run: pnpm tauri android build --apk --target aarch64 --ci
+
+      - name: Align, sign, and verify installable APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="${ANDROID_HOME}/build-tools/35.0.0"
+          APP_VERSION=$(node -p "require('./package.json').version")
+
+          RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort | head -n 1)
+          if [[ -z "${RAW_APK}" ]]; then
+            echo "No APK output found under src-tauri/gen/android/app/build/outputs/apk" >&2
+            exit 1
+          fi
+          echo "Found built APK: ${RAW_APK}"
+
+          mkdir -p dist-android
+          ALIGNED_APK=$(mktemp /tmp/openbox-aligned-XXXXXX.apk)
+          TEMP_KS=""
+          trap 'rm -f "${ALIGNED_APK}" "${TEMP_KS}"' EXIT
+
+          "${BUILD_TOOLS}/zipalign" -p -f 4 "${RAW_APK}" "${ALIGNED_APK}"
+
+          if [[ -n "${ANDROID_KEYSTORE_BASE64}" && -n "${ANDROID_KEYSTORE_PASSWORD}" && -n "${ANDROID_KEY_ALIAS}" && -n "${ANDROID_KEY_PASSWORD}" ]]; then
+            echo "Signing APK with repository Release keystore..."
+            TEMP_KS=$(mktemp /tmp/openbox-release-XXXXXX.jks)
+            echo "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${TEMP_KS}"
+            OUT_APK="dist-android/OpenBox-Android-${APP_VERSION}-arm64-release.apk"
+            "${BUILD_TOOLS}/apksigner" sign \
+              --ks "${TEMP_KS}" \
+              --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
+              --ks-key-alias "${ANDROID_KEY_ALIAS}" \
+              --key-pass "env:ANDROID_KEY_PASSWORD" \
+              --out "${OUT_APK}" \
+              "${ALIGNED_APK}"
+          else
+            echo "No release keystore secrets configured; signing release APK with debug key so artifact is directly installable."
+            TEMP_KS=$(mktemp /tmp/openbox-debug-XXXXXX.keystore)
+            rm -f "${TEMP_KS}"
+            keytool -genkeypair -v \
+              -keystore "${TEMP_KS}" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=OpenBox Android Debug,O=OpenBox,C=US"
+            OUT_APK="dist-android/OpenBox-Android-${APP_VERSION}-arm64-debug-signed.apk"
+            "${BUILD_TOOLS}/apksigner" sign \
+              --ks "${TEMP_KS}" \
+              --ks-pass pass:android \
+              --ks-key-alias androiddebugkey \
+              --key-pass pass:android \
+              --out "${OUT_APK}" \
+              "${ALIGNED_APK}"
+          fi
+
+          "${BUILD_TOOLS}/apksigner" verify --verbose "${OUT_APK}"
+          ls -lh "${OUT_APK}"
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openbox-android-arm64-apk
+          path: dist-android/*.apk
+          if-no-files-found: error

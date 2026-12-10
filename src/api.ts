@@ -185,8 +185,47 @@ export const api = {
       deviceName: deviceName ?? null,
     }),
   mobileUnpairMac: () => invoke<void>("mobile_unpair_mac"),
-  mobileCheckMacStatus: () =>
-    invoke<import("./types").MobileMacStatus>("mobile_check_mac_status"),
+  mobileCheckMacStatus: (allowMdns?: boolean | null) =>
+    invoke<import("./types").MobileMacStatus>("mobile_check_mac_status", {
+      allowMdns: allowMdns ?? null,
+    }),
+  mobileDiscoverAndReconnect: () =>
+    invoke<import("./types").MobileMdnsReconnectResult>(
+      "mobile_discover_and_reconnect"
+    ),
+  mobileGetSettings: () =>
+    invoke<import("./types").MobileCompanionSettings>("mobile_get_settings"),
+  mobileUpdateSettings: (
+    settings: import("./types").MobileCompanionSettings
+  ) =>
+    invoke<import("./types").MobileCompanionSettings>(
+      "mobile_update_settings",
+      { settings }
+    ),
+  mobileGetPendingShare: () =>
+    invoke<import("./types").MobileIncomingShare | null>(
+      "mobile_get_pending_share"
+    ),
+  mobileClearPendingShare: () => invoke<void>("mobile_clear_pending_share"),
+  mobileGetBiometricCapability: () =>
+    invoke<import("./types").MobileBiometricCapability>(
+      "mobile_get_biometric_capability"
+    ),
+  mobileAuthenticateBiometric: (
+    title?: string | null,
+    subtitle?: string | null
+  ) =>
+    invoke<import("./types").MobileBiometricAuthResult>(
+      "mobile_authenticate_biometric",
+      {
+        title: title ?? null,
+        subtitle: subtitle ?? null,
+      }
+    ),
+  mobileSetPrivacyScreen: (enabled: boolean) =>
+    invoke<boolean>("mobile_set_privacy_screen", { enabled }),
+  mobileSetKeepScreenOn: (enabled: boolean) =>
+    invoke<boolean>("mobile_set_keep_screen_on", { enabled }),
   mobileSyncAccountsByQr: (qrPayload: string) =>
     invoke<import("./types").MobileAccountSyncResult>(
       "mobile_sync_accounts_by_qr",

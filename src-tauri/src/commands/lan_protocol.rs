@@ -27,6 +27,13 @@ pub const ACCOUNT_SYNC_SNAPSHOT_VERSION: u8 = 1;
 pub const PAIR_SESSION_TTL_SECONDS: u64 = 60;
 pub const SYNC_SESSION_TTL_SECONDS: u64 = 60;
 pub const INITIAL_PAIR_SYNC_TTL_SECONDS: u64 = 120;
+pub const MDNS_SERVICE_TYPE: &str = "_openbox._tcp";
+pub const MDNS_SERVICE_DOMAIN: &str = "local";
+pub const MDNS_SERVICE_FULL_TYPE: &str = "_openbox._tcp.local.";
+pub const MDNS_TXT_KEY_FINGERPRINT: &str = "fp";
+pub const MDNS_TXT_KEY_HOST: &str = "host";
+pub const MDNS_TXT_KEY_PORT: &str = "port";
+pub const MDNS_TXT_KEY_VERSION: &str = "v";
 const PAIR_KDF_INFO: &[u8] = b"openbox-pair-response-aes256gcm-v1";
 const PAIR_PROOF_PREFIX: &str = "openbox-pair-v1";
 const SYNC_PROOF_PREFIX: &str = "openbox-sync-v1";
@@ -869,6 +876,171 @@ pub fn decrypt_account_sync_with_ecdh(
         .map_err(|e| format!("解析账号同步快照失败: {e}"))
 }
 
+// ============================================================================
+// mDNS Service Discovery Metadata (`_openbox._tcp.local.`)
+// ============================================================================
+
+/// Discovered OpenBox Mac instance advertised via mDNS (`_openbox._tcp.local.`).
+/// Intentionally carries only non-sensitive discovery metadata — never tokens.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MdnsDiscoveredMac {
+    pub instance_name: String,
+    pub fingerprint: String,
+    pub mac_name: String,
+    pub host: String,
+    pub port: u16,
+    #[serde(default = "default_mdns_protocol_version")]
+    pub protocol_version: u8,
+}
+
+fn default_mdns_protocol_version() -> u8 {
+    PAIR_PROTOCOL_VERSION
+}
+
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> String {
+    let mut out = String::new();
+    for ch in s.chars() {
+        if out.len() + ch.len_utf8() > max_bytes {
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Sanitize a DNS-SD service instance name (RFC 6763: <= 63 UTF-8 octets, no control chars).
+pub fn build_mdns_instance_name(mac_name: &str, fingerprint: &str) -> String {
+    let clean_name: String = mac_name
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control() && *c != '.')
+        .collect();
+    let suffix: String = fingerprint
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .rev()
+        .take(6)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+
+    let base = if clean_name.is_empty() {
+        "OpenBox".to_string()
+    } else {
+        format!("OpenBox-{clean_name}")
+    };
+
+    if suffix.is_empty() {
+        truncate_utf8_bytes(&base, 63)
+    } else {
+        let max_prefix = 63usize.saturating_sub(suffix.len() + 1);
+        let prefix = truncate_utf8_bytes(&base, max_prefix);
+        format!("{prefix}-{suffix}")
+    }
+}
+
+/// Build the mDNS TXT key-value pairs published by Mac OpenBox.
+/// Security invariant: ONLY broadcasts stable `device_fingerprint`, hostname,
+/// port, and protocol version — NEVER any `device_token` or `access_token`.
+pub fn build_mdns_txt_records(
+    device_fingerprint: &str,
+    mac_name: &str,
+    port: u16,
+) -> Vec<(String, String)> {
+    let fp = device_fingerprint.trim();
+    let clean_host: String = mac_name
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    let safe_host = if clean_host.is_empty() {
+        "OpenBox Mac".to_string()
+    } else {
+        truncate_utf8_bytes(&clean_host, 120)
+    };
+
+    vec![
+        (MDNS_TXT_KEY_FINGERPRINT.to_string(), fp.to_string()),
+        (MDNS_TXT_KEY_HOST.to_string(), safe_host),
+        (MDNS_TXT_KEY_PORT.to_string(), port.to_string()),
+        (
+            MDNS_TXT_KEY_VERSION.to_string(),
+            PAIR_PROTOCOL_VERSION.to_string(),
+        ),
+    ]
+}
+
+/// Parse mDNS TXT fields into `(fingerprint, mac_name, optional_port, protocol_version)`.
+pub fn parse_mdns_txt_records(
+    txt: &HashMap<String, String>,
+) -> Option<(String, String, Option<u16>, u8)> {
+    let fp = txt
+        .get(MDNS_TXT_KEY_FINGERPRINT)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())?
+        .to_string();
+    let mac_name = txt
+        .get(MDNS_TXT_KEY_HOST)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("OpenBox Mac")
+        .to_string();
+    let txt_port = txt
+        .get(MDNS_TXT_KEY_PORT)
+        .and_then(|s| s.trim().parse::<u16>().ok())
+        .filter(|p| *p >= 1024);
+    let version = txt
+        .get(MDNS_TXT_KEY_VERSION)
+        .and_then(|s| s.trim().parse::<u8>().ok())
+        .unwrap_or(PAIR_PROTOCOL_VERSION);
+    Some((fp, mac_name, txt_port, version))
+}
+
+/// Check whether `host` is a private/link-local LAN IPv4 address suitable for local reconnect.
+pub fn is_valid_lan_ipv4(host: &str) -> bool {
+    let Ok(ip) = host.trim().parse::<std::net::Ipv4Addr>() else {
+        return false;
+    };
+    if ip.is_loopback() || ip.is_unspecified() || ip.is_broadcast() || ip.is_multicast() {
+        return false;
+    }
+    let octets = ip.octets();
+    ip.is_private()
+        || ip.is_link_local()
+        || (octets[0] == 100 && (64..=127).contains(&octets[1]))
+}
+
+/// Pick the best mDNS candidate matching `target_fingerprint`.
+/// Prefers valid private LAN IPv4 addresses over other addresses and rejects invalid ports.
+pub fn select_best_mdns_match<'a>(
+    candidates: &'a [MdnsDiscoveredMac],
+    target_fingerprint: &str,
+) -> Option<&'a MdnsDiscoveredMac> {
+    let target = target_fingerprint.trim();
+    if target.is_empty() {
+        return None;
+    }
+    let matching: Vec<&MdnsDiscoveredMac> = candidates
+        .iter()
+        .filter(|c| {
+            c.fingerprint.trim() == target && c.port >= 1024 && !c.host.trim().is_empty()
+        })
+        .collect();
+
+    matching
+        .iter()
+        .copied()
+        .find(|c| is_valid_lan_ipv4(&c.host))
+        .or_else(|| {
+            matching
+                .iter()
+                .copied()
+                .find(|c| c.host.trim().parse::<std::net::Ipv4Addr>().is_ok())
+        })
+        .or_else(|| matching.into_iter().next())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1038,5 +1210,77 @@ mod tests {
             wrong_kp, "000000", "dev-42", "nonce-2", &enc_ecdh
         )
         .is_err());
+    }
+
+    #[test]
+    fn mdns_txt_records_never_expose_secrets_and_selects_lan_ipv4() {
+        let fp = "mac-a1b2c3d4e5f6";
+        let txt = build_mdns_txt_records(fp, "Star's MacBook Pro", 8080);
+        let map: HashMap<String, String> = txt.iter().cloned().collect();
+
+        assert_eq!(map.get("fp").map(String::as_str), Some(fp));
+        assert_eq!(map.get("host").map(String::as_str), Some("Star's MacBook Pro"));
+        assert_eq!(map.get("port").map(String::as_str), Some("8080"));
+        assert_eq!(map.get("v").map(String::as_str), Some("1"));
+        // Security check: only safe discovery keys may appear
+        for (k, _) in &txt {
+            assert!(
+                matches!(k.as_str(), "fp" | "host" | "port" | "v"),
+                "unexpected TXT key: {k}"
+            );
+            assert!(!k.to_ascii_lowercase().contains("token"));
+            assert!(!k.to_ascii_lowercase().contains("secret"));
+        }
+
+        let (parsed_fp, parsed_host, parsed_port, parsed_ver) =
+            parse_mdns_txt_records(&map).expect("valid TXT map");
+        assert_eq!(parsed_fp, fp);
+        assert_eq!(parsed_host, "Star's MacBook Pro");
+        assert_eq!(parsed_port, Some(8080));
+        assert_eq!(parsed_ver, 1);
+
+        let instance = build_mdns_instance_name("Star's.MacBook.Pro", fp);
+        assert!(instance.len() <= 63);
+        assert!(!instance.contains('.'));
+        assert!(instance.ends_with("d4e5f6"));
+
+        assert!(is_valid_lan_ipv4("192.168.1.42"));
+        assert!(is_valid_lan_ipv4("10.0.0.5"));
+        assert!(is_valid_lan_ipv4("172.16.8.1"));
+        assert!(!is_valid_lan_ipv4("127.0.0.1"));
+        assert!(!is_valid_lan_ipv4("8.8.8.8"));
+        assert!(!is_valid_lan_ipv4("fe80::1"));
+
+        let candidates = vec![
+            MdnsDiscoveredMac {
+                instance_name: "OtherMac".to_string(),
+                fingerprint: "mac-other".to_string(),
+                mac_name: "Other".to_string(),
+                host: "192.168.1.99".to_string(),
+                port: 8080,
+                protocol_version: 1,
+            },
+            MdnsDiscoveredMac {
+                instance_name: "StarMac-v6".to_string(),
+                fingerprint: fp.to_string(),
+                mac_name: "Star's MacBook Pro".to_string(),
+                host: "fe80::1234".to_string(),
+                port: 8080,
+                protocol_version: 1,
+            },
+            MdnsDiscoveredMac {
+                instance_name: "StarMac-v4".to_string(),
+                fingerprint: fp.to_string(),
+                mac_name: "Star's MacBook Pro".to_string(),
+                host: "192.168.50.18".to_string(),
+                port: 8888,
+                protocol_version: 1,
+            },
+        ];
+
+        let best = select_best_mdns_match(&candidates, fp).expect("matching candidate");
+        assert_eq!(best.host, "192.168.50.18");
+        assert_eq!(best.port, 8888);
+        assert!(select_best_mdns_match(&candidates, "mac-missing").is_none());
     }
 }

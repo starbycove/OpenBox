@@ -3,12 +3,13 @@ use crate::commands::google::storage::{
     export_vault_snapshot, AccountSecret, GoogleAccountRecord,
 };
 use crate::commands::lan_protocol::{
-    build_pairing_uri, build_sync_uri, constant_time_eq, encrypt_account_sync_with_ecdh,
-    encrypt_account_sync_with_secret, encrypt_pair_response, encode_base64url,
-    generate_6_digit_sync_code, random_bytes, sha256_hex, verify_pair_proof, verify_sync_proof,
-    AccountSyncRequest, AccountSyncResponse, AccountSyncSnapshot, LanApiFileEntry,
-    LanApiFilesResponse, LanApiStatusResponse, LanApiUploadResponse, PairRequest,
-    PairSecretPayload, ACCOUNT_SYNC_SNAPSHOT_VERSION, INITIAL_PAIR_SYNC_TTL_SECONDS,
+    build_mdns_instance_name, build_mdns_txt_records, build_pairing_uri, build_sync_uri,
+    constant_time_eq, encrypt_account_sync_with_ecdh, encrypt_account_sync_with_secret,
+    encrypt_pair_response, encode_base64url, generate_6_digit_sync_code, random_bytes, sha256_hex,
+    verify_pair_proof, verify_sync_proof, AccountSyncRequest, AccountSyncResponse,
+    AccountSyncSnapshot, LanApiFileEntry, LanApiFilesResponse, LanApiStatusResponse,
+    LanApiUploadResponse, PairRequest, PairSecretPayload, ACCOUNT_SYNC_SNAPSHOT_VERSION,
+    INITIAL_PAIR_SYNC_TTL_SECONDS, MDNS_SERVICE_DOMAIN, MDNS_SERVICE_TYPE,
     PAIR_SESSION_TTL_SECONDS, SYNC_SESSION_TTL_SECONDS,
 };
 pub use crate::commands::lan_protocol::LanNoteItem;
@@ -681,6 +682,78 @@ pub struct LanServerStatus {
     pub recent_logs: Vec<LanServerLogEntry>,
     pub notes: Vec<LanNoteItem>,
     pub paired_devices: Vec<PairedDeviceView>,
+    #[serde(default)]
+    pub mdns_active: bool,
+    #[serde(default)]
+    pub mdns_service_name: Option<String>,
+}
+
+/// Manages macOS Bonjour/mDNS registration (`_openbox._tcp.local.`) via `/usr/bin/dns-sd`.
+///
+/// Using system `mDNSResponder` automatically updates announced LAN IPs across Wi-Fi/DHCP
+/// changes without port 5353 conflicts or firewall prompts, and killing the child process
+/// cleanly sends mDNS goodbye packets to unregister the service on stop/exit.
+struct MdnsBroadcaster {
+    instance_name: String,
+    child: Option<std::process::Child>,
+}
+
+fn build_dns_sd_register_args(
+    device_fingerprint: &str,
+    mac_name: &str,
+    port: u16,
+) -> (String, Vec<String>) {
+    let instance_name = build_mdns_instance_name(mac_name, device_fingerprint);
+    let txt_pairs = build_mdns_txt_records(device_fingerprint, mac_name, port);
+    let mut args = vec![
+        "-R".to_string(),
+        instance_name.clone(),
+        MDNS_SERVICE_TYPE.to_string(),
+        MDNS_SERVICE_DOMAIN.to_string(),
+        port.to_string(),
+    ];
+    for (k, v) in txt_pairs {
+        args.push(format!("{k}={v}"));
+    }
+    (instance_name, args)
+}
+
+impl MdnsBroadcaster {
+    fn start(device_fingerprint: &str, mac_name: &str, port: u16) -> Result<Self, String> {
+        let (instance_name, args) = build_dns_sd_register_args(device_fingerprint, mac_name, port);
+        let child = std::process::Command::new("/usr/bin/dns-sd")
+            .args(&args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("启动 mDNS 广播 (/usr/bin/dns-sd) 失败: {e}"))?;
+        Ok(Self {
+            instance_name,
+            child: Some(child),
+        })
+    }
+
+    #[cfg(test)]
+    fn is_alive(&mut self) -> bool {
+        match self.child.as_mut() {
+            Some(c) => matches!(c.try_wait(), Ok(None)),
+            None => false,
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Drop for MdnsBroadcaster {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 struct ServerRuntime {
@@ -699,6 +772,8 @@ struct ServerRuntime {
     /// Random per-start access token. Every HTTP request must carry it, either
     /// as `?t=<token>` or via the cookie set after the first visit.
     access_token: Option<String>,
+    /// Active Bonjour/mDNS `_openbox._tcp.local.` advertiser while server is running.
+    mdns_broadcaster: Option<MdnsBroadcaster>,
 }
 
 impl ServerRuntime {
@@ -717,6 +792,7 @@ impl ServerRuntime {
             shutdown_tx: None,
             accept_handle: None,
             access_token: None,
+            mdns_broadcaster: None,
         }
     }
 
@@ -725,6 +801,10 @@ impl ServerRuntime {
             .read()
             .map(|p| p.list_views())
             .unwrap_or_default();
+        let mdns_service_name = self
+            .mdns_broadcaster
+            .as_ref()
+            .map(|m| m.instance_name.clone());
         LanServerStatus {
             running: self.running,
             root_dir: self.config.root_dir.clone(),
@@ -739,6 +819,8 @@ impl ServerRuntime {
             recent_logs: self.recent_logs.iter().cloned().collect(),
             notes: self.notes.iter().cloned().collect(),
             paired_devices,
+            mdns_active: self.running && mdns_service_name.is_some(),
+            mdns_service_name,
         }
     }
 }
@@ -830,7 +912,7 @@ fn validate_port(port: u16) -> Result<u16, String> {
 }
 
 async fn stop_running_server_internal() {
-    let (tx, handle) = {
+    let (tx, handle, mdns) = {
         let mut guard = match runtime_state().write() {
             Ok(g) => g,
             Err(_) => return,
@@ -840,9 +922,16 @@ async fn stop_running_server_internal() {
         guard.primary_url = None;
         guard.started_at = None;
         guard.access_token = None;
-        (guard.shutdown_tx.take(), guard.accept_handle.take())
+        (
+            guard.shutdown_tx.take(),
+            guard.accept_handle.take(),
+            guard.mdns_broadcaster.take(),
+        )
     };
 
+    if let Some(mut broadcaster) = mdns {
+        broadcaster.stop();
+    }
     if let Some(tx) = tx {
         let _ = tx.send(true);
     }
@@ -1035,6 +1124,18 @@ pub async fn start_lan_server(
     };
     let _ = save_config_to_disk(&cfg);
 
+    let mdns_broadcaster = {
+        let (mac_fp, mac_name) = pairing_state()
+            .read()
+            .map(|p| (p.mac_fingerprint.clone(), p.mac_name.clone()))
+            .unwrap_or_else(|_| (String::new(), "OpenBox Mac".to_string()));
+        if mac_fp.is_empty() {
+            None
+        } else {
+            MdnsBroadcaster::start(&mac_fp, &mac_name, port).ok()
+        }
+    };
+
     let snapshot = {
         let mut guard = runtime_state().write().map_err(|e| e.to_string())?;
         guard.config = cfg;
@@ -1047,6 +1148,7 @@ pub async fn start_lan_server(
         guard.shutdown_tx = Some(shutdown_tx);
         guard.accept_handle = Some(accept_handle);
         guard.access_token = Some(access_token);
+        guard.mdns_broadcaster = mdns_broadcaster;
         guard.snapshot()
     };
 
@@ -1278,11 +1380,17 @@ pub async fn open_folder_in_finder(path: String) -> Result<(), String> {
 
 /// Gracefully stops the server on app exit if running.
 pub fn shutdown_if_running() {
-    if let Ok(mut guard) = runtime_state().write() {
+    let mdns = if let Ok(mut guard) = runtime_state().write() {
         guard.running = false;
         if let Some(tx) = guard.shutdown_tx.take() {
             let _ = tx.send(true);
         }
+        guard.mdns_broadcaster.take()
+    } else {
+        None
+    };
+    if let Some(mut broadcaster) = mdns {
+        broadcaster.stop();
     }
 }
 
@@ -3828,5 +3936,38 @@ mod tests {
         let _ = shutdown_tx.send(true);
         let _ = server_task.await;
         let _ = fs::remove_dir_all(&tmp).await;
+    }
+
+    #[test]
+    fn test_mdns_register_args_and_lifecycle() {
+        let fp = "mac-998877665544";
+        let mac_name = "Star's Studio";
+        let (instance, args) = build_dns_sd_register_args(fp, mac_name, 8888);
+
+        assert!(instance.starts_with("OpenBox-"));
+        assert!(instance.len() <= 63);
+        assert_eq!(args[0], "-R");
+        assert_eq!(args[1], instance);
+        assert_eq!(args[2], "_openbox._tcp");
+        assert_eq!(args[3], "local");
+        assert_eq!(args[4], "8888");
+        assert!(args.iter().any(|a| a == "fp=mac-998877665544"));
+        assert!(args.iter().any(|a| a == "host=Star's Studio"));
+        assert!(args.iter().any(|a| a == "port=8888"));
+        assert!(args.iter().any(|a| a == "v=1"));
+
+        // Ensure no sensitive token keys ever leak into mDNS advertisements
+        for arg in &args {
+            let lower = arg.to_ascii_lowercase();
+            assert!(!lower.contains("token"), "mDNS arg must not leak token: {arg}");
+            assert!(!lower.contains("secret"), "mDNS arg must not leak secret: {arg}");
+        }
+
+        // Start and cleanly stop real dns-sd advertiser on macOS
+        let mut broadcaster =
+            MdnsBroadcaster::start(fp, mac_name, 18888).expect("spawn /usr/bin/dns-sd");
+        assert!(broadcaster.is_alive());
+        broadcaster.stop();
+        assert!(!broadcaster.is_alive());
     }
 }
