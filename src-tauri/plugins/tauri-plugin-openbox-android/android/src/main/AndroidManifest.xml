@@ -14,12 +14,4 @@
         android:name="android.hardware.camera.any"
         android:required="false"
         tools:replace="android:required" />
-
-    <application>
-        <activity
-            android:name=".QrScanActivity"
-            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
-            android:exported="false"
-            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
-    </application>
 </manifest>

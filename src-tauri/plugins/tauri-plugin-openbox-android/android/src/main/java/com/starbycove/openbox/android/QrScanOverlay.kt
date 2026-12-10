@@ -4,7 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.hardware.camera2.CameraCaptureSession
@@ -14,7 +13,6 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.media.Image
 import android.media.ImageReader
-import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Size
@@ -22,11 +20,13 @@ import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
-import android.view.WindowManager
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
@@ -39,29 +39,36 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
- * Camera2 + ZXing QR screen.
+ * Camera preview drawn on top of the already-visible companion activity.
  *
- * The Tauri barcode plugin opens Play Services ML Kit with BarcodeScanning.getClient()
- * on the main thread and does not catch that failure. On HyperOS without a usable
- * Play Services barcode module (Redmi K90, Android 16) that throw kills the process.
- * This activity reports denial and camera errors back to the caller instead.
+ * Starting a second activity on HyperOS (especially while FLAG_SECURE was set
+ * on the task) moves the whole task to the background, which looks like the
+ * app was minimized. This overlay never leaves the current activity.
  */
-class QrScanActivity : Activity() {
-    private lateinit var preview: TextureView
-    private lateinit var messageView: TextView
-    private lateinit var actionButton: Button
+class QrScanOverlay(
+    private val activity: Activity,
+    private val onFinished: (status: String, content: String?, message: String?) -> Unit,
+) {
+    private val preview: TextureView
+    private val messageView: TextView
+    private val actionButton: Button
+    val view: FrameLayout
 
     private val delivered = AtomicBoolean(false)
     private val decoding = AtomicBoolean(false)
     private val openingCamera = AtomicBoolean(false)
     private var cameraWanted = false
     private var permissionDenied = false
+    private var blocked = false
 
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
     private var imageReader: ImageReader? = null
     private var cameraThread: HandlerThread? = null
     private var cameraHandler: Handler? = null
+    private var backCallback: OnBackPressedCallback? = null
+    @Volatile private var hostPaused = false
+    @Volatile private var cameraGeneration = 0
     private val mainHandler = Handler(android.os.Looper.getMainLooper())
 
     private val reader = MultiFormatReader().apply {
@@ -73,73 +80,17 @@ class QrScanActivity : Activity() {
         )
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        try {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            setContentView(buildUi())
-            ensureCameraThread()
-            when {
-                !hasCameraHardware() -> showBlocked(
-                    "这台手机没有可用的相机。请返回后，手动粘贴 Mac 上的配对串或同步串。",
-                    denied = false,
-                )
-                hasCameraPermission() -> beginScanning()
-                // Ask once per screen. A recreated activity must not request again,
-                // or denying permission on HyperOS can reopen the dialog forever.
-                savedInstanceState != null -> showBlocked(
-                    "未授予相机权限，扫码无法继续。\n\n请在系统设置中允许 OpenBox 使用相机，或返回后手动粘贴 Mac 上的配对串。",
-                    denied = true,
-                )
-                else -> requestCameraAccess()
-            }
-        } catch (t: Throwable) {
-            finishWith(STATUS_UNAVAILABLE, null, t.message ?: "无法打开扫码界面")
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (cameraWanted && hasCameraPermission() && !delivered.get()) {
-            openCameraIfReady()
-        }
-    }
-
-    override fun onPause() {
-        closeCamera()
-        super.onPause()
-    }
-
-    override fun onDestroy() {
-        closeCamera()
-        cameraThread?.quitSafely()
-        cameraThread = null
-        cameraHandler = null
-        if (!delivered.get()) {
-            setResult(RESULT_CANCELED)
-        }
-        super.onDestroy()
-    }
-
-    @Deprecated("Back closes the scanner without killing the app.")
-    override fun onBackPressed() {
-        if (permissionDenied) {
-            finishWith(
-                STATUS_DENIED,
-                null,
-                "未授予相机权限。请在系统设置中允许 OpenBox 使用相机，或手动粘贴配对串。",
-            )
-        } else {
-            finishWith(STATUS_CANCELLED, null, null)
-        }
-    }
-
-    private fun buildUi(): View {
-        val root = FrameLayout(this).apply {
+    init {
+        val root = FrameLayout(activity).apply {
             setBackgroundColor(Color.BLACK)
+            isClickable = true
+            elevation = 1000f
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
         }
-        preview = TextureView(this).apply {
+        preview = TextureView(activity).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -167,7 +118,7 @@ class QrScanActivity : Activity() {
                 override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) = Unit
             }
         }
-        val panel = LinearLayout(this).apply {
+        val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(0xCC000000.toInt())
             setPadding(dp(20), dp(16), dp(20), dp(28))
@@ -177,92 +128,122 @@ class QrScanActivity : Activity() {
                 Gravity.BOTTOM,
             )
         }
-        messageView = TextView(this).apply {
+        messageView = TextView(activity).apply {
             setTextColor(Color.WHITE)
             textSize = 15f
-            text = "将二维码放入画面"
+            text = "正在打开相机…"
         }
-        actionButton = Button(this).apply {
+        actionButton = Button(activity).apply {
             text = "取消"
-            setOnClickListener {
-                if (permissionDenied) {
-                    finishWith(
-                        STATUS_DENIED,
-                        null,
-                        "未授予相机权限。请在系统设置中允许 OpenBox 使用相机，或手动粘贴配对串。",
-                    )
-                } else if (!cameraWanted) {
-                    finishWith(STATUS_UNAVAILABLE, null, messageView.text?.toString())
-                } else {
-                    finishWith(STATUS_CANCELLED, null, null)
-                }
-            }
+            setOnClickListener { finishFromUi() }
         }
         panel.addView(messageView)
-        panel.addView(actionButton, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = dp(12) })
+        panel.addView(
+            actionButton,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(12) },
+        )
         root.addView(preview)
         root.addView(panel)
-        return root
+        view = root
     }
 
-    private fun requestCameraAccess() {
-        try {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
-        } catch (t: Throwable) {
-            showBlocked(
-                "系统没有弹出相机权限（${t.message ?: "权限申请失败"}）。请在系统设置中允许 OpenBox 使用相机，或返回后手动粘贴配对串。",
-                denied = true,
-            )
+    fun attach() {
+        ensureCameraThread()
+        activity.addContentView(
+            view,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        view.bringToFront()
+        val host = activity as? AppCompatActivity ?: return
+        val callback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                finishFromUi()
+            }
+        }
+        host.onBackPressedDispatcher.addCallback(host, callback)
+        backCallback = callback
+    }
+
+    fun detach() {
+        delivered.set(true)
+        cameraWanted = false
+        backCallback?.remove()
+        backCallback = null
+        closeCamera()
+        cameraThread?.quitSafely()
+        cameraThread = null
+        cameraHandler = null
+        (view.parent as? ViewGroup)?.removeView(view)
+    }
+
+    fun onHostPause() {
+        hostPaused = true
+        closeCamera()
+    }
+
+    fun onHostResume() {
+        hostPaused = false
+        if (cameraWanted && hasCameraPermission() && !delivered.get()) {
+            openCameraIfReady()
         }
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray,
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != REQUEST_CAMERA) return
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            beginScanning()
-        } else {
-            showBlocked(
-                "未授予相机权限，扫码无法继续。\n\n请在系统设置中允许 OpenBox 使用相机，或返回后手动粘贴 Mac 上的配对串。",
-                denied = true,
-            )
-        }
+    fun hasCameraPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
     }
 
-    private fun beginScanning() {
+    fun hasCameraHardware(): Boolean {
+        val pm = activity.packageManager
+        return pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) ||
+            pm.hasSystemFeature(PackageManager.FEATURE_CAMERA)
+    }
+
+    fun beginScanning() {
+        if (delivered.get()) return
         permissionDenied = false
+        blocked = false
         cameraWanted = true
         preview.visibility = View.VISIBLE
         messageView.text = "将二维码放入画面"
         actionButton.text = "取消"
-        openCameraIfReady()
+        if (!hostPaused) openCameraIfReady()
     }
 
-    private fun showBlocked(text: String, denied: Boolean) {
+    fun showBlocked(text: String, denied: Boolean) {
+        if (delivered.get()) return
         cameraWanted = false
         permissionDenied = denied
+        blocked = true
         closeCamera()
         preview.visibility = View.GONE
         messageView.text = text
         actionButton.text = "返回"
     }
 
-    private fun hasCameraPermission(): Boolean {
-        return ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED
+    private fun finishFromUi() {
+        when {
+            permissionDenied -> finish(
+                STATUS_DENIED,
+                null,
+                "未授予相机权限。请在系统设置中允许 OpenBox 使用相机，或手动粘贴配对串。",
+            )
+            blocked -> finish(STATUS_UNAVAILABLE, null, messageView.text?.toString())
+            else -> finish(STATUS_CANCELLED, null, null)
+        }
     }
 
-    private fun hasCameraHardware(): Boolean {
-        val pm = packageManager
-        return pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) ||
-            pm.hasSystemFeature(PackageManager.FEATURE_CAMERA)
+    private fun finish(status: String, content: String?, message: String?) {
+        if (!delivered.compareAndSet(false, true)) return
+        cameraWanted = false
+        closeCamera()
+        onFinished(status, content, message)
     }
 
     private fun ensureCameraThread() {
@@ -274,7 +255,7 @@ class QrScanActivity : Activity() {
     }
 
     private fun openCameraIfReady() {
-        if (!preview.isAvailable || !hasCameraPermission() || delivered.get()) return
+        if (delivered.get() || !preview.isAvailable || !hasCameraPermission()) return
         val handler = cameraHandler ?: return
         handler.post {
             try {
@@ -282,12 +263,10 @@ class QrScanActivity : Activity() {
             } catch (t: Throwable) {
                 openingCamera.set(false)
                 mainHandler.post {
-                    if (!delivered.get()) {
-                        showBlocked(
-                            "相机打开失败（${t.message ?: "未知错误"}）。请返回后手动粘贴配对串。",
-                            denied = false,
-                        )
-                    }
+                    showBlocked(
+                        "相机打开失败（${t.message ?: "未知错误"}）。请返回后手动粘贴配对串。",
+                        denied = false,
+                    )
                 }
             }
         }
@@ -295,8 +274,9 @@ class QrScanActivity : Activity() {
 
     @SuppressLint("MissingPermission")
     private fun openCameraOnBackground() {
-        if (delivered.get() || cameraDevice != null || !openingCamera.compareAndSet(false, true)) return
-        val manager = getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+        if (delivered.get() || hostPaused || cameraDevice != null || !openingCamera.compareAndSet(false, true)) return
+        val generation = cameraGeneration
+        val manager = activity.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
             ?: throw IllegalStateException("系统没有相机服务")
         val cameraId = chooseCameraId(manager)
             ?: throw IllegalStateException("没有可用的后置或前置相机")
@@ -305,12 +285,15 @@ class QrScanActivity : Activity() {
             ?: throw IllegalStateException("相机不提供预览尺寸")
         val size = chooseSize(map.getOutputSizes(android.graphics.ImageFormat.YUV_420_888))
         mainHandler.post {
-            if (delivered.get() || !preview.isAvailable) {
+            if (delivered.get() || hostPaused || generation != cameraGeneration || !preview.isAvailable) {
                 openingCamera.set(false)
                 return@post
             }
             try {
-                val texture = preview.surfaceTexture ?: return@post
+                val texture = preview.surfaceTexture ?: run {
+                    openingCamera.set(false)
+                    return@post
+                }
                 texture.setDefaultBufferSize(size.width, size.height)
                 val previewSurface = Surface(texture)
                 val reader = ImageReader.newInstance(
@@ -339,12 +322,21 @@ class QrScanActivity : Activity() {
                 }, cameraHandler)
                 manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
                     override fun onOpened(camera: CameraDevice) {
+                        if (delivered.get() || hostPaused || generation != cameraGeneration) {
+                            camera.close()
+                            openingCamera.set(false)
+                            return
+                        }
                         cameraDevice = camera
                         try {
                             camera.createCaptureSession(
                                 listOf(previewSurface, reader.surface),
                                 object : CameraCaptureSession.StateCallback() {
                                     override fun onConfigured(session: CameraCaptureSession) {
+                                        if (delivered.get()) {
+                                            session.close()
+                                            return
+                                        }
                                         captureSession = session
                                         try {
                                             val request = camera.createCaptureRequest(
@@ -401,13 +393,14 @@ class QrScanActivity : Activity() {
                     override fun onError(camera: CameraDevice, error: Int) {
                         camera.close()
                         if (cameraDevice == camera) cameraDevice = null
+                        openingCamera.set(false)
+                        if (delivered.get() || generation != cameraGeneration) return
                         mainHandler.post {
-                            if (!delivered.get()) {
-                                showBlocked(
-                                    "相机出错（代码 $error）。请返回后手动粘贴配对串。",
-                                    denied = false,
-                                )
-                            }
+                            if (generation != cameraGeneration) return@post
+                            showBlocked(
+                                "相机出错（代码 $error）。请返回后手动粘贴配对串。",
+                                denied = false,
+                            )
                         }
                     }
                 }, mainHandler)
@@ -479,7 +472,7 @@ class QrScanActivity : Activity() {
             }
             val content = text?.trim().orEmpty()
             if (content.isNotEmpty()) {
-                mainHandler.post { finishWith(STATUS_OK, content, null) }
+                mainHandler.post { finish(STATUS_OK, content, null) }
             }
         } finally {
             decoding.set(false)
@@ -516,6 +509,7 @@ class QrScanActivity : Activity() {
     }
 
     private fun closeCamera() {
+        cameraGeneration += 1
         try {
             captureSession?.close()
         } catch (_: Throwable) {
@@ -534,29 +528,14 @@ class QrScanActivity : Activity() {
         openingCamera.set(false)
     }
 
-    private fun finishWith(status: String, content: String?, message: String?) {
-        if (!delivered.compareAndSet(false, true)) return
-        closeCamera()
-        val data = Intent()
-        data.putExtra(EXTRA_STATUS, status)
-        if (!content.isNullOrEmpty()) data.putExtra(EXTRA_CONTENT, content)
-        if (!message.isNullOrEmpty()) data.putExtra(EXTRA_MESSAGE, message)
-        setResult(RESULT_OK, data)
-        finish()
-    }
-
     private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
+        return (value * activity.resources.displayMetrics.density).toInt()
     }
 
     companion object {
-        const val EXTRA_STATUS = "status"
-        const val EXTRA_CONTENT = "content"
-        const val EXTRA_MESSAGE = "message"
         const val STATUS_OK = "ok"
         const val STATUS_DENIED = "denied"
         const val STATUS_CANCELLED = "cancelled"
         const val STATUS_UNAVAILABLE = "unavailable"
-        private const val REQUEST_CAMERA = 4108
     }
 }

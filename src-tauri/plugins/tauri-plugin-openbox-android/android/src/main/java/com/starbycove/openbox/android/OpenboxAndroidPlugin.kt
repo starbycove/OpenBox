@@ -3,8 +3,6 @@ package com.starbycove.openbox.android
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import androidx.activity.result.ActivityResult
-import app.tauri.annotation.ActivityCallback
 import android.net.Uri
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -16,12 +14,15 @@ import android.provider.OpenableColumns
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import android.webkit.WebView
+import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
@@ -66,13 +67,20 @@ class BooleanFlagArgs {
  * 2. Share Sheet (`ACTION_SEND` & `ACTION_SEND_MULTIPLE`) cold-start & hot-start (`onNewIntent`) URI staging.
  * 3. `BiometricPrompt` authentication (biometrics + device credential PIN/pattern/password).
  * 4. Window flags: `FLAG_SECURE` (privacy / anti-shoulder-surfing) and `FLAG_KEEP_SCREEN_ON` (foreground uploads).
- * 5. In-app QR scan that does not go through Play Services ML Kit.
+ * 5. In-app QR scan drawn on the current activity. A second activity is what
+ *    HyperOS sends to the background when FLAG_SECURE was set.
  */
-@TauriPlugin
+@TauriPlugin(
+    permissions = [
+        Permission(strings = ["android.permission.CAMERA"], alias = "camera"),
+    ],
+)
 class OpenboxAndroidPlugin(private val activity: Activity) : Plugin(activity) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
-    private var restoreSecureAfterScan = false
+    private var secureAfterScan: Boolean? = null
+    private var activeScan: QrScanOverlay? = null
+    private var pendingScan: Invoke? = null
     private val nsdExecutor = Executors.newCachedThreadPool()
 
     private val shareLock = Object()
@@ -720,10 +728,12 @@ class OpenboxAndroidPlugin(private val activity: Activity) : Plugin(activity) {
         }
         mainHandler.post {
             try {
-                if (args.enabled) {
-                    activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                if (secureAfterScan != null) {
+                    // HyperOS backgrounds the task if FLAG_SECURE is set while the
+                    // camera permission sheet or preview is opening. Apply it after.
+                    secureAfterScan = args.enabled
                 } else {
-                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    applySecureFlag(args.enabled)
                 }
                 val ret = JSObject()
                 ret.put("enabled", args.enabled)
@@ -735,49 +745,138 @@ class OpenboxAndroidPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     // =========================================================================
-    // 5. QR scan (Camera2 + ZXing). Never call the Tauri barcode plugin here:
-    //    its ML Kit client throws on the main thread and kills the process.
+    // 5. QR scan (Camera2 + ZXing) on the current activity.
+    //    A new Activity plus FLAG_SECURE makes HyperOS move the task backward,
+    //    which is the "tap scan and the app minimizes" report. ML Kit is not used.
     // =========================================================================
+
+    override fun onPause(host: AppCompatActivity) {
+        activeScan?.onHostPause()
+    }
+
+    override fun onResume(host: AppCompatActivity) {
+        activeScan?.onHostResume()
+    }
+
+    override fun onDestroy(host: AppCompatActivity) {
+        if (pendingScan != null || activeScan != null) {
+            finishScan(QrScanOverlay.STATUS_CANCELLED, null, null)
+        }
+    }
 
     @Command
     fun scanQr(invoke: Invoke) {
         mainHandler.post {
             try {
+                if (pendingScan != null || activeScan != null) {
+                    invoke.reject("扫码界面已经打开")
+                    return@post
+                }
+                pendingScan = invoke
                 val hadSecure =
                     activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
-                restoreSecureAfterScan = hadSecure
-                if (hadSecure) {
-                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                secureAfterScan = hadSecure
+                clearSecureFlagNow()
+                val overlay = QrScanOverlay(activity) { status, content, message ->
+                    mainHandler.post { finishScan(status, content, message) }
                 }
-                val intent = Intent(activity, QrScanActivity::class.java)
-                startActivityForResult(invoke, intent, "qrScanResult")
+                activeScan = overlay
+                overlay.attach()
+                val decor = activity.window.decorView
+                // One frame, then a short pause, so HyperOS has dropped FLAG_SECURE
+                // before the system permission sheet is allowed to appear.
+                decor.post {
+                    decor.postDelayed({ continueScanAfterSecureCleared() }, 300)
+                }
             } catch (e: Exception) {
-                restoreSecureFlag()
-                invoke.reject("无法打开扫码界面: ${e.message ?: e.javaClass.simpleName}")
+                finishScan(
+                    QrScanOverlay.STATUS_UNAVAILABLE,
+                    null,
+                    e.message ?: "无法打开扫码界面",
+                )
             }
         }
     }
 
-    @ActivityCallback
-    private fun qrScanResult(invoke: Invoke, result: ActivityResult) {
-        restoreSecureFlag()
-        val data = result.data
-        val status = data?.getStringExtra(QrScanActivity.EXTRA_STATUS)
-            ?: QrScanActivity.STATUS_CANCELLED
-        val content = data?.getStringExtra(QrScanActivity.EXTRA_CONTENT)
-        val message = data?.getStringExtra(QrScanActivity.EXTRA_MESSAGE)
-        val ret = JSObject()
-        ret.put("status", status)
-        if (!content.isNullOrEmpty()) ret.put("content", content)
-        if (!message.isNullOrEmpty()) ret.put("message", message)
-        invoke.resolve(ret)
+    @PermissionCallback
+    private fun onCameraPermission(invoke: Invoke) {
+        mainHandler.post {
+            val overlay = activeScan ?: return@post
+            if (invoke !== pendingScan) return@post
+            if (overlay.hasCameraPermission()) {
+                overlay.beginScanning()
+            } else {
+                overlay.showBlocked(
+                    "未授予相机权限，扫码无法继续。\n\n请在系统设置中允许 OpenBox 使用相机，或返回后手动粘贴 Mac 上的配对串。",
+                    denied = true,
+                )
+            }
+        }
     }
 
-    private fun restoreSecureFlag() {
-        if (!restoreSecureAfterScan) return
-        restoreSecureAfterScan = false
+    private fun continueScanAfterSecureCleared() {
+        val overlay = activeScan ?: return
+        val invoke = pendingScan ?: return
         try {
-            activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            when {
+                !overlay.hasCameraHardware() -> overlay.showBlocked(
+                    "这台手机没有可用的相机。请返回后，手动粘贴 Mac 上的配对串或同步串。",
+                    denied = false,
+                )
+                overlay.hasCameraPermission() -> overlay.beginScanning()
+                else -> requestPermissionForAlias("camera", invoke, "onCameraPermission")
+            }
+        } catch (t: Throwable) {
+            overlay.showBlocked(
+                "系统没有弹出相机权限（${t.message ?: "权限申请失败"}）。请在系统设置中允许 OpenBox 使用相机，或返回后手动粘贴配对串。",
+                denied = true,
+            )
+        }
+    }
+
+    private fun finishScan(status: String, content: String?, message: String?) {
+        val invoke = pendingScan
+        val overlay = activeScan
+        pendingScan = null
+        activeScan = null
+        val restoreSecure = secureAfterScan == true
+        secureAfterScan = null
+        try {
+            overlay?.detach()
+        } catch (_: Exception) {
+        }
+        val decor = activity.window?.decorView
+        if (decor != null) {
+            decor.post { applySecureFlag(restoreSecure) }
+        } else {
+            applySecureFlag(restoreSecure)
+        }
+        if (invoke == null) return
+        try {
+            val ret = JSObject()
+            ret.put("status", status)
+            if (!content.isNullOrEmpty()) ret.put("content", content)
+            if (!message.isNullOrEmpty()) ret.put("message", message)
+            invoke.resolve(ret)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun clearSecureFlagNow() {
+        val window = activity.window
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val attrs = window.attributes
+        attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_SECURE.inv()
+        window.attributes = attrs
+    }
+
+    private fun applySecureFlag(enabled: Boolean) {
+        try {
+            if (enabled) {
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                clearSecureFlagNow()
+            }
         } catch (_: Exception) {
         }
     }

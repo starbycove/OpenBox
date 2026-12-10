@@ -114,7 +114,7 @@ jobs:
             echo "Signing APK with repository Release keystore..."
             TEMP_KS=$(mktemp /tmp/openbox-release-XXXXXX.jks)
             echo "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${TEMP_KS}"
-            OUT_APK="dist-android/OpenBox-Android-${APP_VERSION}-arm64-release.apk"
+            OUT_APK="dist-android/OpenBox-Android-${APP_VERSION}-arm64-scanfix-release.apk"
             "${BUILD_TOOLS}/apksigner" sign \
               --ks "${TEMP_KS}" \
               --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
@@ -135,7 +135,7 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=OpenBox Android Debug,O=OpenBox,C=US"
-            OUT_APK="dist-android/OpenBox-Android-${APP_VERSION}-arm64-debug-signed.apk"
+            OUT_APK="dist-android/OpenBox-Android-${APP_VERSION}-arm64-scanfix-debug-signed.apk"
             "${BUILD_TOOLS}/apksigner" sign \
               --ks "${TEMP_KS}" \
               --ks-pass pass:android \
@@ -151,6 +151,6 @@ jobs:
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: openbox-android-arm64-apk
+          name: openbox-android-arm64-scanfix-apk
           path: dist-android/*.apk
           if-no-files-found: error
