@@ -47,11 +47,16 @@ import type {
 interface LanServerPageProps {
   status: LanServerStatus | null;
   onStatusChange: (next: LanServerStatus) => void;
+  platform?: "macos" | "windows";
 }
 
 const PORT_PRESETS = [8080, 8888, 3000, 9000];
 
-export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
+export function LanServerPage({
+  status,
+  onStatusChange,
+  platform = "macos",
+}: LanServerPageProps) {
   const [rootDir, setRootDir] = useState(status?.root_dir || "");
   const [portInput, setPortInput] = useState(String(status?.port || 8080));
   const [showHidden, setShowHidden] = useState(status?.show_hidden ?? false);
@@ -612,7 +617,11 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
                     type="text"
                     value={rootDir}
                     onChange={(e) => setRootDir(e.target.value)}
-                    placeholder="点击右侧「选择目录」或输入本地文件夹路径，例如 /Users/you/Downloads"
+                    placeholder={
+                      platform === "windows"
+                        ? "点击右侧「选择目录」或输入本地文件夹路径，例如 C:\\Users\\you\\Downloads"
+                        : "点击右侧「选择目录」或输入本地文件夹路径，例如 /Users/you/Downloads"
+                    }
                     className="h-9 min-w-[240px] flex-1 rounded-md border border-input bg-background px-3 font-mono text-xs outline-none focus:border-primary"
                   />
                   <Button
@@ -629,14 +638,14 @@ export function LanServerPage({ status, onStatusChange }: LanServerPageProps) {
                       size="sm"
                       variant="outline"
                       className="h-9 px-3 text-xs"
-                      title="在访达中打开"
+                      title={platform === "windows" ? "在资源管理器中打开" : "在访达中打开"}
                       onClick={() =>
                         api.openFolderInFinder(rootDir.trim()).catch((e) =>
                           setFeedback({ type: "destructive", text: String(e) })
                         )
                       }
                     >
-                      访达打开
+                      {platform === "windows" ? "资源管理器打开" : "访达打开"}
                     </Button>
                   )}
                 </div>

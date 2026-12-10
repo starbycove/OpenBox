@@ -533,8 +533,9 @@ pub fn export_vault_snapshot_from_dir(
     Ok((accounts, secrets))
 }
 
-/// Export all accounts and secrets from the default vault directory (Mac source of truth).
-#[cfg(target_os = "macos")]
+/// Export all accounts and secrets from the default vault directory.
+/// macOS reads the Keychain master key. Windows reads Credential Manager.
+/// The snapshot shape is the same on both, so the Android sync protocol does not change.
 pub fn export_vault_snapshot(
 ) -> Result<(Vec<GoogleAccountRecord>, HashMap<String, AccountSecret>), String> {
     let accounts = load_accounts()?;

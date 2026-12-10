@@ -21,6 +21,9 @@ export const api = {
   getAutostartEnabled: () => invoke<boolean>("get_autostart_enabled"),
   setAutostartEnabled: (enabled: boolean) =>
     invoke<boolean>("set_autostart_enabled", { enabled }),
+  getInstallConcurrency: () => invoke<number>("get_install_concurrency"),
+  setInstallConcurrency: (value: number) =>
+    invoke<number>("set_install_concurrency", { value }),
   checkAppUpdate: () =>
     invoke<import("./types").UpdateCheckResult>("check_app_update"),
   installAppUpdate: (downloadUrl: string) =>

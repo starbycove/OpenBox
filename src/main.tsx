@@ -6,6 +6,9 @@ import "./index.css";
 const TrayPopover = lazy(() =>
   import("./pages/TrayPopover").then((m) => ({ default: m.TrayPopover }))
 );
+const WindowsTrayPanel = lazy(() =>
+  import("./pages/WindowsTrayPanel").then((m) => ({ default: m.WindowsTrayPanel }))
+);
 const MobileApp = lazy(() =>
   import("./MobileApp").then((m) => ({ default: m.MobileApp }))
 );
@@ -42,6 +45,16 @@ async function boot() {
 
   const isMobile = await detectMobileRuntime(isPreviewMobile);
 
+  let isWindows = params.get("platform") === "windows";
+  if (!isWindows && "__TAURI_INTERNALS__" in window) {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      isWindows = (await invoke<string>("get_app_runtime_platform")) === "windows";
+    } catch {
+      isWindows = /Windows/i.test(navigator.userAgent);
+    }
+  }
+
   let isTrayWindow = !isMobile && isPreviewTray;
   if (!isMobile && !isTrayWindow && "__TAURI_INTERNALS__" in window) {
     try {
@@ -52,7 +65,8 @@ async function boot() {
     }
   }
 
-  if (isTrayWindow && !isPreviewTray) {
+  // The Mac menu-bar popover is a transparent canvas. The Windows tray panel is an opaque window.
+  if (isTrayWindow && !isWindows && !isPreviewTray) {
     document.documentElement.classList.add("tray-transparent-window");
   }
 
@@ -64,7 +78,7 @@ async function boot() {
         </Suspense>
       ) : isTrayWindow ? (
         <Suspense fallback={null}>
-          <TrayPopover />
+          {isWindows ? <WindowsTrayPanel /> : <TrayPopover />}
         </Suspense>
       ) : (
         <App />

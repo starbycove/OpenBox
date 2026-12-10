@@ -28,9 +28,10 @@ import type { DiscoveredProxy, ProxyConfig } from "@/types";
 interface ProxyPageProps {
   proxyConfig: ProxyConfig | null;
   onProxyChange: (next: ProxyConfig) => void;
+  platform?: "macos" | "windows";
 }
 
-export function ProxyPage({ proxyConfig, onProxyChange }: ProxyPageProps) {
+export function ProxyPage({ proxyConfig, onProxyChange, platform = "macos" }: ProxyPageProps) {
   const [scanning, setScanning] = useState(false);
   const [discovered, setDiscovered] = useState<DiscoveredProxy[]>([]);
   const [hasScanned, setHasScanned] = useState(false);
@@ -58,7 +59,10 @@ export function ProxyPage({ proxyConfig, onProxyChange }: ProxyPageProps) {
       if (list.length === 0) {
         setFeedback({
           type: "info",
-          text: "未在局域网或本机发现可用加速节点。请确认局域网内设备已开启「允许局域网连接」且与 Mac 在同一 Wi-Fi。",
+          text:
+            platform === "windows"
+              ? "未在局域网或本机发现可用加速节点。请确认对端已允许局域网连接，且和这台 Windows 在同一网络。扫描不会读取或修改 Windows 系统代理。"
+              : "未在局域网或本机发现可用加速节点。请确认局域网内设备已开启「允许局域网连接」且与 Mac 在同一 Wi-Fi。",
         });
       }
     } catch (e) {
@@ -77,7 +81,10 @@ export function ProxyPage({ proxyConfig, onProxyChange }: ProxyPageProps) {
       if (typeof latency === "number") setActiveLatency(latency);
       setFeedback({
         type: "success",
-        text: `已启用局域网加速 ${next.url}，后续所有软件安装与 GitHub 下载将自动走此加速通道。`,
+        text:
+          platform === "windows"
+            ? `已启用局域网加速 ${next.url}。之后 OpenBox 里的 winget 下载和本应用请求会走这个节点，不会修改 Windows 系统代理。`
+            : `已启用局域网加速 ${next.url}，后续所有软件安装与 GitHub 下载将自动走此加速通道。`,
       });
     } catch (e) {
       setFeedback({ type: "destructive", text: `启用失败: ${String(e)}` });
@@ -231,7 +238,9 @@ export function ProxyPage({ proxyConfig, onProxyChange }: ProxyPageProps) {
                 )}
               </div>
               <CardDescription>
-                启用后仅作用于 OpenBox 内部的 Homebrew 安装/升级、GitHub Release 直装与目录搜索，不修改 macOS 全局系统网络设置。
+                {platform === "windows"
+                  ? "启用后只作用于这一次 winget 下载和 OpenBox 自己的网络请求，不修改 Windows 系统全局代理。"
+                  : "启用后仅作用于 OpenBox 内部的 Homebrew 安装/升级、GitHub Release 直装与目录搜索，不修改 macOS 全局系统网络设置。"}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -255,7 +264,9 @@ export function ProxyPage({ proxyConfig, onProxyChange }: ProxyPageProps) {
                       {isEnabled
                         ? activeLatency !== null
                           ? `已连接 · 最近测速延迟 ${activeLatency} ms`
-                          : "所有软件安装与开源镜像下载会自动走此加速通道"
+                          : platform === "windows"
+                            ? "之后的 winget 下载会走这个节点，不会改 Windows 系统代理"
+                            : "所有软件安装与开源镜像下载会自动走此加速通道"
                         : "点击右上角「自动发现局域网加速」可一键扫描同网段可用加速节点"}
                     </div>
                   </div>

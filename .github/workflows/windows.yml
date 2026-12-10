@@ -37,6 +37,25 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib winget_parse
 
       - name: Build the Windows shell
-        # nsis only: this check proves the shell links. It does not upload a
-        # GitHub Release (that is W3) and it does not require WiX for an MSI.
+        # nsis only: this check proves the shell links. Uploading the installer
+        # to a GitHub Release happens in release.yml when a v* tag is pushed.
+        # This job does not require WiX for an MSI.
         run: pnpm tauri build --bundles nsis
+
+      - name: The built app starts
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path src-tauri\target\release -Filter *.exe -File |
+            Where-Object { $_.Name -notmatch 'build_script' } |
+            Select-Object -First 1
+          if (-not $exe) { throw "release exe was not produced" }
+          $proc = Start-Process -FilePath $exe.FullName -PassThru
+          Start-Sleep -Seconds 5
+          if ($proc.HasExited) {
+            # 0xC0000139: a DLL loaded, but one imported function is missing.
+            if ($proc.ExitCode -eq -1073741511) {
+              throw "OpenBox failed to start because a Windows entry point is missing"
+            }
+            throw "OpenBox exited immediately with code $($proc.ExitCode)"
+          }
+          Stop-Process -Id $proc.Id -Force

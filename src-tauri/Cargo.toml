@@ -17,6 +17,7 @@ strip = true
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+embed-resource = "3.0.12"
 
 [dependencies]
 tauri = { version = "2", features = [] }
@@ -38,6 +39,7 @@ webpki-roots = "1"
 url = "2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
     "Win32_Security_Credentials",

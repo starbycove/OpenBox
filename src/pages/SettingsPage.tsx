@@ -61,6 +61,7 @@ interface SettingsPageProps {
   onCancelHomebrew?: () => void;
   onChangeMirror?: (mirror: string) => Promise<void>;
   onProfileUpdated: (next: OpenBoxProfile) => void;
+  platform?: "macos" | "windows";
 }
 
 type SettingsTab = "general" | "theme" | "sync";
@@ -128,7 +129,9 @@ export function SettingsPage({
   onChangeInstallConcurrency,
   onCheckUpdate,
   onProfileUpdated,
+  platform = "macos",
 }: SettingsPageProps) {
+  const isWindows = platform === "windows";
   const [tab, setTab] = useState<SettingsTab>("general");
   const [notice, setNotice] = useState<{
     type: "success" | "destructive";
@@ -142,8 +145,10 @@ export function SettingsPage({
 
   useEffect(() => {
     api.getAutostartEnabled().then(setAutostart).catch(() => {});
-    api.scanGoogleDrives().then(setGoogleDrives).catch(() => {});
-  }, []);
+    if (!isWindows) {
+      api.scanGoogleDrives().then(setGoogleDrives).catch(() => {});
+    }
+  }, [isWindows]);
 
   const handleToggleAutostart = async () => {
     setAutostartBusy(true);
@@ -276,11 +281,16 @@ export function SettingsPage({
 
         <div className="absolute left-1/2 -translate-x-1/2 inline-flex items-center rounded-[10px] bg-foreground/[0.06] p-[3px]">
           {(
-            [
-              ["general", "常规"],
-              ["theme", "主题"],
-              ["sync", "数据与同步"],
-            ] as const
+            isWindows
+              ? ([
+                  ["general", "常规"],
+                  ["theme", "主题"],
+                ] as const)
+              : ([
+                  ["general", "常规"],
+                  ["theme", "主题"],
+                  ["sync", "数据与同步"],
+                ] as const)
           ).map(([id, label]) => (
             <button
               key={id}
@@ -322,7 +332,9 @@ export function SettingsPage({
                 <CardHeader>
                   <CardTitle>应用偏好与版本更新</CardTitle>
                   <CardDescription>
-                    管理开机自启动常驻菜单栏，以及检查 OpenBox 最新版本
+                    {isWindows
+                      ? "登录 Windows 时自动启动，并设置安装队列的并发数"
+                      : "管理开机自启动常驻菜单栏，以及检查 OpenBox 最新版本"}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
@@ -330,9 +342,13 @@ export function SettingsPage({
                     <div className="flex items-start gap-2.5">
                       <Power className="mt-0.5 h-4 w-4 text-muted-foreground" />
                       <div>
-                        <div className="text-sm font-medium">登录 Mac 时自动启动</div>
+                        <div className="text-sm font-medium">
+                          {isWindows ? "登录 Windows 时自动启动" : "登录 Mac 时自动启动"}
+                        </div>
                         <div className="text-xs text-muted-foreground">
-                          开启后重启电脑会自动在右上角菜单栏就位，随时通过快捷面板复制验证码与控制常用开关
+                          {isWindows
+                            ? "开启后登录 Windows 会在系统托盘放好 OpenBox，可从快捷面板开关局域网和安装并发"
+                            : "开启后重启电脑会自动在右上角菜单栏就位，随时通过快捷面板复制验证码与控制常用开关"}
                         </div>
                       </div>
                     </div>
@@ -355,7 +371,9 @@ export function SettingsPage({
                           <Badge variant="outline">默认 5 路 · 最高 5 路</Badge>
                         </div>
                         <div className="text-xs text-muted-foreground">
-                          控制安装队列同时下载与安装的软件数量；需要管理员授权或 PKG 安装时自动排队避免冲突
+                          {isWindows
+                            ? "控制安装队列同时进行的 winget 任务数。需要管理员权限时仍一次只弹一个 UAC"
+                            : "控制安装队列同时下载与安装的软件数量；需要管理员授权或 PKG 安装时自动排队避免冲突"}
                         </div>
                       </div>
                     </div>
@@ -378,6 +396,7 @@ export function SettingsPage({
                     </div>
                   </div>
 
+                  {!isWindows && (
                   <div className="space-y-3 rounded-lg border border-border bg-muted/40 p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
@@ -471,12 +490,13 @@ export function SettingsPage({
                       </div>
                     )}
                   </div>
+                  )}
                 </CardContent>
               </Card>
 
-              <TrayClockSettingsCard theme={theme} />
+              {!isWindows && <TrayClockSettingsCard theme={theme} />}
 
-              <TrayBubbleSettingsCard theme={theme} />
+              {!isWindows && <TrayBubbleSettingsCard theme={theme} />}
             </div>
           )}
 
@@ -486,7 +506,9 @@ export function SettingsPage({
               <div>
                 <h3 className="text-sm font-semibold text-foreground">界面配色方案</h3>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  切换后实时生效并自动保存，同时同步到顶部菜单栏快捷面板。
+                  {isWindows
+                    ? "切换后实时生效并自动保存，同时同步到系统托盘快捷面板。"
+                    : "切换后实时生效并自动保存，同时同步到顶部菜单栏快捷面板。"}
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

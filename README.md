@@ -166,11 +166,16 @@ flowchart LR
 
 ---
 
-## Windows（W1）
+## Windows
 
-Windows 桌面版和 macOS 是同一款 OpenBox，安装引擎换成系统里的 **winget**（Microsoft App Installer）。这一阶段只做四件事：同仓编译出 Windows 壳子、检测 winget 的版本和源、搜索并安装一个包、安装队列能看到进度、失败和重试。没有 winget 时引导安装 App Installer，不捆绑 Scoop 或 Chocolatey；需要管理员权限时交给 Windows UAC。
+Windows 桌面版和 macOS 是同一款 OpenBox，安装引擎是系统里的 **winget**（Microsoft App Installer）。没有 winget 时引导安装 App Installer，不捆绑 Scoop 或 Chocolatey，也不从 GitHub Release 下载安装包来装第三方软件。需要管理员权限时交给 Windows UAC。总览在 [#17](https://github.com/starbycove/OpenBox/issues/17)。macOS 上的 Homebrew、Dock、访达和系统调优仍只在 macOS 构建里编译。
 
-精选清单、我的应用、Google 账号、Windows 凭据管理器、局域网、托盘和 GitHub Release 安装包还没做。总览在 [#17](https://github.com/starbycove/OpenBox/issues/17)。macOS 上的 Homebrew、Dock、访达和系统调优仍只在 macOS 构建里编译。
+W3 在 Windows 上补上这四项：
+
+- **局域网加速**只作用于应用内下载。开启后，这一次 `winget` 会带上 `--proxy`，子进程也会带上 `http_proxy` / `https_proxy`。不会改 Windows 系统全局代理，也不会在关闭时加 `--no-proxy`，所以系统自己的代理仍然有效。
+- **局域网传文件**和 Mac 版同一类能力：同一套 `_openbox._tcp` 服务和 HTTP / 配对接口。Windows 用系统 DNS Service API 做 mDNS 广播，用资源管理器打开目录。安卓伴侣端协议没有改。
+- **系统托盘快捷面板**可以打开主窗口、开关局域网加速、查看局域网服务、切换主题、设置登录自启和安装并发（1 到 5）。登录自启写在当前用户的 `Run` 项。不做程序坞、访达、Gatekeeper 或滚轮方向。
+- **GitHub Release**：推送 `v*` 版本标签时，`release.yml` 会构建 NSIS 安装包并上传到该 Release。这个说明不代表已经发布了新版本。
 
 ---
 

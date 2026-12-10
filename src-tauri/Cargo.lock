@@ -2559,6 +2559,7 @@ version = "0.0.17"
 dependencies = [
  "base64 0.22.1",
  "chrono",
+ "embed-resource",
  "futures-util",
  "objc2",
  "objc2-app-kit",
