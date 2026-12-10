@@ -325,6 +325,8 @@ export interface LanServerStatus {
   recent_logs: LanServerLogEntry[];
   notes: LanNoteItem[];
   paired_devices: PairedDeviceView[];
+  mdns_active?: boolean;
+  mdns_service_name?: string | null;
 }
 
 export interface PairedMacView {
@@ -365,9 +367,65 @@ export interface MobileMacStatus {
   revoked: boolean;
   mac_name: string | null;
   mac_fingerprint: string | null;
+  host?: string | null;
+  port?: number | null;
   allow_upload: boolean;
   show_hidden: boolean;
   root_name: string | null;
+  error: string | null;
+  reconnected_via_mdns?: boolean;
+}
+
+export interface MobileCompanionSettings {
+  auto_discovery_enabled: boolean;
+  app_lock_enabled: boolean;
+  privacy_shield_enabled: boolean;
+  lock_timeout_secs: number;
+}
+
+export interface MdnsDiscoveredMac {
+  instance_name: string;
+  fingerprint: string;
+  mac_name: string;
+  host: string;
+  port: number;
+  protocol_version: number;
+}
+
+export interface MobileMdnsReconnectResult {
+  discovered_count: number;
+  matched_mac: MdnsDiscoveredMac | null;
+  reconnected: boolean;
+  updated_host: string | null;
+  updated_port: number | null;
+  status: MobileMacStatus;
+}
+
+export interface MobileSharedFile {
+  name: string;
+  mime: string;
+  size: number;
+  path: string;
+}
+
+export interface MobileIncomingShare {
+  id: string;
+  kind: "text" | "files" | "mixed" | string;
+  text: string | null;
+  subject: string | null;
+  files: MobileSharedFile[];
+}
+
+export interface MobileBiometricCapability {
+  available: boolean;
+  biometric_available: boolean;
+  device_credential_available: boolean;
+  status: string;
+}
+
+export interface MobileBiometricAuthResult {
+  authenticated: boolean;
+  cancelled: boolean;
   error: string | null;
 }
 

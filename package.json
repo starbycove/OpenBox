@@ -11,7 +11,8 @@
     "icon": "tauri icon public/app-icon.png",
     "tauri:build:arm64": "tauri build --target aarch64-apple-darwin",
     "tauri:build:intel": "tauri build --target x86_64-apple-darwin",
-    "tauri:android:init": "tauri android init",
+    "tauri:android:prepare": "node scripts/prepare-android.mjs",
+    "tauri:android:init": "tauri android init && node scripts/prepare-android.mjs",
     "tauri:android:dev": "tauri android dev",
     "tauri:android:build": "tauri android build --apk"
   },

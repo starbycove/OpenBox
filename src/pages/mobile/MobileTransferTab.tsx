@@ -27,8 +27,11 @@ import {
   MessageSquareText,
   RefreshCw,
   Send,
+  ShieldAlert,
   Smartphone,
   Upload,
+  Wifi,
+  WifiOff,
   X,
 } from "lucide-react";
 import { api } from "@/api";
@@ -50,7 +53,12 @@ import type {
 interface MobileTransferTabProps {
   pairedMac: PairedMacView | null;
   macStatus: MobileMacStatus | null;
+  reconnecting: boolean;
+  autoDiscoveryEnabled: boolean;
+  refreshSignal: number;
+  initialSubView?: "files" | "notes";
   onGoToDeviceTab: () => void;
+  onTriggerReconnect: () => void;
   onAuthRevoked: () => void;
 }
 
@@ -104,10 +112,15 @@ function formatBytes(bytes: number): string {
 export function MobileTransferTab({
   pairedMac,
   macStatus,
+  reconnecting,
+  autoDiscoveryEnabled,
+  refreshSignal,
+  initialSubView,
   onGoToDeviceTab,
+  onTriggerReconnect,
   onAuthRevoked,
 }: MobileTransferTabProps) {
-  const [subView, setSubView] = useState<SubView>("files");
+  const [subView, setSubView] = useState<SubView>(initialSubView ?? "files");
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
 
   // File browser state
@@ -194,6 +207,12 @@ export function MobileTransferTab({
   }, [pairedMac, handleApiError]);
 
   useEffect(() => {
+    if (initialSubView) {
+      setSubView(initialSubView);
+    }
+  }, [initialSubView]);
+
+  useEffect(() => {
     if (!pairedMac) {
       setEntries([]);
       setNotes([]);
@@ -201,7 +220,7 @@ export function MobileTransferTab({
     }
     void loadDirectory("/");
     void loadNotes();
-  }, [pairedMac, loadDirectory, loadNotes]);
+  }, [pairedMac, pairedMac?.host, pairedMac?.port, refreshSignal, loadDirectory, loadNotes]);
 
   // Listen to streaming download progress from Rust
   useEffect(() => {
@@ -298,6 +317,7 @@ export function MobileTransferTab({
     setNotice(null);
     let uploadedCount = 0;
     try {
+      await api.mobileSetKeepScreenOn(true).catch(() => {});
       for (const file of files) {
         const b64 = await readFileAsBase64(file);
         await api.mobileUploadFile({
@@ -318,6 +338,7 @@ export function MobileTransferTab({
     } catch (err) {
       handleApiError(err, "上传文件失败");
     } finally {
+      await api.mobileSetKeepScreenOn(false).catch(() => {});
       setUploading(false);
     }
   };
@@ -404,6 +425,61 @@ export function MobileTransferTab({
         className="hidden"
         onChange={handleFilesPicked}
       />
+
+      {/* 顶部 Mac 连接状态胶囊（清晰展示自动重连 / 在线 / 离线 / 已撤销） */}
+      <div className="flex items-center justify-between gap-2 rounded-full border border-border bg-card/90 px-3 py-1.5 shadow-2xs">
+        <div className="flex min-w-0 items-center gap-2">
+          {reconnecting ? (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-medium text-primary">
+              <Spinner className="h-2.5 w-2.5" />
+              自动重连中
+            </span>
+          ) : macStatus?.revoked ? (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-destructive/15 px-2 py-0.5 text-[10px] font-medium text-destructive">
+              <ShieldAlert className="h-3 w-3" />
+              授权已撤销
+            </span>
+          ) : macStatus?.reachable ? (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+              <Wifi className="h-3 w-3" />
+              {macStatus.reconnected_via_mdns ? "已自动重连" : "在线"}
+            </span>
+          ) : (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+              <WifiOff className="h-3 w-3" />
+              离线
+            </span>
+          )}
+          <div className="min-w-0 truncate text-[11px] text-muted-foreground">
+            <span className="font-medium text-foreground">
+              {macStatus?.mac_name || pairedMac.mac_name}
+            </span>
+            <span className="ml-1.5 font-mono text-[10px]">
+              {pairedMac.host}:{pairedMac.port}
+            </span>
+          </div>
+        </div>
+        {macStatus?.revoked ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 shrink-0 rounded-full px-2 text-[10px] text-destructive"
+            onClick={onGoToDeviceTab}
+          >
+            重新配对
+          </Button>
+        ) : !macStatus?.reachable && !reconnecting ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-6 shrink-0 rounded-full px-2.5 text-[10px]"
+            onClick={onTriggerReconnect}
+          >
+            <RefreshCw className="h-2.5 w-2.5" />
+            {autoDiscoveryEnabled ? "自动重连" : "重试连接"}
+          </Button>
+        ) : null}
+      </div>
 
       {/* 子视图切换：共享文件 / 双向文字 */}
       <div className="grid grid-cols-2 rounded-xl border border-border bg-card p-1">

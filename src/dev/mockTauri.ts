@@ -104,6 +104,12 @@ const lanStatus: LanServerStatus = {
 };
 
 let mockPairedMac: PairedMacView | null = null;
+let mockMobileSettings = {
+  auto_discovery_enabled: true,
+  app_lock_enabled: false,
+  privacy_shield_enabled: true,
+  lock_timeout_secs: 0,
+};
 const mockMobileNotes: LanNoteItem[] = [
   {
     id: 1,
@@ -565,10 +571,13 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
           revoked: false,
           mac_name: mockPairedMac.mac_name,
           mac_fingerprint: mockPairedMac.mac_fingerprint,
+          host: mockPairedMac.host,
+          port: mockPairedMac.port,
           allow_upload: true,
           show_hidden: false,
           root_name: "Downloads",
           error: null,
+          reconnected_via_mdns: false,
         }
       : {
           paired: false,
@@ -576,11 +585,91 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
           revoked: false,
           mac_name: null,
           mac_fingerprint: null,
+          host: null,
+          port: null,
           allow_upload: false,
           show_hidden: false,
           root_name: null,
           error: null,
+          reconnected_via_mdns: false,
         },
+  mobile_discover_and_reconnect: () =>
+    mockPairedMac
+      ? {
+          discovered_count: 1,
+          matched_mac: {
+            instance_name: "OpenBox-Demo",
+            fingerprint: mockPairedMac.mac_fingerprint,
+            mac_name: mockPairedMac.mac_name,
+            host: mockPairedMac.host,
+            port: mockPairedMac.port,
+            protocol_version: 1,
+          },
+          reconnected: true,
+          updated_host: mockPairedMac.host,
+          updated_port: mockPairedMac.port,
+          status: {
+            paired: true,
+            reachable: true,
+            revoked: false,
+            mac_name: mockPairedMac.mac_name,
+            mac_fingerprint: mockPairedMac.mac_fingerprint,
+            host: mockPairedMac.host,
+            port: mockPairedMac.port,
+            allow_upload: true,
+            show_hidden: false,
+            root_name: "Downloads",
+            error: null,
+            reconnected_via_mdns: true,
+          },
+        }
+      : {
+          discovered_count: 0,
+          matched_mac: null,
+          reconnected: false,
+          updated_host: null,
+          updated_port: null,
+          status: {
+            paired: false,
+            reachable: false,
+            revoked: false,
+            mac_name: null,
+            mac_fingerprint: null,
+            host: null,
+            port: null,
+            allow_upload: false,
+            show_hidden: false,
+            root_name: null,
+            error: "尚未配对 Mac",
+            reconnected_via_mdns: false,
+          },
+        },
+  mobile_get_settings: () => ({ ...mockMobileSettings }),
+  mobile_update_settings: (args) => {
+    const next = (args.settings ?? {}) as typeof mockMobileSettings;
+    mockMobileSettings = {
+      auto_discovery_enabled: Boolean(next.auto_discovery_enabled),
+      app_lock_enabled: Boolean(next.app_lock_enabled),
+      privacy_shield_enabled: Boolean(next.privacy_shield_enabled),
+      lock_timeout_secs: Number(next.lock_timeout_secs || 0),
+    };
+    return { ...mockMobileSettings };
+  },
+  mobile_get_pending_share: () => null,
+  mobile_clear_pending_share: () => null,
+  mobile_get_biometric_capability: () => ({
+    available: true,
+    biometric_available: true,
+    device_credential_available: true,
+    status: "biometric_and_credential",
+  }),
+  mobile_authenticate_biometric: () => ({
+    authenticated: true,
+    cancelled: false,
+    error: null,
+  }),
+  mobile_set_privacy_screen: (args) => Boolean(args.enabled),
+  mobile_set_keep_screen_on: (args) => Boolean(args.enabled),
   mobile_list_files: (args) => {
     const p = String(args.path || "/");
     return {

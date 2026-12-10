@@ -67,3 +67,4 @@ tauri-plugin-barcode-scanner = "2.5.3"
 
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-openbox-keystore = { path = "plugins/tauri-plugin-openbox-keystore" }
+tauri-plugin-openbox-android = { path = "plugins/tauri-plugin-openbox-android" }
