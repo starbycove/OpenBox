@@ -40,7 +40,7 @@
         "inLanguage": "zh-CN",
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "macOS 12.0 or later (Apple Silicon and Intel)",
-        "softwareVersion": "0.0.16",
+        "softwareVersion": "0.0.17",
         "url": "https://starbycove.github.io/OpenBox/",
         "downloadUrl": "https://github.com/starbycove/OpenBox/releases/latest",
         "installUrl": "https://github.com/starbycove/OpenBox/releases/latest",
@@ -723,7 +723,7 @@
       <section class="hero">
         <div class="glow"></div>
         <div class="container">
-          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.16 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
+          <div class="badge" id="hero-badge">✦ 最新正式版 v0.0.17 · Tauri v2 + React 19 + shadcn/ui + Rust</div>
           <h1>
             不用敲一行命令，<br />
             <span class="gradient-text">装好、管好你的 Mac</span>
@@ -1006,11 +1006,11 @@
                   原生适配搭载 Apple M 系列芯片的 MacBook Air、MacBook Pro、Mac mini、iMac 与 Mac Studio。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-arm64">版本：v0.0.16</span>
+                  <span id="card-ver-arm64">版本：v0.0.17</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-arm64">OpenBox_0.0.16_aarch64.dmg</span>
+                  <span id="card-size-arm64">OpenBox_0.0.17_aarch64.dmg</span>
                 </div>
               </div>
               <a
@@ -1035,11 +1035,11 @@
                   适配 2020 年及更早搭载 Intel 处理器的 Mac 设备。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-x64">版本：v0.0.16</span>
+                  <span id="card-ver-x64">版本：v0.0.17</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-x64">OpenBox_0.0.16_x64.dmg</span>
+                  <span id="card-size-x64">OpenBox_0.0.17_x64.dmg</span>
                 </div>
               </div>
               <a
@@ -1054,6 +1054,10 @@
               </a>
             </div>
           </div>
+
+          <p style="margin-top: 16px; font-size: 13.5px; color: var(--muted); text-align: center">
+            安卓伴侣端 arm64 APK 在 <a href="https://github.com/starbycove/OpenBox/releases/latest" target="_blank" rel="noreferrer" style="text-decoration: underline">GitHub Release</a> 上。
+          </p>
 
           <div class="guide-box">
             <h3 style="font-size: 15px; margin-bottom: 6px">💡 首次打开提示“已损坏”或“无法验证开发者”？</h3>
@@ -1077,8 +1081,28 @@
             <div class="release-card">
               <div class="release-head">
                 <div class="release-tag">
+                  <span>v0.0.17</span>
+                  <span class="pill blue">最新正式版 · 安卓伴侣端</span>
+                </div>
+                <span class="release-date">2026-12-10 · <a href="https://github.com/starbycove/OpenBox/releases/tag/v0.0.17" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
+              </div>
+              <div class="release-cols">
+                <div class="release-group">
+                  <h4>📱 安卓伴侣端</h4>
+                  <ul>
+                    <li>同仓 Tauri 安卓伴侣端：扫码配对、局域网快传。</li>
+                    <li>Mac 到安卓单向的局域网端到端加密同步，手机上可离线看 2FA、Gmail 验证码和日历。</li>
+                    <li>同一 Wi-Fi 下 mDNS 自动重连、系统分享菜单、生物识别应用锁。</li>
+                    <li>GitHub Release 会附上 arm64 APK。</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+            <div class="release-card">
+              <div class="release-head">
+                <div class="release-tag">
                   <span>v0.0.16</span>
-                  <span class="pill blue">最新正式版 · 托盘气泡与账号卡片齐平</span>
+                  <span class="pill">托盘气泡与账号卡片齐平</span>
                 </div>
                 <span class="release-date">2026-12-08 · <a href="https://github.com/starbycove/OpenBox/releases/tag/v0.0.16" target="_blank" rel="noreferrer" style="text-decoration: underline">查看 GitHub Release ↗</a></span>
               </div>
@@ -1611,7 +1635,7 @@
           const res = await fetch("https://api.github.com/repos/starbycove/OpenBox/releases/latest");
           if (!res.ok) return;
           const data = await res.json();
-          const tag = data.tag_name || "v0.0.16";
+          const tag = data.tag_name || "v0.0.17";
           const badge = document.getElementById("hero-badge");
           if (badge) {
             badge.textContent = `✦ 最新正式版 ${tag} · Tauri v2 + React 19 + shadcn/ui + Rust`;
