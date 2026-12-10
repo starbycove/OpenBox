@@ -121,7 +121,7 @@ pub struct WingetStatus {
 }
 
 #[derive(Debug, Deserialize)]
-struct WingetInstallItem {
+pub struct WingetInstallItem {
     id: String,
     name: String,
     #[serde(default)]
