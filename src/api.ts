@@ -30,6 +30,11 @@ export const api = {
       folders,
     }),
 
+  getWingetStatus: () => invoke<import("./types").WingetStatus>("get_winget_status"),
+  openAppInstaller: () => invoke<void>("open_app_installer"),
+  searchWingetCatalog: (query: string, limit = 40) =>
+    invoke<import("./types").WingetPackage[]>("search_winget_catalog", { query, limit }),
+
   searchBrewCatalog: (
     query: string,
     kind: string = "all",

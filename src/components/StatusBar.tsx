@@ -6,6 +6,7 @@ import type {
   NavTab,
   ProxyConfig,
   UpdateCheckResult,
+  WingetStatus,
 } from "@/types";
 
 interface StatusBarProps {
@@ -19,6 +20,8 @@ interface StatusBarProps {
   totalAppsCount: number;
   onSelectTab: (tab: NavTab) => void;
   onOpenActivity?: () => void;
+  platform?: string | null;
+  winget?: WingetStatus | null;
 }
 
 const MIRROR_LABELS: Record<string, string> = {
@@ -36,6 +39,8 @@ export function StatusBar({
   updateInfo,
   installedCount,
   onSelectTab,
+  platform,
+  winget,
 }: StatusBarProps) {
   const mirrorLabel =
     MIRROR_LABELS[env?.mirror_preset || "tsinghua"] || "清华源";
@@ -55,6 +60,46 @@ export function StatusBar({
 
       {/* Center: Responsive Environment & Status Telemetry */}
       <div className="flex min-w-0 items-center justify-center gap-2 overflow-hidden whitespace-nowrap">
+        {platform === "windows" ? (
+          <>
+            <button
+              type="button"
+              onClick={() => onSelectTab("env")}
+              className="flex items-center gap-1 hover:text-foreground cursor-pointer"
+            >
+              <span
+                className={cn(
+                  "h-1.5 w-1.5 rounded-full",
+                  winget?.installed && winget.sources_available ? "bg-emerald-500" : "bg-amber-500"
+                )}
+              />
+              <span>
+                {winget?.installed
+                  ? winget.sources_available
+                    ? "winget 就绪"
+                    : "winget 源不可用"
+                  : "未装 winget"}
+              </span>
+            </button>
+            <span className="hidden opacity-35 md:inline">·</span>
+            <button
+              type="button"
+              onClick={() => onSelectTab("env")}
+              className="hidden hover:text-foreground md:inline cursor-pointer"
+            >
+              {winget?.version ? `v${winget.version}` : "winget"}
+            </button>
+            <span className="opacity-35">·</span>
+            <button
+              type="button"
+              onClick={() => onSelectTab("queue")}
+              className="hover:text-foreground cursor-pointer"
+            >
+              安装队列
+            </button>
+          </>
+        ) : (
+        <>
         <button
           type="button"
           onClick={() => onSelectTab("env")}
@@ -133,6 +178,8 @@ export function StatusBar({
               <span>服务 :{lanServerStatus.port}</span>
             </button>
           </>
+        )}
+        </>
         )}
       </div>
 

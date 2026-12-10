@@ -455,10 +455,77 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     void emit("proxy-config-changed", snapshot).catch(() => {});
     return snapshot;
   },
-  get_app_runtime_platform: () =>
-    new URLSearchParams(window.location.search).get("mode") === "mobile"
-      ? "android"
-      : "macos",
+  get_app_runtime_platform: () => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("mode") === "mobile") return "android";
+    if (params.get("platform") === "windows") return "windows";
+    return "macos";
+  },
+  get_winget_status: () => {
+    const missing = new URLSearchParams(window.location.search).get("winget") === "missing";
+    if (missing) {
+      return {
+        installed: false,
+        path: null,
+        version: null,
+        sources_available: false,
+        sources: [],
+        source_error: null,
+        app_installer_store_url: "ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1",
+        guidance:
+          "本机没有可用的 winget。请安装 Microsoft App Installer（里面包含 Windows 程序包管理器）。OpenBox 只调用系统里的 winget，不会捆绑 Scoop 或 Chocolatey。",
+      };
+    }
+    return {
+      installed: true,
+      path: "C:\\Users\\demo\\AppData\\Local\\Microsoft\\WindowsApps\\winget.exe",
+      version: "1.10.340",
+      sources_available: true,
+      sources: [
+        {
+          name: "winget",
+          id: "Microsoft.Winget.Source_8wekyb3d8bbwe",
+          argument: "https://cdn.winget.microsoft.com/cache",
+        },
+      ],
+      source_error: null,
+      app_installer_store_url: "ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1",
+      guidance: null,
+    };
+  },
+  open_app_installer: () => null,
+  search_winget_catalog: (args) => {
+    const q = String(args.query ?? "").toLowerCase();
+    const all = [
+      {
+        id: "Microsoft.VisualStudioCode",
+        name: "Visual Studio Code",
+        version: "1.96.2",
+        source: "winget",
+        truncated: false,
+      },
+      {
+        id: "Git.Git",
+        name: "Git",
+        version: "2.47.1",
+        source: "winget",
+        truncated: false,
+      },
+      {
+        id: "OpenBox.Fail",
+        name: "失败示例包",
+        version: "0.0.1",
+        source: "winget",
+        truncated: false,
+      },
+    ];
+    return all.filter(
+      (entry) =>
+        !q ||
+        entry.name.toLowerCase().includes(q) ||
+        entry.id.toLowerCase().includes(q)
+    );
+  },
   create_pairing_session: () => {
     const pairId = "demoPairId123456";
     const secret = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
@@ -1037,7 +1104,52 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   scan_google_drives: () => [],
   scan_chrome_profiles: () => [...mockChromeProfiles],
   discover_lan_proxies: () => [],
-  install_app: () => new Promise((resolve) => setTimeout(() => resolve(null), 6000)),
+  install_app: (args) => {
+    const item = (args.item ?? {}) as { kind?: string; id?: string; name?: string };
+    if (item.kind !== "winget") {
+      return new Promise((resolve) => setTimeout(() => resolve(null), 6000));
+    }
+    const taskId = String(args.taskId ?? "");
+    const appId = String(item.id ?? "");
+    const fail = appId === "OpenBox.Fail";
+    return new Promise((resolve, reject) => {
+      const steps = [
+        { stage: "start", message: `$ winget install --id ${appId} --exact --accept-package-agreements --accept-source-agreements --disable-interactivity`, progress: 8, replace_last: false },
+        { stage: "download", message: "Downloading package", progress: 40, replace_last: false },
+        { stage: "download", message: "Downloading package 70%", progress: 70, replace_last: true },
+        { stage: "install", message: "Starting package install...", progress: 90, replace_last: false },
+      ];
+      steps.forEach((step, index) => {
+        window.setTimeout(() => {
+          void emit("install-progress", {
+            task_id: taskId,
+            app_id: appId,
+            stage: step.stage,
+            message: step.message,
+            progress: step.progress,
+            done: false,
+            success: false,
+            replace_last: step.replace_last,
+          });
+        }, 250 * (index + 1));
+      });
+      window.setTimeout(() => {
+        const message = fail ? "Installer failed with exit code 1" : "Successfully installed";
+        void emit("install-progress", {
+          task_id: taskId,
+          app_id: appId,
+          stage: fail ? "error" : "done",
+          message,
+          progress: fail ? 90 : 100,
+          done: true,
+          success: !fail,
+          replace_last: false,
+        });
+        if (fail) reject(message);
+        else resolve(null);
+      }, 1400);
+    });
+  },
   upgrade_app: () => new Promise((resolve) => setTimeout(() => resolve(null), 6000)),
   "plugin:dialog|open": (args) => {
     const options = (args.options ?? {}) as {

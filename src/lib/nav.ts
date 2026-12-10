@@ -2,6 +2,7 @@ import {
   Compass,
   Cpu,
   KeyRound,
+  ListOrdered,
   Package,
   PanelBottom,
   QrCode,
@@ -78,9 +79,31 @@ export const NAV_GROUPS: NavGroup[] = [
 /** Flat nav order; the nine primary items map to ⌘1…⌘9. */
 export const NAV_ORDER: NavTab[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
 
-export function navShortcut(tab: NavTab): string | null {
-  if (tab === "settings") return "⌘,";
-  if (tab === "queue") return "⌘J";
-  const idx = NAV_ORDER.indexOf(tab);
-  return idx >= 0 && idx < 9 ? `⌘${idx + 1}` : null;
+/** Windows W1 shell: search, install queue, and winget environment only. */
+export const WINDOWS_NAV_GROUPS: NavGroup[] = [
+  {
+    id: "software",
+    label: "软件中心",
+    items: [
+      { id: "discover", label: NAV_LABELS.discover, icon: Compass },
+      { id: "queue", label: NAV_LABELS.queue, icon: ListOrdered },
+      { id: "env", label: NAV_LABELS.env, icon: Cpu },
+    ],
+  },
+];
+
+export const WINDOWS_NAV_ORDER: NavTab[] = WINDOWS_NAV_GROUPS.flatMap((g) =>
+  g.items.map((i) => i.id)
+);
+
+export function navShortcut(
+  tab: NavTab,
+  mod = "⌘",
+  order: readonly NavTab[] = NAV_ORDER
+): string | null {
+  if (tab === "settings") return `${mod},`;
+  const idx = order.indexOf(tab);
+  if (idx >= 0 && idx < 9) return `${mod}${idx + 1}`;
+  if (tab === "queue") return `${mod}J`;
+  return null;
 }

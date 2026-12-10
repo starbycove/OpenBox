@@ -9,7 +9,7 @@ mod tray_bubbles;
 #[cfg(target_os = "macos")]
 mod tray_clock;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use commands::{google, mobile_client, proxy};
 
 #[cfg(target_os = "macos")]
@@ -743,6 +743,41 @@ mod macos_app {
     }
 }
 
+#[cfg(target_os = "windows")]
+mod windows_app {
+    use crate::commands::{mobile_client, winget};
+    use tauri::Manager;
+
+    /// Desktop shell for the same OpenBox app. macOS keeps `run_macos`; Android
+    /// and iOS keep the companion. This path only registers winget install
+    /// commands so the Windows shell can search and install without pulling in
+    /// Dock, Finder, or Homebrew commands.
+    pub fn run_windows() {
+        tauri::Builder::default()
+            .plugin(tauri_plugin_opener::init())
+            .plugin(tauri_plugin_dialog::init())
+            .setup(|app| {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                }
+                Ok(())
+            })
+            .invoke_handler(tauri::generate_handler![
+                mobile_client::get_app_runtime_platform,
+                winget::get_winget_status,
+                winget::open_app_installer,
+                winget::search_winget_catalog,
+                winget::install_app,
+                winget::upgrade_app,
+                winget::uninstall_app,
+                winget::cancel_install_task,
+            ])
+            .run(tauri::generate_context!())
+            .expect("error while running OpenBox on Windows");
+    }
+}
+
 #[cfg(target_os = "android")]
 struct AndroidKeystoreMasterKeyStore {
     app: tauri::AppHandle,
@@ -756,7 +791,7 @@ impl commands::google::storage::MasterKeyStore for AndroidKeystoreMasterKeyStore
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn run_mobile() {
     use tauri::Manager;
 
@@ -830,6 +865,9 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     macos_app::run_macos();
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    windows_app::run_windows();
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     run_mobile();
 }

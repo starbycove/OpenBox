@@ -22,6 +22,7 @@ interface RightToolRailProps {
   onCancelTask: (taskId: string) => void;
   onCancelAllTasks: () => void;
   onGoQueue: () => void;
+  shortcutMod?: string;
 }
 
 /**
@@ -35,6 +36,7 @@ export function RightToolRail({
   onCancelTask,
   onCancelAllTasks,
   onGoQueue,
+  shortcutMod = "⌘",
 }: RightToolRailProps) {
   if (!activePanel) return null;
 
@@ -52,7 +54,7 @@ export function RightToolRail({
             <span className="text-[13px] font-semibold text-foreground">
               实时任务
             </span>
-            <kbd className="font-sans text-[10.5px] text-muted-foreground">⌘J</kbd>
+            <kbd className="font-sans text-[10.5px] text-muted-foreground">{shortcutMod}J</kbd>
             {activeTaskCount > 0 && (
               <span className="rounded-full bg-primary/12 px-1.5 py-0.2 text-[10px] font-medium tabular-nums text-primary">
                 {activeTaskCount}

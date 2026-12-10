@@ -18,7 +18,7 @@ import { StatusBar } from "./components/StatusBar";
 import { Button } from "./components/ui/button";
 import { Spinner } from "./components/ui/spinner";
 import { isAppInList } from "./lib/appMatch";
-import { NAV_LABELS, NAV_ORDER, navLabel } from "./lib/nav";
+import { NAV_LABELS, NAV_ORDER, WINDOWS_NAV_GROUPS, WINDOWS_NAV_ORDER, navLabel } from "./lib/nav";
 import {
   THEME_CHANGED_EVENT,
   THEME_STORAGE_KEY,
@@ -29,6 +29,8 @@ import {
 // The landing page ships in the main bundle; every other page is split into
 // its own chunk and prefetched once the app is idle (see `prefetchPages`).
 import { DiscoverPage, type DiscoverMode } from "./pages/DiscoverPage";
+import { WingetDiscoverPage } from "./pages/WingetDiscoverPage";
+import { WingetEnvPage } from "./pages/WingetEnvPage";
 import type {
   AppItem,
   EnvLogEvent,
@@ -47,6 +49,7 @@ import type {
   ToastNotice,
   TrayTaskSummary,
   UpdateCheckResult,
+  WingetStatus,
 } from "./types";
 
 const SIDEBAR_STORAGE_KEY = "openbox-sidebar-collapsed-v1";
@@ -145,6 +148,9 @@ export default function App() {
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [googleAccountCount, setGoogleAccountCount] = useState(0);
   const [googleUnreadCount, setGoogleUnreadCount] = useState(0);
+  const [runtimePlatform, setRuntimePlatform] = useState<string | null>(null);
+  const [wingetStatus, setWingetStatus] = useState<WingetStatus | null>(null);
+  const [wingetLoading, setWingetLoading] = useState(false);
 
   const profileRef = useRef<OpenBoxProfile | null>(null);
   profileRef.current = profile;
@@ -155,6 +161,9 @@ export default function App() {
   const activeWorkersRef = useRef(0);
   const activeAppKeysRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<number | null>(null);
+  const platformRef = useRef<string | null>(null);
+  platformRef.current = runtimePlatform;
+  const isWindows = runtimePlatform === "windows";
 
   const showToast = useCallback((notice: Omit<ToastNotice, "id">) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -211,7 +220,20 @@ export default function App() {
     }
   }, []);
 
+  const refreshWinget = useCallback(async () => {
+    setWingetLoading(true);
+    try {
+      const status = await api.getWingetStatus();
+      setWingetStatus(status);
+    } catch (e) {
+      console.error("getWingetStatus failed:", e);
+    } finally {
+      setWingetLoading(false);
+    }
+  }, []);
+
   const refreshScan = useCallback(async (appsList?: AppItem[]) => {
+    if (platformRef.current === "windows") return;
     refreshLocalApps();
     const target = appsList ?? profileRef.current?.apps ?? [];
     if (target.length === 0) return;
@@ -226,8 +248,35 @@ export default function App() {
     }
   }, [refreshLocalApps]);
 
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getAppRuntimePlatform()
+      .then((platform) => {
+        if (!cancelled) setRuntimePlatform(platform);
+      })
+      .catch(() => {
+        if (!cancelled) setRuntimePlatform("macos");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (runtimePlatform !== "windows") return;
+    void refreshWinget();
+  }, [runtimePlatform, refreshWinget]);
+
+  useEffect(() => {
+    if (runtimePlatform === "windows" && !WINDOWS_NAV_ORDER.includes(activeTab)) {
+      setActiveTab("discover");
+    }
+  }, [runtimePlatform, activeTab]);
+
   // Initial load
   useEffect(() => {
+    if (!runtimePlatform || runtimePlatform === "windows") return;
     (async () => {
       await refreshEnv();
       checkUpdate();
@@ -243,7 +292,7 @@ export default function App() {
         console.error("loadProfile failed:", e);
       }
     })();
-  }, [refreshEnv, refreshScan, checkUpdate]);
+  }, [runtimePlatform, refreshEnv, refreshScan, checkUpdate]);
 
   // Listen to backend Tauri events
   useEffect(() => {
@@ -768,7 +817,8 @@ export default function App() {
         return;
       }
       if (/^[1-9]$/.test(key)) {
-        const tab = NAV_ORDER[Number(key) - 1];
+        const order = platformRef.current === "windows" ? WINDOWS_NAV_ORDER : NAV_ORDER;
+        const tab = order[Number(key) - 1];
         if (tab) {
           e.preventDefault();
           setCommandOpen(false);
@@ -776,7 +826,7 @@ export default function App() {
         }
         return;
       }
-      if (key === ",") {
+      if (key === "," && platformRef.current !== "windows") {
         e.preventDefault();
         setCommandOpen(false);
         setActiveTab("settings");
@@ -847,6 +897,14 @@ export default function App() {
   const installedCount = manageableLocalApps.length;
   const installableCount = manageableLocalApps.length;
 
+  if (runtimePlatform == null) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-background text-muted-foreground">
+        <Spinner className="h-5 w-5" />
+      </div>
+    );
+  }
+
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -874,12 +932,49 @@ export default function App() {
           }
           collapsed={sidebarCollapsed}
           onToggleCollapsed={() => setSidebarCollapsed((prev) => !prev)}
+          navGroups={isWindows ? WINDOWS_NAV_GROUPS : undefined}
+          shortcutMod={isWindows ? "Ctrl" : "⌘"}
+          shortcutOrder={isWindows ? WINDOWS_NAV_ORDER : undefined}
+          showSettings={!isWindows}
+          reserveTrafficLightSpace={!isWindows}
         />
 
         <main className="@container min-w-0 flex-1 overflow-hidden bg-background">
           <PageErrorBoundary key={activeTab} pageLabel={navLabel(activeTab)}>
           <Suspense fallback={<PageFallback />}>
-          {activeTab === "starter" && (
+          {isWindows && activeTab === "discover" && (
+            <WingetDiscoverPage
+              tasks={tasks}
+              winget={wingetStatus}
+              onInstall={(item) => enqueueAndRun([item], "install")}
+              onOpenEnv={() => setActiveTab("env")}
+            />
+          )}
+          {isWindows && activeTab === "env" && (
+            <WingetEnvPage
+              status={wingetStatus}
+              loading={wingetLoading}
+              onRefresh={() => void refreshWinget()}
+            />
+          )}
+          {isWindows && activeTab === "queue" && (
+            <QueuePage
+              tasks={tasks}
+              installConcurrency={installConcurrency}
+              hideMacShortcuts
+              onRetry={(item, action) => enqueueAndRun([item], action)}
+              onCancelTask={handleCancelTask}
+              onCancelAll={handleCancelAllTasks}
+              onClearFinished={() =>
+                setTasks((prev) =>
+                  prev.filter((t) => t.status === "queued" || t.status === "running")
+                )
+              }
+              onGoDiscover={() => setActiveTab("discover")}
+            />
+          )}
+
+          {!isWindows && activeTab === "starter" && (
             <StarterPackPage
               env={env}
               tasks={tasks}
@@ -890,7 +985,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "env" && (
+          {!isWindows && activeTab === "env" && (
             <EnvPrepPage
               env={env}
               profile={profile}
@@ -903,21 +998,21 @@ export default function App() {
             />
           )}
 
-          {activeTab === "proxy" && (
+          {!isWindows && activeTab === "proxy" && (
             <ProxyPage
               proxyConfig={proxyConfig}
               onProxyChange={setProxyConfig}
             />
           )}
 
-          {activeTab === "lan_server" && (
+          {!isWindows && activeTab === "lan_server" && (
             <LanServerPage
               status={lanServerStatus}
               onStatusChange={setLanServerStatus}
             />
           )}
 
-          {activeTab === "discover" && (
+          {!isWindows && activeTab === "discover" && (
           <DiscoverPage
             mode={discoverMode}
             onChangeMode={setDiscoverMode}
@@ -933,7 +1028,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === "apps" && (
+        {!isWindows && activeTab === "apps" && (
           <MyAppsPage
             localApps={manageableLocalApps}
             localScanning={localScanning}
@@ -949,7 +1044,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === "queue" && (
+        {!isWindows && activeTab === "queue" && (
           <QueuePage
             tasks={tasks}
             env={env}
@@ -969,13 +1064,13 @@ export default function App() {
           />
         )}
 
-        {activeTab === "dock" && (
+        {!isWindows && activeTab === "dock" && (
           <DockPage
             localApps={localApps}
           />
         )}
 
-        {activeTab === "google_accounts" && (
+        {!isWindows && activeTab === "google_accounts" && (
           <GoogleAccountsPage
             showToast={showToast}
             onSummaryChange={(accCount, unreadCount) => {
@@ -985,9 +1080,9 @@ export default function App() {
           />
         )}
 
-        {activeTab === "tweaks" && <QuickTweaksPage />}
+        {!isWindows && activeTab === "tweaks" && <QuickTweaksPage />}
 
-          {activeTab === "settings" && (
+          {!isWindows && activeTab === "settings" && (
           <SettingsPage
             env={env}
             profile={profile}
@@ -1023,6 +1118,7 @@ export default function App() {
           activeTaskCount={activeTaskCount}
           onCancelTask={handleCancelTask}
           onCancelAllTasks={handleCancelAllTasks}
+          shortcutMod={isWindows ? "Ctrl" : "⌘"}
           onGoQueue={() => {
             setRightPanel(null);
             setActiveTab("queue");
@@ -1043,6 +1139,8 @@ export default function App() {
         onOpenActivity={() =>
           setRightPanel((prev) => (prev === "activity" ? null : "activity"))
         }
+        platform={runtimePlatform}
+        winget={wingetStatus}
       />
 
       <CommandPalette
@@ -1056,6 +1154,9 @@ export default function App() {
         onRefreshScan={() => void refreshScan()}
         onOpenActivity={() => setRightPanel("activity")}
         onOpenFullDiskAccess={() => void api.openSystemPane("full_disk_access")}
+        windowsShell={isWindows}
+        shortcutMod={isWindows ? "Ctrl" : "⌘"}
+        shortcutOrder={isWindows ? WINDOWS_NAV_ORDER : undefined}
       />
 
       {/* Non-intrusive bottom-right Toast */}
