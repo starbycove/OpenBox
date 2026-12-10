@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.starbycove.openbox.keystore"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 29

@@ -4,7 +4,7 @@
 //! `reqwest` inside Rust so the Android WebView never hits CORS/CSP limits and
 //! never exposes the long-term `device_token` in DOM URLs.
 
-#![cfg_attr(target_os = "macos", allow(dead_code))]
+#![allow(dead_code)]
 
 use crate::commands::google::storage::{
     app_support_dir, default_master_key_store, load_accounts, load_secrets,

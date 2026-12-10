@@ -4,7 +4,7 @@
 //! share identical wire types, URI encoding/parsing, HMAC-SHA256 pairing proofs,
 //! and HKDF-SHA256 + AES-256-GCM response encryption.
 
-#![cfg_attr(target_os = "macos", allow(dead_code))]
+#![allow(dead_code)]
 
 use crate::commands::google::storage::{AccountSecret, GoogleAccountRecord};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
