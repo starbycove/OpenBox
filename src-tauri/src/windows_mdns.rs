@@ -52,7 +52,7 @@ struct DnsApi {
     free: FreeInstance,
 }
 
-#[link(name = "kernel32.dll", kind = "raw-dylib", modifiers = "+verbatim")]
+#[link(name = "kernel32")]
 extern "system" {
     fn LoadLibraryW(name: *const u16) -> *mut c_void;
     fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;

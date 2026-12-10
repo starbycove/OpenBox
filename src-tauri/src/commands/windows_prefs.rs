@@ -77,7 +77,7 @@ mod autostart {
     const KEY_SET_VALUE: u32 = 2;
     const REG_SZ: u32 = 1;
 
-    #[link(name = "advapi32.dll", kind = "raw-dylib", modifiers = "+verbatim")]
+    #[link(name = "advapi32")]
     extern "system" {
         fn RegCloseKey(key: *mut c_void) -> u32;
         fn RegDeleteValueW(key: *mut c_void, name: *const u16) -> u32;
