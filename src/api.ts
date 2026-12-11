@@ -236,6 +236,8 @@ export const api = {
     invoke<boolean>("mobile_set_privacy_screen", { enabled }),
   mobileSetKeepScreenOn: (enabled: boolean) =>
     invoke<boolean>("mobile_set_keep_screen_on", { enabled }),
+  mobileScanQr: () =>
+    invoke<import("./types").MobileQrScanResult>("mobile_scan_qr"),
   mobileSyncAccountsByQr: (qrPayload: string) =>
     invoke<import("./types").MobileAccountSyncResult>(
       "mobile_sync_accounts_by_qr",

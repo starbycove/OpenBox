@@ -1085,6 +1085,7 @@ fn run_mobile() {
             mobile_client::mobile_authenticate_biometric,
             mobile_client::mobile_set_privacy_screen,
             mobile_client::mobile_set_keep_screen_on,
+            mobile_client::mobile_scan_qr,
             mobile_client::mobile_sync_accounts_by_qr,
             mobile_client::mobile_sync_accounts_by_code,
             mobile_client::mobile_get_sync_state,
