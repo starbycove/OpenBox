@@ -773,6 +773,34 @@ Visual Studio Code      Microsoft.VisualStudioCode  1.96.2     1.97.0     winget
             .map(|entry| entry["featured_id"].as_str().unwrap())
             .collect();
         assert_eq!(omitted, vec!["featured-openidea"]);
+
+        let apps = featured["apps"].as_array().unwrap();
+        let by_id = |id: &str| {
+            let matches: Vec<_> = apps.iter().filter(|app| app["id"] == id).collect();
+            assert_eq!(matches.len(), 1, "{id} should appear once");
+            matches[0]
+        };
+        let openbot = by_id("featured-openbot");
+        assert_eq!(openbot["region"], "global");
+        assert_eq!(openbot["kind"], "github");
+        assert_eq!(openbot["github_repo"], "nightly-labs/openbot");
+        assert!(openbot["brew_casks"].as_array().unwrap().is_empty());
+        let orca = by_id("featured-orca");
+        assert_eq!(orca["region"], "global");
+        assert_eq!(orca["brew_casks"][0], "stablyai/orca/orca");
+        let muse = by_id("featured-muse");
+        assert_eq!(muse["region"], "global");
+        assert_eq!(muse["kind"], "direct");
+        assert!(muse["brew_casks"].as_array().unwrap().is_empty());
+        assert!(muse["website"].as_str().unwrap().contains("muse"));
+        let grok_bot = by_id("featured-grok-bot");
+        assert_eq!(grok_bot["region"], "global");
+        assert_eq!(grok_bot["brew_casks"][0], "grok-bot");
+        let gh = by_id("featured-gh");
+        assert_eq!(gh["region"], "global");
+        assert_eq!(gh["kind"], "formula");
+        assert_eq!(gh["brew_formula"], "gh");
+        assert!(starter_ids.contains("featured-gh"));
         for id in &starter_ids {
             assert!(
                 mapped.contains(id) || omitted.contains(id),

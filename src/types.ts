@@ -238,6 +238,7 @@ export interface MacTweaksStatus {
   key_repeat: boolean;
   three_finger_drag: boolean;
   keep_awake: boolean;
+  night_shift: boolean;
   menubar_compact: boolean;
   show_hidden_files: boolean;
   show_all_extensions: boolean;
@@ -254,6 +255,7 @@ export type MacTweakKey =
   | "key_repeat"
   | "three_finger_drag"
   | "keep_awake"
+  | "night_shift"
   | "menubar_compact"
   | "show_hidden_files"
   | "show_all_extensions"

@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updated_at": "2026-11-24",
+  "updated_at": "2026-12-11",
   "categories": [
     "浏览与网络",
     "AI 工具",
@@ -46,6 +46,7 @@
       "group": "软件开发",
       "apps": [
         "featured-github-desktop",
+        "featured-gh",
         "featured-openidea",
         "featured-sublime-text"
       ]
@@ -949,6 +950,22 @@
       ]
     },
     {
+      "id": "featured-gh",
+      "name": "GitHub CLI",
+      "region": "global",
+      "category": "软件开发",
+      "description": "GitHub 官方命令行，用来管理仓库、拉取请求和议题",
+      "tags": [
+        "官方",
+        "命令行"
+      ],
+      "kind": "formula",
+      "brew_casks": [],
+      "brew_formula": "gh",
+      "website": "https://cli.github.com/",
+      "dock_apps": []
+    },
+    {
       "id": "featured-sublime-text",
       "name": "Sublime Text",
       "region": "global",
@@ -1728,6 +1745,80 @@
       "website": "https://www.perplexity.ai/",
       "dock_apps": [
         "Perplexity.app"
+      ]
+    },
+    {
+      "id": "featured-openbot",
+      "name": "OpenBot",
+      "region": "global",
+      "category": "AI 工具",
+      "description": "在本机运行一组长期在线的 AI 队友，可接入 Codex、Claude、Gemini、Grok 或本地模型",
+      "tags": [
+        "AI 代理",
+        "本地"
+      ],
+      "kind": "github",
+      "brew_casks": [],
+      "github_repo": "nightly-labs/openbot",
+      "website": "https://openbot.run/",
+      "dock_apps": [
+        "OpenBot.app"
+      ]
+    },
+    {
+      "id": "featured-orca",
+      "name": "Orca",
+      "region": "global",
+      "category": "软件开发",
+      "description": "编排终端与工作区中多个 AI 编程代理的 IDE",
+      "tags": [
+        "IDE",
+        "AI 编程"
+      ],
+      "kind": "cask",
+      "brew_casks": [
+        "stablyai/orca/orca"
+      ],
+      "github_repo": "stablyai/orca",
+      "website": "https://orca.dev/",
+      "dock_apps": [
+        "Orca.app"
+      ]
+    },
+    {
+      "id": "featured-muse",
+      "name": "Muse",
+      "region": "global",
+      "category": "AI 工具",
+      "description": "Meta 出品的个人 AI 助手，用来管理任务、项目与长期目标",
+      "tags": [
+        "官方",
+        "AI 助手"
+      ],
+      "kind": "direct",
+      "brew_casks": [],
+      "website": "https://ai.meta.com/muse/download/",
+      "dock_apps": [
+        "Muse.app"
+      ]
+    },
+    {
+      "id": "featured-grok-bot",
+      "name": "Grok Bot",
+      "region": "global",
+      "category": "AI 工具",
+      "description": "可跨应用与工具一起工作的 AI 队友",
+      "tags": [
+        "官方",
+        "AI 代理"
+      ],
+      "kind": "cask",
+      "brew_casks": [
+        "grok-bot"
+      ],
+      "website": "https://x.ai/bot",
+      "dock_apps": [
+        "Grok Bot.app"
       ]
     },
     {

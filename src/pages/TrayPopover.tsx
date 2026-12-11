@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Chrome,
   Coffee,
+  Moon,
   Mouse,
   Power,
   QrCode,
@@ -831,6 +832,20 @@ export function TrayPopover() {
     }
   };
 
+  const handleToggleNightShift = async () => {
+    if (busyToggle || !tweaks) return;
+    setBusyToggle("night_shift");
+    setActionError(null);
+    try {
+      const updated = await api.setMacTweak("night_shift", !tweaks.night_shift);
+      setTweaks(updated);
+    } catch (e) {
+      setActionError(String(e));
+    } finally {
+      setBusyToggle(null);
+    }
+  };
+
   const handleOpenGoogleService = async (
     acc: GoogleAccountView,
     service: BubbleLaunchService
@@ -878,6 +893,7 @@ export function TrayPopover() {
   const lanOn = Boolean(lanStatus?.running);
   const keepAwakeOn = Boolean(tweaks?.keep_awake);
   const naturalScroll = tweaks?.natural_scroll ?? true;
+  const nightShiftOn = Boolean(tweaks?.night_shift);
 
   const stageContent = (
     <div
@@ -937,7 +953,7 @@ export function TrayPopover() {
             </div>
           )}
 
-          {/* 2. 2×2 High-Frequency Quick Toggles */}
+          {/* 2. High-frequency quick toggles */}
           <div className="grid grid-cols-2 gap-2">
             {/* Proxy */}
             <button
@@ -1093,6 +1109,44 @@ export function TrayPopover() {
               </div>
               <div className="w-full truncate text-[10.5px] text-muted-foreground">
                 当前：{naturalScroll ? "自然滚动" : "传统滚轮"}
+              </div>
+            </button>
+
+            {/* Night Shift */}
+            <button
+              type="button"
+              disabled={!tweaks || busyToggle === "night_shift"}
+              onClick={() => void handleToggleNightShift()}
+              className={cn(
+                "flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
+                nightShiftOn
+                  ? "border-primary/40 bg-primary/10"
+                  : "border-border bg-muted/45 hover:bg-muted/75"
+              )}
+            >
+              <div className="flex w-full items-center justify-between gap-1">
+                <div className="flex items-center gap-1.5">
+                  {busyToggle === "night_shift" ? (
+                    <Spinner className="h-3.5 w-3.5 text-primary" />
+                  ) : (
+                    <Moon
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        nightShiftOn ? "text-primary" : "text-muted-foreground"
+                      )}
+                    />
+                  )}
+                  <span className="text-xs font-semibold text-foreground">Night Shift</span>
+                </div>
+                <span
+                  className={cn(
+                    "h-2 w-2 rounded-full",
+                    nightShiftOn ? "bg-primary" : "bg-muted-foreground/35"
+                  )}
+                />
+              </div>
+              <div className="w-full truncate text-[10.5px] text-muted-foreground">
+                {nightShiftOn ? "已开启" : "已关闭 · 点击开启"}
               </div>
             </button>
           </div>
