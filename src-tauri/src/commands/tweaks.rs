@@ -32,6 +32,8 @@ pub struct MacTweaksStatus {
     pub three_finger_drag: bool,
     /// 防休眠（caffeinate -di）
     pub keep_awake: bool,
+    /// macOS 控制中心 Night Shift 总开关。只切换开/关，不改色温、时间表或亮度。
+    pub night_shift: bool,
     /// 刘海屏菜单栏紧凑图标间距
     pub menubar_compact: bool,
     /// Finder 显示隐藏文件
@@ -234,6 +236,177 @@ fn set_keep_awake_internal(enabled: bool) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Night Shift master switch. `CBBlueLightClient` lives in the private
+/// CoreBrightness framework; only `setEnabled:` is called, so strength,
+/// schedule and display brightness stay untouched.
+#[cfg(target_os = "macos")]
+mod night_shift {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+
+    #[allow(dead_code)]
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct BlueLightTime {
+        hour: i32,
+        minute: i32,
+    }
+
+    #[allow(dead_code)]
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct BlueLightSchedule {
+        from_time: BlueLightTime,
+        to_time: BlueLightTime,
+    }
+
+    /// Layout checked against macOS 27: three leading BOOLs, mode, schedule,
+    /// disable flags, then availability. Trailing bytes absorb a larger
+    /// private struct without moving the fields this code reads.
+    /// Fields other than `enabled` are part of that ABI and are intentionally
+    /// left unread so a toggle cannot change them.
+    #[allow(dead_code)]
+    #[repr(C)]
+    struct BlueLightStatus {
+        active: Bool,
+        enabled: Bool,
+        sun_schedule_permitted: Bool,
+        mode: i32,
+        schedule: BlueLightSchedule,
+        disable_flags: u64,
+        available: Bool,
+        _reserved: [u8; 128],
+    }
+
+    impl BlueLightStatus {
+        fn zeroed() -> Self {
+            Self {
+                active: Bool::NO,
+                enabled: Bool::NO,
+                sun_schedule_permitted: Bool::NO,
+                mode: 0,
+                schedule: BlueLightSchedule {
+                    from_time: BlueLightTime { hour: 0, minute: 0 },
+                    to_time: BlueLightTime { hour: 0, minute: 0 },
+                },
+                disable_flags: 0,
+                available: Bool::NO,
+                _reserved: [0; 128],
+            }
+        }
+    }
+
+    fn ensure_framework() {
+        static ONCE: OnceLock<()> = OnceLock::new();
+        ONCE.get_or_init(|| unsafe {
+            extern "C" {
+                fn dlopen(filename: *const i8, flags: i32) -> *mut c_void;
+            }
+            let path = c"/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness";
+            let _ = dlopen(path.as_ptr(), 1);
+        });
+    }
+
+    fn client() -> Result<Retained<AnyObject>, String> {
+        ensure_framework();
+        let class = AnyClass::get(c"CBBlueLightClient")
+            .ok_or("这台 Mac 没有 Night Shift 接口（CBBlueLightClient）")?;
+        let object: Option<Retained<AnyObject>> = unsafe { msg_send![class, new] };
+        object.ok_or_else(|| "无法连接 Night Shift".to_string())
+    }
+
+    fn read_status(client: &AnyObject) -> Result<BlueLightStatus, String> {
+        let mut status = BlueLightStatus::zeroed();
+        let ptr = &mut status as *mut BlueLightStatus as *mut c_void;
+        let ok: Bool = unsafe { msg_send![client, getBlueLightStatus: ptr] };
+        if ok.as_bool() {
+            Ok(status)
+        } else {
+            Err("读取 Night Shift 状态失败".to_string())
+        }
+    }
+
+    pub fn enabled() -> Result<bool, String> {
+        let client = client()?;
+        Ok(read_status(&client)?.enabled.as_bool())
+    }
+
+    pub fn set_enabled(enabled: bool) -> Result<(), String> {
+        let client = client()?;
+        let ok: Bool = unsafe { msg_send![&*client, setEnabled: Bool::new(enabled)] };
+        if !ok.as_bool() {
+            return Err("系统没有接受 Night Shift 开关".to_string());
+        }
+        let now = read_status(&client)?;
+        if now.enabled.as_bool() != enabled {
+            return Err("Night Shift 开关没有生效".to_string());
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn strength(client: &AnyObject) -> Result<f32, String> {
+        let mut value = f32::NAN;
+        let ok: Bool = unsafe { msg_send![client, getStrength: &mut value] };
+        if ok.as_bool() && value.is_finite() {
+            Ok(value)
+        } else {
+            Err("读取 Night Shift 色温失败".to_string())
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn toggle_changes_only_the_enabled_switch() {
+            let client = client().expect("Night Shift client");
+            let before = read_status(&client).expect("read status");
+            let strength_before = strength(&client).expect("read strength");
+            let original = before.enabled.as_bool();
+
+            struct Restore(bool);
+            impl Drop for Restore {
+                fn drop(&mut self) {
+                    let _ = set_enabled(self.0);
+                }
+            }
+            let _restore = Restore(original);
+
+            set_enabled(!original).expect("toggle");
+            let toggled = read_status(&client).expect("read toggled status");
+            let strength_toggled = strength(&client).expect("read toggled strength");
+            assert_eq!(toggled.enabled.as_bool(), !original);
+            assert_eq!(toggled.mode, before.mode);
+            assert_eq!(
+                toggled.schedule.from_time.hour,
+                before.schedule.from_time.hour
+            );
+            assert_eq!(
+                toggled.schedule.from_time.minute,
+                before.schedule.from_time.minute
+            );
+            assert_eq!(toggled.schedule.to_time.hour, before.schedule.to_time.hour);
+            assert_eq!(
+                toggled.schedule.to_time.minute,
+                before.schedule.to_time.minute
+            );
+            assert_eq!(strength_toggled, strength_before);
+
+            set_enabled(original).expect("restore");
+            let restored = read_status(&client).expect("read restored status");
+            let strength_restored = strength(&client).expect("read restored strength");
+            assert_eq!(restored.enabled.as_bool(), original);
+            assert_eq!(restored.mode, before.mode);
+            assert_eq!(strength_restored, strength_before);
+        }
+    }
+}
+
 /// Gracefully terminates the managed `caffeinate` child process on app exit.
 pub fn shutdown_keep_awake() {
     if let Ok(mut guard) = keep_awake_slot().lock() {
@@ -326,6 +499,7 @@ pub async fn get_mac_tweaks() -> Result<MacTweaksStatus, String> {
         key_repeat: !press_and_hold,
         three_finger_drag: trackpad_internal_drag || trackpad_bt_drag,
         keep_awake: is_keep_awake_running(),
+        night_shift: night_shift::enabled().unwrap_or(false),
         menubar_compact: menubar_spacing.map(|v| v <= 8).unwrap_or(false),
         show_hidden_files,
         show_all_extensions,
@@ -382,6 +556,9 @@ pub async fn set_mac_tweak(
         "keep_awake" => {
             let running = set_keep_awake_internal(enabled)?;
             let _ = app.emit("keep-awake-changed", running);
+        }
+        "night_shift" => {
+            night_shift::set_enabled(enabled)?;
         }
         "menubar_compact" => {
             if enabled {

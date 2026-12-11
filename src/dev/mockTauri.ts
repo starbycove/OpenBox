@@ -204,6 +204,7 @@ const tweaksState: MacTweaksStatus = {
   key_repeat: false,
   three_finger_drag: false,
   keep_awake: false,
+  night_shift: false,
   menubar_compact: false,
   show_hidden_files: false,
   show_all_extensions: true,
