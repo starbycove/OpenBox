@@ -796,6 +796,11 @@ Visual Studio Code      Microsoft.VisualStudioCode  1.96.2     1.97.0     winget
         let grok_bot = by_id("featured-grok-bot");
         assert_eq!(grok_bot["region"], "global");
         assert_eq!(grok_bot["brew_casks"][0], "grok-bot");
+        let gh = by_id("featured-gh");
+        assert_eq!(gh["region"], "global");
+        assert_eq!(gh["kind"], "formula");
+        assert_eq!(gh["brew_formula"], "gh");
+        assert!(starter_ids.contains("featured-gh"));
         for id in &starter_ids {
             assert!(
                 mapped.contains(id) || omitted.contains(id),

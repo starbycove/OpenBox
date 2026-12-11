@@ -46,6 +46,7 @@
       "group": "软件开发",
       "apps": [
         "featured-github-desktop",
+        "featured-gh",
         "featured-openidea",
         "featured-sublime-text"
       ]
@@ -947,6 +948,22 @@
       "dock_apps": [
         "GitHub Desktop.app"
       ]
+    },
+    {
+      "id": "featured-gh",
+      "name": "GitHub CLI",
+      "region": "global",
+      "category": "软件开发",
+      "description": "GitHub 官方命令行，用来管理仓库、拉取请求和议题",
+      "tags": [
+        "官方",
+        "命令行"
+      ],
+      "kind": "formula",
+      "brew_casks": [],
+      "brew_formula": "gh",
+      "website": "https://cli.github.com/",
+      "dock_apps": []
     },
     {
       "id": "featured-sublime-text",

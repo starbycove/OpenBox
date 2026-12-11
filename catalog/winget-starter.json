@@ -1,5 +1,5 @@
 {
-  "verified_at": "2026-12-10",
+  "verified_at": "2026-12-11",
   "verified_against": "microsoft/winget-pkgs manifest directories",
   "note": "Mapped from catalog/featured.json starter_pack. A featured id is listed only when microsoft/winget-pkgs has a manifest directory for that PackageIdentifier. Unmapped apps are omitted instead of given a guessed id.",
   "apps": [
@@ -71,6 +71,11 @@
     {
       "featured_id": "featured-github-desktop",
       "winget_id": "GitHub.GitHubDesktop",
+      "winget_source": "winget"
+    },
+    {
+      "featured_id": "featured-gh",
+      "winget_id": "GitHub.cli",
       "winget_source": "winget"
     },
     {
