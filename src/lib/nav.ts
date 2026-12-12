@@ -1,6 +1,7 @@
 import {
   Compass,
   Cpu,
+  HardDrive,
   KeyRound,
   ListOrdered,
   Package,
@@ -33,6 +34,7 @@ export const NAV_LABELS: Record<NavTab, string> = {
   google_accounts: "Google 账号",
   dock: "Dock 整理",
   tweaks: "系统调优",
+  disk: "硬盘占用",
   env: "本机环境",
   settings: "设置",
   queue: "安装队列",
@@ -72,6 +74,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: "dock", label: NAV_LABELS.dock, icon: PanelBottom },
       { id: "env", label: NAV_LABELS.env, icon: Cpu },
       { id: "tweaks", label: NAV_LABELS.tweaks, icon: SlidersHorizontal },
+      { id: "disk", label: NAV_LABELS.disk, icon: HardDrive },
     ],
   },
 ];

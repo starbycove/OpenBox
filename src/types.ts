@@ -227,11 +227,91 @@ export type NavTab =
   | "google_accounts"
   | "dock"
   | "tweaks"
+  | "disk"
   | "env"
   | "settings"
   | "queue";
 
 export type ScreenshotFormat = "png" | "jpg" | "webp";
+
+export interface DiskVolume {
+  name: string;
+  /** System / Data / Preboot / Recovery / VM / Update */
+  role: string;
+  used_bytes: number;
+}
+
+export interface DiskEntry {
+  path: string;
+  bytes: number;
+}
+
+export interface DiskCategory {
+  id: string;
+  label: string;
+  description: string;
+  bytes: number;
+  paths: string[];
+  children: DiskEntry[];
+}
+
+export interface DiskChange {
+  path: string;
+  old_bytes: number;
+  new_bytes: number;
+  delta_bytes: number;
+  status: "grown" | "shrunk" | "new" | "gone";
+  redundant: boolean;
+}
+
+export interface DiskCleanupSuggestion {
+  id: string;
+  path: string;
+  title: string;
+  detail: string;
+  bytes: number;
+  level: "safe" | "review";
+  action: "brew_cleanup" | "trash" | "reveal";
+}
+
+export interface DiskSnapshotInfo {
+  id: string;
+  scanned_at: string;
+}
+
+export type DiskCompareMode = "baseline" | "previous";
+
+export interface DiskReport {
+  snapshot_id: string;
+  scanned_at: string;
+  disk_total_bytes: number;
+  disk_free_bytes: number;
+  volumes: DiskVolume[];
+  system_bytes: number;
+  user_data_bytes: number;
+  categories: DiskCategory[];
+  unaccounted_bytes: number;
+  top_entries: DiskEntry[];
+  compare_mode: DiskCompareMode;
+  compare_to: (DiskSnapshotInfo & { mode: DiskCompareMode }) | null;
+  user_data_delta_bytes: number | null;
+  threshold_mb: number;
+  changes: DiskChange[];
+  suggestions: DiskCleanupSuggestion[];
+  baseline: DiskSnapshotInfo | null;
+  snapshots: DiskSnapshotInfo[];
+}
+
+export interface DiskScanProgress {
+  step: number;
+  total: number;
+  label: string;
+}
+
+export interface DiskCleanupResult {
+  message: string;
+  freed_bytes: number;
+}
 
 export interface MacTweaksStatus {
   natural_scroll: boolean;

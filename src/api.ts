@@ -326,6 +326,35 @@ export const api = {
   openSystemPane: (pane: string) =>
     invoke<void>("open_system_pane", { pane }),
 
+  scanDiskUsage: (compare: import("./types").DiskCompareMode, thresholdMb: number) =>
+    invoke<import("./types").DiskReport>("scan_disk_usage", { compare, thresholdMb }),
+  loadDiskReport: (
+    compare: import("./types").DiskCompareMode,
+    thresholdMb: number,
+    snapshotId: string | null = null
+  ) =>
+    invoke<import("./types").DiskReport | null>("load_disk_report", {
+      compare,
+      thresholdMb,
+      snapshotId,
+    }),
+  setDiskBaseline: (snapshotId: string) =>
+    invoke<void>("set_disk_baseline", { snapshotId }),
+  pickAndImportDiskBaseline: async (): Promise<boolean> => {
+    const selected = await openDialog({
+      title: "导入基线快照（disk_scan.sh 生成的 .tsv）",
+      multiple: false,
+      filters: [{ name: "磁盘快照", extensions: ["tsv", "txt"] }],
+    });
+    if (!selected || Array.isArray(selected)) return false;
+    await invoke<void>("import_disk_baseline", { path: selected });
+    return true;
+  },
+  runDiskCleanup: (action: "brew_cleanup" | "trash", path: string) =>
+    invoke<import("./types").DiskCleanupResult>("run_disk_cleanup", { action, path }),
+  revealDiskPath: (path: string) => invoke<void>("reveal_disk_path", { path }),
+  openDiskSnapshotDir: () => invoke<void>("open_disk_snapshot_dir"),
+
   listGoogleAccounts: () =>
     invoke<import("./types").GoogleAccountView[]>("list_google_accounts"),
   syncGoogleAccountsFromChrome: () =>

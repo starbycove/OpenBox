@@ -74,6 +74,8 @@ const pageLoaders = {
     })),
   tweaks: () =>
     import("./pages/QuickTweaksPage").then((m) => ({ default: m.QuickTweaksPage })),
+  disk: () =>
+    import("./pages/DiskUsagePage").then((m) => ({ default: m.DiskUsagePage })),
   settings: () =>
     import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
 };
@@ -87,6 +89,7 @@ const QueuePage = lazy(pageLoaders.queue);
 const DockPage = lazy(pageLoaders.dock);
 const GoogleAccountsPage = lazy(pageLoaders.google_accounts);
 const QuickTweaksPage = lazy(pageLoaders.tweaks);
+const DiskUsagePage = lazy(pageLoaders.disk);
 const SettingsPage = lazy(pageLoaders.settings);
 
 /** Warm every page chunk in the background so tab switches never wait. */
@@ -1187,6 +1190,8 @@ export default function App() {
         )}
 
         {!isWindows && activeTab === "tweaks" && <QuickTweaksPage />}
+
+        {!isWindows && activeTab === "disk" && <DiskUsagePage showToast={showToast} />}
 
           {!isWindows && activeTab === "settings" && (
           <SettingsPage

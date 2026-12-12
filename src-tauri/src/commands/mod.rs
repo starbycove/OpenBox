@@ -1,5 +1,8 @@
 #[cfg(target_os = "macos")]
 pub mod catalog;
+#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub mod disk_usage;
 #[cfg(target_os = "macos")]
 pub mod dock;
 #[cfg(target_os = "macos")]

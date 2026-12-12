@@ -19,6 +19,7 @@ import {
 } from "@/lib/trayBubbleConfig";
 import type {
   ChromeProfileInfo,
+  DiskReport,
   FeaturedCatalog,
   GmailFetchResult,
   GoogleAccountView,
@@ -435,6 +436,111 @@ function buildMockGmailInbox(): GmailFetchResult {
       },
     ],
     proxy_used: proxyState.enabled && proxyState.url ? proxyState.url : "直连",
+  };
+}
+
+
+// ---- 硬盘占用（数据参照一台 245 GB Mac mini 的真实诊断） ----
+const GiB = 1024 ** 3;
+const MiB = 1024 ** 2;
+const DISK_HOME = "/Users/demo";
+const diskBaselineAt = new Date(Date.now() - 9 * 24 * 3600 * 1000).toISOString();
+const diskPreviousAt = new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString();
+
+function mockDiskReport(compare: string, thresholdMb: number): DiskReport {
+  const h = (p: string) => `${DISK_HOME}/${p}`;
+  const allChanges: DiskReport["changes"] = [
+    { path: h("Library/Application Support"), old_bytes: 11 * GiB, new_bytes: 14.2 * GiB, delta_bytes: 3.2 * GiB, status: "grown", redundant: true },
+    { path: h("Library/Application Support/Claude"), old_bytes: 7.4 * GiB, new_bytes: 9.9 * GiB, delta_bytes: 2.5 * GiB, status: "grown", redundant: false },
+    { path: h("Library/Application Support/OpenBot"), old_bytes: 1.8 * GiB, new_bytes: 2.5 * GiB, delta_bytes: 0.7 * GiB, status: "grown", redundant: false },
+    { path: h("Library/Caches/Homebrew"), old_bytes: 3.5 * GiB, new_bytes: 4.6 * GiB, delta_bytes: 1.1 * GiB, status: "grown", redundant: false },
+    { path: h("Downloads"), old_bytes: 120 * MiB, new_bytes: 760 * MiB, delta_bytes: 640 * MiB, status: "grown", redundant: false },
+    { path: "/Applications/Figma.app", old_bytes: 0, new_bytes: 420 * MiB, delta_bytes: 420 * MiB, status: "new", redundant: false },
+    { path: h(".cache/codex-runtimes"), old_bytes: 1.2 * GiB, new_bytes: 1.05 * GiB, delta_bytes: -0.15 * GiB, status: "shrunk", redundant: false },
+    { path: "/Applications/Epic Games Launcher.app", old_bytes: 410 * MiB, new_bytes: 0, delta_bytes: -410 * MiB, status: "gone", redundant: false },
+  ];
+  const th = thresholdMb * MiB;
+  const changes = allChanges
+    .filter((c) => Math.abs(c.delta_bytes) >= th)
+    .map((c) => ({ ...c, old_bytes: Math.round(c.old_bytes), new_bytes: Math.round(c.new_bytes), delta_bytes: Math.round(c.delta_bytes) }));
+  const isPrev = compare === "previous";
+  return {
+    snapshot_id: "2026-12-12_173500",
+    scanned_at: new Date().toISOString(),
+    disk_total_bytes: 245_107_195_904,
+    disk_free_bytes: 167_200_000_000,
+    volumes: [
+      { name: "Macintosh HD", role: "System", used_bytes: 13_800_000_000 },
+      { name: "Preboot", role: "Preboot", used_bytes: 10_000_000_000 },
+      { name: "Recovery", role: "Recovery", used_bytes: 2_000_000_000 },
+      { name: "VM", role: "VM", used_bytes: 2_100_000_000 },
+      { name: "Macintosh HD - Data", role: "Data", used_bytes: 50_000_000_000 },
+    ],
+    system_bytes: 27_900_000_000,
+    user_data_bytes: 50_000_000_000,
+    categories: [
+      { id: "app_support", label: "应用数据", description: "~/Library/Application Support：各应用的数据、模型、虚拟机镜像等", bytes: 14.2 * GiB, paths: [h("Library/Application Support")],
+        children: [
+          { path: h("Library/Application Support/Claude"), bytes: 9.9 * GiB },
+          { path: h("Library/Application Support/OpenBot"), bytes: 2.5 * GiB },
+          { path: h("Library/Application Support/orca"), bytes: 0.7 * GiB },
+          { path: h("Library/Application Support/Codex"), bytes: 0.4 * GiB },
+          { path: h("Library/Application Support/Google"), bytes: 0.3 * GiB },
+        ] },
+      { id: "applications", label: "已安装应用", description: "/Applications 里的应用本体", bytes: 11.4 * GiB, paths: ["/Applications"],
+        children: [
+          { path: "/Applications/ChatGPT.app", bytes: 1.5 * GiB },
+          { path: "/Applications/WeChat.app", bytes: 1.4 * GiB },
+          { path: "/Applications/GitHub Desktop.app", bytes: 1.1 * GiB },
+          { path: "/Applications/Claude.app", bytes: 1.1 * GiB },
+          { path: "/Applications/lghub.app", bytes: 0.9 * GiB },
+          { path: "/Applications/Google Chrome.app", bytes: 0.8 * GiB },
+        ] },
+      { id: "caches", label: "缓存", description: "~/Library/Caches 与 ~/.cache，大多可以重新生成", bytes: 6.4 * GiB, paths: [h("Library/Caches"), h(".cache")],
+        children: [
+          { path: h("Library/Caches/Homebrew"), bytes: 4.6 * GiB },
+          { path: h(".cache/codex-runtimes"), bytes: 1.05 * GiB },
+          { path: h("Library/Caches/orca-updater"), bytes: 0.5 * GiB },
+          { path: h("Library/Caches/Google"), bytes: 0.5 * GiB },
+        ] },
+      { id: "system_library", label: "系统资源库", description: "/Library：Command Line Tools、驱动、共享组件", bytes: 2.4 * GiB, paths: ["/Library"],
+        children: [{ path: "/Library/Developer", bytes: 1.3 * GiB }, { path: "/Library/Application Support", bytes: 0.6 * GiB }] },
+      { id: "temp", label: "系统临时文件", description: "/private/var/folders，由系统自动管理", bytes: 1.1 * GiB, paths: ["/private/var/folders"], children: [] },
+      { id: "personal", label: "个人文件夹", description: "桌面、文稿、下载、影片、音乐、图片", bytes: 0.95 * GiB, paths: [h("Downloads")],
+        children: [{ path: h("Downloads"), bytes: 760 * MiB }, { path: h("Documents"), bytes: 120 * MiB }, { path: h("Desktop"), bytes: 60 * MiB }] },
+      { id: "homebrew", label: "Homebrew / /opt", description: "/opt 下安装的命令行工具（Homebrew 等）", bytes: 0.4 * GiB, paths: ["/opt"], children: [{ path: "/opt/homebrew", bytes: 0.4 * GiB }] },
+      { id: "other_home", label: "其他个人数据", description: "隐藏目录（.npm、.cargo 等）、~/Library 其余部分、/Users/Shared", bytes: 1.3 * GiB, paths: [DISK_HOME],
+        children: [{ path: h("Library/Containers"), bytes: 0.5 * GiB }, { path: h(".npm"), bytes: 0.3 * GiB }] },
+    ].map((c) => ({ ...c, bytes: Math.round(c.bytes), children: c.children.map((x) => ({ ...x, bytes: Math.round(x.bytes) })) })),
+    unaccounted_bytes: 11_200_000_000,
+    top_entries: [
+      { path: h("Library/Application Support/Claude"), bytes: Math.round(9.9 * GiB) },
+      { path: h("Library/Caches/Homebrew"), bytes: Math.round(4.6 * GiB) },
+      { path: h("Library/Application Support/OpenBot"), bytes: Math.round(2.5 * GiB) },
+      { path: "/Applications/ChatGPT.app", bytes: Math.round(1.5 * GiB) },
+      { path: "/Applications/WeChat.app", bytes: Math.round(1.4 * GiB) },
+      { path: "/Library/Developer", bytes: Math.round(1.3 * GiB) },
+      { path: "/Applications/GitHub Desktop.app", bytes: Math.round(1.1 * GiB) },
+      { path: "/Applications/Claude.app", bytes: Math.round(1.1 * GiB) },
+      { path: h(".cache/codex-runtimes"), bytes: Math.round(1.05 * GiB) },
+      { path: "/Applications/lghub.app", bytes: Math.round(0.9 * GiB) },
+    ],
+    compare_mode: isPrev ? "previous" : "baseline",
+    compare_to: { id: isPrev ? "2026-12-10_101500" : "baseline", scanned_at: isPrev ? diskPreviousAt : diskBaselineAt, mode: isPrev ? "previous" : "baseline" },
+    user_data_delta_bytes: isPrev ? 1_300_000_000 : 5_000_000_000,
+    threshold_mb: thresholdMb,
+    changes: isPrev ? changes.slice(3) : changes,
+    suggestions: [
+      { id: "brew_cleanup:h", path: h("Library/Caches/Homebrew"), title: "Homebrew 下载缓存", detail: "运行 brew cleanup --prune=all，只清理旧版本和下载的安装包，已安装的工具不受影响", bytes: Math.round(4.6 * GiB), level: "safe", action: "brew_cleanup" },
+      { id: "trash:orca", path: h("Library/Caches/orca-updater"), title: "orca-updater 缓存", detail: "应用缓存，退出该应用后再清理，下次打开会自动重建", bytes: Math.round(0.5 * GiB), level: "safe", action: "trash" },
+      { id: "trash:google", path: h("Library/Caches/Google"), title: "Google 缓存", detail: "应用缓存，退出该应用后再清理，下次打开会自动重建", bytes: Math.round(0.5 * GiB), level: "safe", action: "trash" },
+      { id: "reveal:claude", path: h("Library/Application Support/Claude"), title: "Claude（应用数据）", detail: "Claude 桌面版数据，其中 vm_bundles 是虚拟机镜像，删了下次使用会重新下载，通常建议保留", bytes: Math.round(9.9 * GiB), level: "review", action: "reveal" },
+      { id: "reveal:openbot", path: h("Library/Application Support/OpenBot"), title: "OpenBot（应用数据）", detail: "应用数据，可能包含登录状态、聊天记录、模型或虚拟机镜像。请先确认用途，再在访达中处理", bytes: Math.round(2.5 * GiB), level: "review", action: "reveal" },
+      { id: "trash:codex", path: h(".cache/codex-runtimes"), title: "~/.cache/codex-runtimes", detail: "运行时或模型缓存，删掉后下次使用会重新下载；不常用可以清理", bytes: Math.round(1.05 * GiB), level: "review", action: "trash" },
+      { id: "reveal:chatgpt", path: "/Applications/ChatGPT.app", title: "ChatGPT（应用）", detail: "如果已经不再使用，可以卸载这个应用", bytes: Math.round(1.5 * GiB), level: "review", action: "reveal" },
+    ],
+    baseline: { id: "baseline", scanned_at: diskBaselineAt },
+    snapshots: [],
   };
 }
 
@@ -1058,6 +1164,24 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     return `/Applications/${name}`;
   },
   open_system_pane: () => null,
+  load_disk_report: (args) =>
+    mockDiskReport(String(args.compare ?? "baseline"), Number(args.thresholdMb ?? 100)),
+  scan_disk_usage: async (args) => {
+    const steps = ["读取 APFS 卷信息", "扫描个人目录（最久，约 1–2 分钟）", "扫描 /Applications", "扫描 /Library 与 /opt", "扫描系统临时文件"];
+    for (let i = 0; i < steps.length; i++) {
+      await emit("disk-scan-progress", { step: i + 1, total: steps.length, label: steps[i] });
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return mockDiskReport(String(args.compare ?? "baseline"), Number(args.thresholdMb ?? 100));
+  },
+  set_disk_baseline: () => null,
+  import_disk_baseline: () => null,
+  run_disk_cleanup: (args) => ({
+    message: args.action === "brew_cleanup" ? "Homebrew 缓存已清理" : "已移到废纸篓（清倒废纸篓后才会释放空间）",
+    freed_bytes: 500 * MiB,
+  }),
+  reveal_disk_path: () => null,
+  open_disk_snapshot_dir: () => null,
   open_folder_in_finder: () => null,
   open_in_chrome_profile: (args) => {
     const win = window as unknown as {

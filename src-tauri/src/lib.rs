@@ -19,7 +19,8 @@ use commands::{google, mobile_client, proxy};
 #[cfg(target_os = "macos")]
 mod macos_app {
     use crate::commands::{
-        catalog, dock, env, google, installer, lan_server, mobile_client, profile, proxy, tweaks,
+        catalog, disk_usage, dock, env, google, installer, lan_server, mobile_client, profile, proxy,
+        tweaks,
     };
     use crate::{main_window_state, tray_bubbles, tray_clock};
     use std::sync::{Mutex, OnceLock};
@@ -556,6 +557,13 @@ mod macos_app {
                 tweaks::remove_app_quarantine,
                 tweaks::resolve_app_bundle_by_name,
                 tweaks::open_system_pane,
+                disk_usage::scan_disk_usage,
+                disk_usage::load_disk_report,
+                disk_usage::set_disk_baseline,
+                disk_usage::import_disk_baseline,
+                disk_usage::run_disk_cleanup,
+                disk_usage::reveal_disk_path,
+                disk_usage::open_disk_snapshot_dir,
                 google::list_google_accounts,
                 google::sync_google_accounts_from_chrome,
                 google::sync_google_accounts_from_chrome_path,
