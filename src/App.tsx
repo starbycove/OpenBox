@@ -1189,7 +1189,9 @@ export default function App() {
           />
         )}
 
-        {!isWindows && activeTab === "tweaks" && <QuickTweaksPage />}
+        {!isWindows && activeTab === "tweaks" && <QuickTweaksPage section="input" />}
+        {!isWindows && activeTab === "tweaks_finder" && <QuickTweaksPage section="finder" />}
+        {!isWindows && activeTab === "tweaks_repair" && <QuickTweaksPage section="repair" />}
 
         {!isWindows && activeTab === "disk" && <DiskUsagePage showToast={showToast} />}
 

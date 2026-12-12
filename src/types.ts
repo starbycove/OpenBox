@@ -227,6 +227,8 @@ export type NavTab =
   | "google_accounts"
   | "dock"
   | "tweaks"
+  | "tweaks_finder"
+  | "tweaks_repair"
   | "disk"
   | "env"
   | "settings"

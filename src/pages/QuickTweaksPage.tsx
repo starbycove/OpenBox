@@ -176,8 +176,16 @@ function extractFilePathsFromDrop(e: DragEvent<HTMLDivElement>): {
   };
 }
 
-export function QuickTweaksPage() {
-  const [tab, setTab] = useState<TweaksTab>("input");
+export type TweaksSection = TweaksTab;
+
+const SECTION_TITLES: Record<TweaksTab, string> = {
+  input: "键鼠与屏幕",
+  finder: "访达与程序坞",
+  repair: "应用修复",
+};
+
+export function QuickTweaksPage({ section = "input" }: { section?: TweaksSection }) {
+  const tab = section;
   const [status, setStatus] = useState<MacTweaksStatus | null>(null);
   const [busyKey, setBusyKey] = useState<MacTweakKey | null>(null);
   const [tweaksError, setTweaksError] = useState<string | null>(null);
@@ -196,6 +204,10 @@ export function QuickTweaksPage() {
 
   const tabRef = useRef<TweaksTab>(tab);
   tabRef.current = tab;
+
+  useEffect(() => {
+    setTweaksError(null);
+  }, [tab]);
 
   const loadTweaks = useCallback(async () => {
     try {
@@ -462,34 +474,7 @@ export function QuickTweaksPage() {
     <div className="flex h-full flex-col">
       {/* Top Bar with Centered Category Switcher (matches SettingsPage) */}
       <header data-tauri-drag-region className="page-header relative justify-between">
-        <h2 className="text-base font-semibold tracking-tight">系统调优</h2>
-
-        <div className="titlebar-no-drag absolute left-1/2 -translate-x-1/2 inline-flex items-center rounded-[10px] bg-foreground/[0.06] p-[3px]">
-          {(
-            [
-              ["input", "键鼠与屏幕"],
-              ["finder", "访达与程序坞"],
-              ["repair", "应用修复"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                setTab(id);
-                setTweaksError(null);
-              }}
-              className={cn(
-                "rounded-[7px] px-3 py-1 text-xs font-medium whitespace-nowrap transition-all cursor-pointer",
-                tab === id
-                  ? "bg-card text-foreground shadow-lift"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <h2 className="text-base font-semibold tracking-tight">{SECTION_TITLES[tab]}</h2>
       </header>
 
       <div className="flex-1 overflow-y-auto p-5">
