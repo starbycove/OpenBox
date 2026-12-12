@@ -20,6 +20,7 @@ import {
 import type {
   ChromeProfileInfo,
   DiskReport,
+  DiskSnapshotInfo,
   FeaturedCatalog,
   GmailFetchResult,
   GoogleAccountView,
@@ -447,7 +448,30 @@ const DISK_HOME = "/Users/demo";
 const diskBaselineAt = new Date(Date.now() - 9 * 24 * 3600 * 1000).toISOString();
 const diskPreviousAt = new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString();
 
-function mockDiskReport(compare: string, thresholdMb: number): DiskReport {
+// 扫描记录（新到旧）；基线来自 9 天前那次扫描。
+const DAY = 24 * 3600 * 1000;
+const mockDiskSnapshots: DiskSnapshotInfo[] = [
+  [0, 50.0, 167.2], [2, 48.7, 168.5], [5, 47.9, 169.3], [9, 45.0, 172.2], [16, 44.1, 173.0],
+].map(([days, data, free]) => {
+  const d = new Date(Date.now() - days * DAY - 3600 * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    id: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}00`,
+    scanned_at: d.toISOString(),
+    user_data_bytes: Math.round(data * 1e9),
+    disk_total_bytes: 245_107_195_904,
+    disk_free_bytes: Math.round(free * 1e9),
+    source_id: null,
+  };
+});
+let mockDiskBaselineSource: string | null = mockDiskSnapshots[3].id;
+function mockDiskBaseline(): DiskSnapshotInfo | null {
+  const src = mockDiskSnapshots.find((s) => s.id === mockDiskBaselineSource);
+  return src ? { ...src, id: "baseline", source_id: src.id } : null;
+}
+
+function mockDiskReport(compare: string, thresholdMb: number, snapshotId?: unknown): DiskReport {
+  const cur = mockDiskSnapshots.find((x) => x.id === snapshotId) ?? mockDiskSnapshots[0];
   const h = (p: string) => `${DISK_HOME}/${p}`;
   const allChanges: DiskReport["changes"] = [
     { path: h("Library/Application Support"), old_bytes: 11 * GiB, new_bytes: 14.2 * GiB, delta_bytes: 3.2 * GiB, status: "grown", redundant: true },
@@ -465,8 +489,8 @@ function mockDiskReport(compare: string, thresholdMb: number): DiskReport {
     .map((c) => ({ ...c, old_bytes: Math.round(c.old_bytes), new_bytes: Math.round(c.new_bytes), delta_bytes: Math.round(c.delta_bytes) }));
   const isPrev = compare === "previous";
   return {
-    snapshot_id: "2026-12-12_173500",
-    scanned_at: new Date().toISOString(),
+    snapshot_id: cur?.id ?? "2026-12-12_173500",
+    scanned_at: cur?.scanned_at ?? new Date().toISOString(),
     disk_total_bytes: 245_107_195_904,
     disk_free_bytes: 167_200_000_000,
     volumes: [
@@ -539,8 +563,8 @@ function mockDiskReport(compare: string, thresholdMb: number): DiskReport {
       { id: "trash:codex", path: h(".cache/codex-runtimes"), title: "~/.cache/codex-runtimes", detail: "运行时或模型缓存，删掉后下次使用会重新下载；不常用可以清理", bytes: Math.round(1.05 * GiB), level: "review", action: "trash" },
       { id: "reveal:chatgpt", path: "/Applications/ChatGPT.app", title: "ChatGPT（应用）", detail: "如果已经不再使用，可以卸载这个应用", bytes: Math.round(1.5 * GiB), level: "review", action: "reveal" },
     ],
-    baseline: { id: "baseline", scanned_at: diskBaselineAt },
-    snapshots: [],
+    baseline: mockDiskBaseline(),
+    snapshots: mockDiskSnapshots,
   };
 }
 
@@ -1165,7 +1189,7 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   },
   open_system_pane: () => null,
   load_disk_report: (args) =>
-    mockDiskReport(String(args.compare ?? "baseline"), Number(args.thresholdMb ?? 100)),
+    mockDiskReport(String(args.compare ?? "baseline"), Number(args.thresholdMb ?? 100), args.snapshotId),
   scan_disk_usage: async (args) => {
     const steps = ["读取 APFS 卷信息", "扫描个人目录（最久，约 1–2 分钟）", "扫描 /Applications", "扫描 /Library 与 /opt", "扫描系统临时文件"];
     for (let i = 0; i < steps.length; i++) {
@@ -1174,7 +1198,16 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     }
     return mockDiskReport(String(args.compare ?? "baseline"), Number(args.thresholdMb ?? 100));
   },
-  set_disk_baseline: () => null,
+  set_disk_baseline: (args) => {
+    mockDiskBaselineSource = String(args.snapshotId);
+    return null;
+  },
+  list_disk_snapshots: () => ({ baseline: mockDiskBaseline(), snapshots: mockDiskSnapshots }),
+  delete_disk_snapshot: (args) => {
+    const i = mockDiskSnapshots.findIndex((s) => s.id === args.snapshotId);
+    if (i >= 0) mockDiskSnapshots.splice(i, 1);
+    return null;
+  },
   import_disk_baseline: () => null,
   run_disk_cleanup: (args) => ({
     message: args.action === "brew_cleanup" ? "Homebrew 缓存已清理" : "已移到废纸篓（清倒废纸篓后才会释放空间）",

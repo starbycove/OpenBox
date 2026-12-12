@@ -239,7 +239,7 @@ export function CommandPalette({
         group: "页面跳转",
         label: navLabel("disk"),
         subtitle: "看清硬盘被谁占用、和基线对比哪里变多了，并给出清理建议",
-        keywords: "disk yingpan zhanyong cipan kongjian storage cleanup cache 硬盘占用 磁盘空间 清理",
+        keywords: "disk yingpan zhanyong cipan kongjian storage cleanup cache baseline history jixian 硬盘占用 磁盘空间 清理 基线 扫描记录",
         icon: HardDrive,
         badge: activeTab === "disk" ? "当前" : undefined,
         run: () => onSelectTab("disk"),

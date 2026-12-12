@@ -354,6 +354,9 @@ export const api = {
     invoke<import("./types").DiskCleanupResult>("run_disk_cleanup", { action, path }),
   revealDiskPath: (path: string) => invoke<void>("reveal_disk_path", { path }),
   openDiskSnapshotDir: () => invoke<void>("open_disk_snapshot_dir"),
+  listDiskSnapshots: () => invoke<import("./types").DiskHistory>("list_disk_snapshots"),
+  deleteDiskSnapshot: (snapshotId: string) =>
+    invoke<void>("delete_disk_snapshot", { snapshotId }),
 
   listGoogleAccounts: () =>
     invoke<import("./types").GoogleAccountView[]>("list_google_accounts"),

@@ -87,10 +87,27 @@ pub struct CleanupSuggestion {
     pub action: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SnapshotInfo {
     pub id: String,
     pub scanned_at: String,
+    /// 「你的数据」（Data 卷占用）；拿不到卷信息时用 已用 − 系统 估算，仍拿不到为 0。
+    #[serde(default)]
+    pub user_data_bytes: u64,
+    #[serde(default)]
+    pub disk_total_bytes: u64,
+    #[serde(default)]
+    pub disk_free_bytes: u64,
+    /// 基线：来自哪次扫描；None 表示从文件导入。普通扫描记录为 None。
+    #[serde(default)]
+    pub source_id: Option<String>,
+}
+
+/// 基线 + 全部扫描记录（新到旧），给「基线与记录」页用。
+#[derive(Debug, Clone, Serialize)]
+pub struct DiskHistory {
+    pub baseline: Option<SnapshotInfo>,
+    pub snapshots: Vec<SnapshotInfo>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -847,25 +864,56 @@ fn data_volume_bytes(meta: &SnapshotMeta) -> Option<u64> {
     (v > 0).then_some(v)
 }
 
-pub fn build_report(input: ReportInput) -> DiskReport {
-    let cur = input.current;
-    let meta = &cur.meta;
-    let system_bytes: u64 = meta
-        .volumes
+fn system_volume_bytes(meta: &SnapshotMeta) -> u64 {
+    meta.volumes
         .iter()
         .filter(|v| v.role != "Data")
         .map(|v| v.used_bytes)
-        .sum();
+        .sum()
+}
+
+/// 「你的数据」：优先 Data 卷；否则 已用 − 系统卷；都拿不到时用 fallback。
+fn user_data_of(meta: &SnapshotMeta, fallback: u64) -> u64 {
+    data_volume_bytes(meta).unwrap_or_else(|| {
+        let used = meta.disk_total_bytes.saturating_sub(meta.disk_free_bytes);
+        if used > 0 {
+            used.saturating_sub(system_volume_bytes(meta))
+        } else {
+            fallback
+        }
+    })
+}
+
+/// 扫描记录列表里的一行。
+pub fn snapshot_info(snap: &Snapshot) -> SnapshotInfo {
+    SnapshotInfo {
+        id: snap.id.clone(),
+        scanned_at: snap.meta.scanned_at.clone(),
+        user_data_bytes: user_data_of(&snap.meta, 0),
+        disk_total_bytes: snap.meta.disk_total_bytes,
+        disk_free_bytes: snap.meta.disk_free_bytes,
+        source_id: snap.meta.source_id.clone(),
+    }
+}
+
+/// 超出上限时要删掉的旧扫描（ids 新到旧）；基线来源那次扫描永远保留。
+pub fn ids_to_prune(ids: &[String], keep: usize, protected: Option<&str>) -> Vec<String> {
+    ids.iter()
+        .filter(|id| Some(id.as_str()) != protected)
+        .skip(keep.saturating_sub(usize::from(
+            protected.is_some_and(|p| ids.iter().any(|i| i == p)),
+        )))
+        .cloned()
+        .collect()
+}
+
+pub fn build_report(input: ReportInput) -> DiskReport {
+    let cur = input.current;
+    let meta = &cur.meta;
+    let system_bytes = system_volume_bytes(meta);
     let categories = categorize(&cur.entries, input.home);
     let counted: u64 = categories.iter().map(|c| c.bytes).sum();
-    let used = meta.disk_total_bytes.saturating_sub(meta.disk_free_bytes);
-    let user_data_bytes = data_volume_bytes(meta).unwrap_or_else(|| {
-        if used > 0 {
-            used.saturating_sub(system_bytes)
-        } else {
-            counted
-        }
-    });
+    let user_data_bytes = user_data_of(meta, counted);
     let unaccounted_bytes = user_data_bytes.saturating_sub(counted);
 
     let threshold_kb = input.threshold_mb.max(1) * MB;
@@ -926,7 +974,8 @@ mod mac {
     use tauri::{AppHandle, Emitter};
     use tokio::process::Command;
 
-    const MAX_SNAPSHOTS: usize = 30;
+    /// 每份快照只有几 KB，扫描记录基本全部保留；这里只是防止无限增长的安全上限。
+    const MAX_SNAPSHOTS: usize = 500;
     const BASELINE_ID: &str = "baseline";
     static SCANNING: AtomicBool = AtomicBool::new(false);
 
@@ -996,19 +1045,24 @@ mod mac {
     fn snapshot_infos(dir: &Path) -> Vec<SnapshotInfo> {
         list_snapshot_ids(dir)
             .into_iter()
-            .filter_map(|id| {
-                load_snapshot(dir, &id).map(|s| SnapshotInfo {
-                    id,
-                    scanned_at: s.meta.scanned_at,
-                })
-            })
+            .filter_map(|id| load_snapshot(dir, &id).map(|s| snapshot_info(&s)))
             .collect()
     }
 
+    fn baseline_info(dir: &Path) -> Option<SnapshotInfo> {
+        load_snapshot(dir, BASELINE_ID).map(|s| snapshot_info(&s))
+    }
+
+    fn remove_snapshot_files(dir: &Path, id: &str) {
+        let _ = std::fs::remove_file(dir.join(format!("{id}.tsv")));
+        let _ = std::fs::remove_file(dir.join(format!("{id}.json")));
+    }
+
     fn prune(dir: &Path) {
-        for id in list_snapshot_ids(dir).into_iter().skip(MAX_SNAPSHOTS) {
-            let _ = std::fs::remove_file(dir.join(format!("{id}.tsv")));
-            let _ = std::fs::remove_file(dir.join(format!("{id}.json")));
+        let protected = baseline_info(dir).and_then(|b| b.source_id);
+        let ids = list_snapshot_ids(dir);
+        for id in ids_to_prune(&ids, MAX_SNAPSHOTS, protected.as_deref()) {
+            remove_snapshot_files(dir, &id);
         }
     }
 
@@ -1056,10 +1110,7 @@ mod mac {
             },
             threshold_mb,
             home: &home,
-            baseline: baseline.map(|b| SnapshotInfo {
-                id: BASELINE_ID.to_string(),
-                scanned_at: b.meta.scanned_at,
-            }),
+            baseline: baseline.map(|b| snapshot_info(&b)),
             snapshots: snapshot_infos(dir),
         }))
     }
@@ -1227,6 +1278,29 @@ mod mac {
             ..snap.meta
         };
         write_snapshot(&dir, BASELINE_ID, &tsv, &meta)
+    }
+
+    #[tauri::command]
+    pub async fn list_disk_snapshots() -> Result<DiskHistory, String> {
+        let dir = snapshot_dir();
+        Ok(DiskHistory {
+            baseline: baseline_info(&dir),
+            snapshots: snapshot_infos(&dir),
+        })
+    }
+
+    /// 删除一次扫描记录（只删 OpenBox 自己保存的快照文件，不影响基线副本）。
+    #[tauri::command]
+    pub async fn delete_disk_snapshot(snapshot_id: String) -> Result<(), String> {
+        if snapshot_id == BASELINE_ID || !valid_id(&snapshot_id) {
+            return Err("快照 id 不合法".to_string());
+        }
+        let dir = snapshot_dir();
+        if !dir.join(format!("{snapshot_id}.tsv")).exists() {
+            return Err("找不到这份扫描记录".to_string());
+        }
+        remove_snapshot_files(&dir, &snapshot_id);
+        Ok(())
     }
 
     /// 导入 disk_scan.sh 生成的快照（如 snapshots/baseline.tsv）作为基线。
@@ -1560,6 +1634,49 @@ mod tests {
         );
         assert!(validate_trash_target("/Users/me/Library/Caches/../Mail", HOME, &s).is_err());
         assert!(validate_trash_target("/Users/me", HOME, &s).is_err());
+    }
+
+    #[test]
+    fn prune_keeps_newest_and_baseline_source() {
+        let ids: Vec<String> = ["5", "4", "3", "2", "1"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(ids_to_prune(&ids, 3, None), vec!["2", "1"]);
+        // 基线来源 "1" 永远保留，并占一个名额
+        assert_eq!(ids_to_prune(&ids, 3, Some("1")), vec!["3", "2"]);
+        // 基线来源已在最新几次里
+        assert_eq!(ids_to_prune(&ids, 3, Some("4")), vec!["2", "1"]);
+        // 基线来源已被删除（导入的基线等）
+        assert_eq!(ids_to_prune(&ids, 3, Some("x")), vec!["2", "1"]);
+        assert!(ids_to_prune(&ids, 10, Some("1")).is_empty());
+    }
+
+    #[test]
+    fn snapshot_info_estimates_user_data() {
+        let mut meta = SnapshotMeta {
+            scanned_at: "t".into(),
+            disk_total_bytes: 100,
+            disk_free_bytes: 40,
+            volumes: vec![DiskVolume {
+                name: "Macintosh HD".into(),
+                role: "System".into(),
+                used_bytes: 15,
+            }],
+            source_id: Some("2026-12-12_093500".into()),
+        };
+        let snap = Snapshot {
+            id: "baseline".into(),
+            meta: meta.clone(),
+            entries: BTreeMap::new(),
+        };
+        let info = snapshot_info(&snap);
+        assert_eq!(info.user_data_bytes, 45);
+        assert_eq!(info.source_id.as_deref(), Some("2026-12-12_093500"));
+        meta.volumes.push(DiskVolume {
+            name: "Data".into(),
+            role: "Data".into(),
+            used_bytes: 42,
+        });
+        let snap = Snapshot { meta, ..snap };
+        assert_eq!(snapshot_info(&snap).user_data_bytes, 42);
     }
 
     #[test]

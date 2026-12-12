@@ -5,7 +5,9 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Eye,
   Flag,
+  History,
   FolderOpen,
   HardDrive,
   Lock,
@@ -37,12 +39,14 @@ import type {
   DiskChange,
   DiskCleanupSuggestion,
   DiskCompareMode,
+  DiskHistory,
   DiskReport,
   DiskScanProgress,
+  DiskSnapshotInfo,
   ToastNotice,
 } from "@/types";
 
-type DiskTab = "overview" | "changes" | "cleanup";
+type DiskTab = "overview" | "changes" | "cleanup" | "history";
 
 const THRESHOLDS = [100, 500, 1000] as const;
 
@@ -114,6 +118,19 @@ export function DiskUsagePage({ showToast }: DiskUsagePageProps) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [doneIds, setDoneIds] = useState<Set<string>>(() => new Set());
+  const [history, setHistory] = useState<DiskHistory | null>(null);
+
+  const reloadHistory = useCallback(async () => {
+    try {
+      setHistory(await api.listDiskSnapshots());
+    } catch (e) {
+      setError(`读取扫描记录失败：${String(e)}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reloadHistory();
+  }, [reloadHistory]);
 
   const reload = useCallback(
     async (snapshotId: string | null = null) => {
@@ -150,6 +167,7 @@ export function DiskUsagePage({ showToast }: DiskUsagePageProps) {
     try {
       const res = await api.scanDiskUsage(compare, threshold);
       setReport(res);
+      void reloadHistory();
       setDoneIds(new Set());
       setConfirmId(null);
       if (!res.compare_to && res.compare_mode === "baseline") {
@@ -167,30 +185,51 @@ export function DiskUsagePage({ showToast }: DiskUsagePageProps) {
       setScanning(false);
       setProgress(null);
     }
-  }, [compare, threshold, showToast]);
+  }, [compare, threshold, showToast, reloadHistory]);
 
-  const setBaseline = async () => {
-    if (!report) return;
+  const setBaseline = async (snap: DiskSnapshotInfo) => {
     try {
-      await api.setDiskBaseline(report.snapshot_id);
-      await reload(report.snapshot_id);
-      showToast?.({ title: "已把本次扫描设为新的基线" });
+      await api.setDiskBaseline(snap.id);
+      await Promise.all([reload(report?.snapshot_id ?? null), reloadHistory()]);
+      showToast?.({ title: "基线已更新", description: `以后会拿新的扫描和 ${formatTime(snap.scanned_at)} 这次对比` });
     } catch (e) {
       setError(`设置基线失败：${String(e)}`);
     }
+  };
+
+  const deleteSnapshot = async (snap: DiskSnapshotInfo) => {
+    try {
+      await api.deleteDiskSnapshot(snap.id);
+      const viewing = report?.snapshot_id === snap.id;
+      await Promise.all([reload(viewing ? null : (report?.snapshot_id ?? null)), reloadHistory()]);
+      showToast?.({ title: "已删除这次扫描记录" });
+    } catch (e) {
+      setError(`删除扫描记录失败：${String(e)}`);
+    }
+  };
+
+  const viewSnapshot = async (snap: DiskSnapshotInfo) => {
+    setLoading(true);
+    await reload(snap.id);
+    setDoneIds(new Set());
+    setConfirmId(null);
+    setTab("overview");
   };
 
   const importBaseline = async () => {
     try {
       const ok = await api.pickAndImportDiskBaseline();
       if (ok) {
-        await reload(report?.snapshot_id ?? null);
+        await Promise.all([reload(report?.snapshot_id ?? null), reloadHistory()]);
         showToast?.({ title: "已导入基线快照" });
       }
     } catch (e) {
       setError(`导入基线失败：${String(e)}`);
     }
   };
+
+  const latest = history?.snapshots[0] ?? null;
+  const viewingOld = Boolean(report && latest && report.snapshot_id !== latest.id);
 
   const reveal = async (path: string) => {
     try {
@@ -237,6 +276,7 @@ export function DiskUsagePage({ showToast }: DiskUsagePageProps) {
               ["overview", "占用分布"],
               ["changes", "变化追踪"],
               ["cleanup", "清理建议"],
+              ["history", "基线与记录"],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -278,6 +318,18 @@ export function DiskUsagePage({ showToast }: DiskUsagePageProps) {
 
           {scanning && <ScanProgressCard progress={progress} />}
 
+          {viewingOld && report && tab !== "history" && (
+            <Alert variant="info">
+              <History className="mt-0.5 h-4 w-4 shrink-0" />
+              <AlertDescription className="mt-0 flex flex-wrap items-center justify-between gap-2">
+                <span>正在查看 {formatTime(report.scanned_at)} 的扫描记录，不是最新结果。</span>
+                <Button size="sm" variant="outline" onClick={() => latest && void viewSnapshot(latest).then(() => setTab(tab))}>
+                  回到最新
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
+
           {loading ? (
             <div className="flex items-center justify-center py-16 text-muted-foreground">
               <Spinner className="h-5 w-5" />
@@ -306,15 +358,14 @@ export function DiskUsagePage({ showToast }: DiskUsagePageProps) {
                   onThreshold={setThreshold}
                   showAllLevels={showAllLevels}
                   onShowAllLevels={setShowAllLevels}
-                  onSetBaseline={() => void setBaseline()}
-                  onImportBaseline={() => void importBaseline()}
-                  onOpenSnapshots={() => void api.openDiskSnapshotDir()}
+                  onManageBaseline={() => setTab("history")}
                   onReveal={(p) => void reveal(p)}
                 />
               )}
 
               {tab === "cleanup" && (
                 <CleanupTab
+                  readOnly={viewingOld}
                   suggestions={report.suggestions}
                   confirmId={confirmId}
                   busyId={busyId}
@@ -322,6 +373,18 @@ export function DiskUsagePage({ showToast }: DiskUsagePageProps) {
                   onAsk={setConfirmId}
                   onRun={(s) => void runCleanup(s)}
                   onReveal={(p) => void reveal(p)}
+                />
+              )}
+
+              {tab === "history" && (
+                <HistoryTab
+                  history={history}
+                  viewingId={report.snapshot_id}
+                  onView={(s) => void viewSnapshot(s)}
+                  onSetBaseline={(s) => void setBaseline(s)}
+                  onDelete={(s) => void deleteSnapshot(s)}
+                  onImport={() => void importBaseline()}
+                  onOpenFolder={() => void api.openDiskSnapshotDir()}
                 />
               )}
             </>
@@ -663,9 +726,7 @@ function ChangesTab({
   onThreshold,
   showAllLevels,
   onShowAllLevels,
-  onSetBaseline,
-  onImportBaseline,
-  onOpenSnapshots,
+  onManageBaseline,
   onReveal,
 }: {
   report: DiskReport;
@@ -675,9 +736,7 @@ function ChangesTab({
   onThreshold: (n: number) => void;
   showAllLevels: boolean;
   onShowAllLevels: (v: boolean) => void;
-  onSetBaseline: () => void;
-  onImportBaseline: () => void;
-  onOpenSnapshots: () => void;
+  onManageBaseline: () => void;
   onReveal: (path: string) => void;
 }) {
   const visible = useMemo(
@@ -701,19 +760,10 @@ function ChangesTab({
                 : "把每次扫描和基线（或上一次）对比，列出变化明显的目录"}
             </CardDescription>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={onSetBaseline}>
-              <Flag className="h-3.5 w-3.5" />
-              把本次设为基线
-            </Button>
-            <Button size="sm" variant="outline" onClick={onImportBaseline}>
-              <Upload className="h-3.5 w-3.5" />
-              导入基线
-            </Button>
-            <Button size="sm" variant="ghost" onClick={onOpenSnapshots} title="打开快照文件夹">
-              <FolderOpen className="h-3.5 w-3.5" />
-            </Button>
-          </div>
+          <Button size="sm" variant="outline" onClick={onManageBaseline}>
+            <Flag className="h-3.5 w-3.5" />
+            管理基线
+          </Button>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Segmented
@@ -851,6 +901,7 @@ function ChangeList({
 }
 
 function CleanupTab({
+  readOnly,
   suggestions,
   confirmId,
   busyId,
@@ -859,6 +910,7 @@ function CleanupTab({
   onRun,
   onReveal,
 }: {
+  readOnly: boolean;
   suggestions: DiskCleanupSuggestion[];
   confirmId: string | null;
   busyId: string | null;
@@ -871,14 +923,16 @@ function CleanupTab({
   const review = suggestions.filter((s) => s.level === "review");
   const sum = (list: DiskCleanupSuggestion[]) => list.reduce((n, s) => n + s.bytes, 0);
 
-  const rowProps = { confirmId, busyId, doneIds, onAsk, onRun, onReveal };
+  const rowProps = { readOnly, confirmId, busyId, doneIds, onAsk, onRun, onReveal };
 
   return (
     <>
       <Alert variant="info">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
         <AlertDescription className="mt-0">
-          OpenBox 不会自动删除任何文件。每一项都要你点两次确认；「移到废纸篓」的内容在清倒废纸篓之前都可以恢复。
+          {readOnly
+            ? "这是历史扫描里的清理建议，只能查看。回到最新结果后才能执行清理。"
+            : "OpenBox 不会自动删除任何文件。每一项都要你点两次确认；「移到废纸篓」的内容在清倒废纸篓之前都可以恢复。"}
         </AlertDescription>
       </Alert>
 
@@ -949,6 +1003,7 @@ function EmptyLine({ text }: { text: string }) {
 
 function SuggestionRow({
   s,
+  readOnly,
   confirmId,
   busyId,
   doneIds,
@@ -957,6 +1012,7 @@ function SuggestionRow({
   onReveal,
 }: {
   s: DiskCleanupSuggestion;
+  readOnly: boolean;
   confirmId: string | null;
   busyId: string | null;
   doneIds: Set<string>;
@@ -1009,7 +1065,7 @@ function SuggestionRow({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={done || busy || Boolean(busyId)}
+                disabled={readOnly || done || busy || Boolean(busyId)}
                 onClick={() => onAsk(s.id)}
               >
                 {busy ? <Spinner className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
@@ -1019,6 +1075,234 @@ function SuggestionRow({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function DeltaText({ bytes, className }: { bytes: number | null; className?: string }) {
+  if (bytes == null) return <span className={cn("text-muted-foreground", className)}>—</span>;
+  const flat = Math.abs(bytes) < 50e6;
+  return (
+    <span
+      className={cn(
+        "tabular-nums",
+        flat
+          ? "text-muted-foreground"
+          : bytes > 0
+            ? "text-amber-600 dark:text-amber-400"
+            : "text-emerald-600 dark:text-emerald-400",
+        className
+      )}
+    >
+      {flat ? "持平" : formatDelta(bytes)}
+    </span>
+  );
+}
+
+function deltaOf(a: DiskSnapshotInfo | null | undefined, b: DiskSnapshotInfo | null | undefined): number | null {
+  if (!a || !b || a.user_data_bytes <= 0 || b.user_data_bytes <= 0) return null;
+  return a.user_data_bytes - b.user_data_bytes;
+}
+
+function HistoryTab({
+  history,
+  viewingId,
+  onView,
+  onSetBaseline,
+  onDelete,
+  onImport,
+  onOpenFolder,
+}: {
+  history: DiskHistory | null;
+  viewingId: string;
+  onView: (s: DiskSnapshotInfo) => void;
+  onSetBaseline: (s: DiskSnapshotInfo) => void;
+  onDelete: (s: DiskSnapshotInfo) => void;
+  onImport: () => void;
+  onOpenFolder: () => void;
+}) {
+  const [confirm, setConfirm] = useState<{ id: string; action: "baseline" | "delete" } | null>(null);
+
+  if (!history) {
+    return (
+      <div className="flex items-center justify-center py-16 text-muted-foreground">
+        <Spinner className="h-5 w-5" />
+      </div>
+    );
+  }
+
+  const { baseline, snapshots } = history;
+  const latest = snapshots[0];
+  const sourceExists = Boolean(baseline?.source_id && snapshots.some((s) => s.id === baseline.source_id));
+  const maxData = Math.max(1, ...snapshots.map((s) => s.user_data_bytes));
+  const latestVsBase = deltaOf(latest, baseline);
+
+  return (
+    <>
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Flag className="h-4 w-4 text-primary" />
+                当前基线
+              </CardTitle>
+              <CardDescription className="mt-1">
+                「变化追踪」默认拿最新一次扫描和基线比。建议在清理完硬盘、装好常用软件后，把当时的扫描设为基线。
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={onImport}>
+                <Upload className="h-3.5 w-3.5" />
+                从文件导入（.tsv）
+              </Button>
+              <Button size="sm" variant="ghost" onClick={onOpenFolder} title="在访达中打开快照文件夹">
+                <FolderOpen className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {baseline ? (
+            <div className="grid gap-3 rounded-lg border border-primary/25 bg-primary/[0.04] px-4 py-3 sm:grid-cols-4">
+              <Stat label="基线时间" value={formatTime(baseline.scanned_at)} hint={
+                baseline.source_id
+                  ? sourceExists
+                    ? "来自这次扫描记录"
+                    : "来源扫描记录已删除，基线副本仍在"
+                  : "从文件导入"
+              } />
+              <Stat label="你的数据" value={baseline.user_data_bytes > 0 ? formatBytes(baseline.user_data_bytes) : "—"} />
+              <Stat label="可用空间" value={baseline.disk_free_bytes > 0 ? formatBytes(baseline.disk_free_bytes) : "—"} />
+              <div>
+                <div className="text-[11px] text-muted-foreground">最新一次比基线</div>
+                <div className="mt-0.5 text-base font-semibold">
+                  {latest && latest.id !== baseline.source_id ? <DeltaText bytes={latestVsBase} /> : <span className="text-muted-foreground">—</span>}
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  {latest && latest.id !== baseline.source_id ? `${formatTime(latest.scanned_at)} 扫描` : "最新一次就是基线"}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 px-4 py-3.5 text-xs text-muted-foreground">
+              <Flag className="h-4 w-4 shrink-0 text-primary" />
+              还没有基线。第一次扫描会自动设为基线，你也可以在下面的记录里挑一次，或者导入 disk_scan.sh 生成的 .tsv。
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <History className="h-4 w-4 text-muted-foreground" />
+            扫描记录
+            {snapshots.length > 0 && <Badge variant="secondary">{snapshots.length} 次</Badge>}
+          </CardTitle>
+          <CardDescription>每次扫描都会自动保存（每份只有几 KB）。可以查看任意一次的结果，或者把它设为基线。</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {snapshots.length === 0 ? (
+            <EmptyLine text="还没有扫描记录，点右上角「开始扫描」" />
+          ) : (
+            <div className="overflow-hidden rounded-lg border border-border">
+              <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_84px_84px_200px] items-center gap-4 border-b border-border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground">
+                <span>扫描时间</span>
+                <span>你的数据</span>
+                <span className="text-right">比上一次</span>
+                <span className="text-right">比基线</span>
+                <span />
+              </div>
+              {snapshots.map((s, i) => {
+                const isBase = baseline?.source_id === s.id;
+                const isViewing = viewingId === s.id;
+                const asking = confirm?.id === s.id ? confirm.action : null;
+                return (
+                  <div
+                    key={s.id}
+                    className={cn(
+                      "grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_84px_84px_200px] items-center gap-4 px-3 py-2 text-xs",
+                      i > 0 && "border-t border-border",
+                      isViewing && "bg-primary/[0.04]",
+                      asking === "delete" && "bg-destructive/5"
+                    )}
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="font-medium tabular-nums">{formatTime(s.scanned_at)}</span>
+                      {i === 0 && <Badge variant="secondary" className="text-[10px]">最新</Badge>}
+                      {isBase && <Badge variant="info" className="text-[10px]">基线</Badge>}
+                      {isViewing && i !== 0 && <Badge variant="outline" className="text-[10px]">正在查看</Badge>}
+                    </div>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="w-16 shrink-0 tabular-nums">{s.user_data_bytes > 0 ? formatBytes(s.user_data_bytes) : "—"}</span>
+                      <Progress value={(s.user_data_bytes / maxData) * 100} className="h-1 min-w-0 flex-1" />
+                    </div>
+                    <DeltaText bytes={deltaOf(s, snapshots[i + 1])} className="text-right" />
+                    {isBase ? (
+                      <span className="text-right text-muted-foreground">基线</span>
+                    ) : (
+                      <DeltaText bytes={deltaOf(s, baseline)} className="text-right" />
+                    )}
+                    <div className="flex items-center justify-end gap-1">
+                      {asking ? (
+                        <>
+                          <Button size="sm" variant="ghost" onClick={() => setConfirm(null)}>
+                            取消
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={asking === "delete" ? "destructive" : "default"}
+                            onClick={() => {
+                              setConfirm(null);
+                              if (asking === "delete") onDelete(s);
+                              else onSetBaseline(s);
+                            }}
+                          >
+                            {asking === "delete" ? "确认删除" : "确认设为基线"}
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <Button size="sm" variant="ghost" title="查看这次扫描的结果" disabled={isViewing} onClick={() => onView(s)}>
+                            <Eye className="h-3.5 w-3.5" />
+                            查看
+                          </Button>
+                          {!isBase && (
+                            <Button size="sm" variant="ghost" title="把这次扫描设为基线" onClick={() => setConfirm({ id: s.id, action: "baseline" })}>
+                              <Flag className="h-3.5 w-3.5" />
+                              设为基线
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            title="删除这次扫描记录"
+                            className="text-muted-foreground hover:text-destructive"
+                            onClick={() => setConfirm({ id: s.id, action: "delete" })}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </>
+  );
+}
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-[11px] text-muted-foreground">{label}</div>
+      <div className="mt-0.5 truncate text-base font-semibold tabular-nums">{value}</div>
+      {hint && <div className="truncate text-[11px] text-muted-foreground">{hint}</div>}
     </div>
   );
 }

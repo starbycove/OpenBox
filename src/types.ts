@@ -279,6 +279,18 @@ export interface DiskCleanupSuggestion {
 export interface DiskSnapshotInfo {
   id: string;
   scanned_at: string;
+  /** 「你的数据」（Data 卷占用）；拿不到时为 0。 */
+  user_data_bytes: number;
+  disk_total_bytes: number;
+  disk_free_bytes: number;
+  /** 基线来自哪次扫描；null 表示从文件导入（普通扫描记录也为 null）。 */
+  source_id: string | null;
+}
+
+export interface DiskHistory {
+  baseline: DiskSnapshotInfo | null;
+  /** 全部扫描记录，新到旧。 */
+  snapshots: DiskSnapshotInfo[];
 }
 
 export type DiskCompareMode = "baseline" | "previous";
@@ -295,7 +307,7 @@ export interface DiskReport {
   unaccounted_bytes: number;
   top_entries: DiskEntry[];
   compare_mode: DiskCompareMode;
-  compare_to: (DiskSnapshotInfo & { mode: DiskCompareMode }) | null;
+  compare_to: { id: string; scanned_at: string; mode: DiskCompareMode } | null;
   user_data_delta_bytes: number | null;
   threshold_mb: number;
   changes: DiskChange[];

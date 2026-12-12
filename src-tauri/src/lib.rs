@@ -564,6 +564,8 @@ mod macos_app {
                 disk_usage::run_disk_cleanup,
                 disk_usage::reveal_disk_path,
                 disk_usage::open_disk_snapshot_dir,
+                disk_usage::list_disk_snapshots,
+                disk_usage::delete_disk_snapshot,
                 google::list_google_accounts,
                 google::sync_google_accounts_from_chrome,
                 google::sync_google_accounts_from_chrome_path,
