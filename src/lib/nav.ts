@@ -57,6 +57,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: "starter", label: NAV_LABELS.starter, icon: Rocket },
       { id: "discover", label: NAV_LABELS.discover, icon: Compass },
       { id: "apps", label: NAV_LABELS.apps, icon: Package },
+      { id: "dock", label: NAV_LABELS.dock, icon: PanelBottom },
     ],
   },
   {
@@ -71,7 +72,6 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "tools",
     label: "工具",
     items: [
-      { id: "dock", label: NAV_LABELS.dock, icon: PanelBottom },
       { id: "env", label: NAV_LABELS.env, icon: Cpu },
       { id: "tweaks", label: NAV_LABELS.tweaks, icon: SlidersHorizontal },
       { id: "disk", label: NAV_LABELS.disk, icon: HardDrive },
