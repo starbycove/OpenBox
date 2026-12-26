@@ -18,7 +18,7 @@
       <img src="https://img.shields.io/github/actions/workflow/status/starbycove/OpenBox/release.yml?style=flat-square&logo=githubactions&label=Release%20CI" alt="Release CI" />
     </a>
     <a href="https://github.com/starbycove/OpenBox/releases/latest">
-      <img src="https://img.shields.io/badge/platform-macOS%2012%2B%20(arm64%20%26%20x64)-111827?style=flat-square&logo=apple" alt="Platform" />
+      <img src="https://img.shields.io/badge/platform-macOS%2012%2B%20(Apple%20Silicon)-111827?style=flat-square&logo=apple" alt="Platform" />
     </a>
     <a href="https://v2.tauri.app/">
       <img src="https://img.shields.io/badge/Tauri-v2-24c8db?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2" />
@@ -47,7 +47,7 @@
   </picture>
 </div>
 
-> **OpenBox 是什么？** 一款 macOS 原生桌面应用，适合刚换新 Mac、不想学 Homebrew 命令、同时用多个 Google 账号，或经常在 Mac 和手机之间传文件的人。支持 macOS 12+，Apple Silicon 与 Intel 都有安装包，免费下载：[GitHub Releases](https://github.com/starbycove/OpenBox/releases/latest)。更多截图见 [官方网站](https://starbycove.github.io/OpenBox/#tour)。
+> **OpenBox 是什么？** 一款 macOS 原生桌面应用，适合刚换新 Mac、不想学 Homebrew 命令、同时用多个 Google 账号，或经常在 Mac 和手机之间传文件的人。支持 macOS 12+，提供 Apple Silicon 安装包（Intel Mac 可用 v0.0.21），免费下载：[GitHub Releases](https://github.com/starbycove/OpenBox/releases/latest)。更多截图见 [官方网站](https://starbycove.github.io/OpenBox/#tour)。
 
 ---
 
@@ -83,7 +83,7 @@ OpenBox 左侧导航分为 **账号管理 · 软件中心 · 局域网 · 工具
 | **账号管理** | **Google 账号** | 扫描导入 Chrome 个人资料并按隔离窗口直达 Gmail/Gemini/AI Studio/NotebookLM/YouTube/Drive/Calendar/Cloud/ChatGPT/Claude/GitHub/X，快捷网站可用齿轮按钮排序与增删；本地 2FA 验证码（TOTP）；Gmail 只读聚合收件箱与验证码自动提取；Google Calendar 私有 `.ics` 多账号日程汇总 | 敏感凭据（2FA 密钥、IMAP 应用专用密码、`.ics` 链接）采用 **AES-256-GCM** 本地加密，主密钥托管于 **macOS 钥匙串**；全链路自动复用「局域网加速」代理 |
 | **工具** | **系统调优** | **键鼠与屏幕**（滚轮方向、长按连续输入、触控板三指拖移、防休眠、刘海屏菜单栏紧凑间距）、**访达与程序坞**（隐藏文件、扩展名、路径栏、禁 `.DS_Store`、Dock 零延迟自动隐藏）、**应用修复**（一键解除 Gatekeeper「已损坏」隔离） | Rust FFI 直接调用 `ApplicationServices` 的 `CGSSetSwipeScrollDirection` 实现 0 延迟滚轮反转 |
 | **底部** | **设置** | 登录自启（`LaunchAgents`）、安装并发数（1~5 路）、**原生应用内一键自更新**、**浅色 / 深色**主题、菜单栏时间显示、JSON 导入导出，以及 **iCloud Drive / Google Drive** 双云盘配置同步 | 应用内自更新自动匹配架构下载 `.dmg`、校验 Bundle ID 与 `codesign` 签名、原子替换并自动重启；云端同步仅含软件清单，不含敏感账号密钥 |
-| **菜单栏** | **快捷面板** | 一键开关局域网加速、局域网服务、防休眠、Night Shift，切换滚轮方向；悬停 Google 账号头像弹出快捷网站泡泡 | 泡泡从 Google 账号卡片旁起始，沿 U 形依次弹出 |
+| **菜单栏** | **快捷面板** | 一键开关局域网加速、局域网服务、防休眠、Night Shift，切换滚轮方向；悬停 Google 账号头像展开快捷网站扇形 | 谷歌、社交、AI 与游戏开发者平台分四层展开，展开速度可调 |
 
 > [!TIP]
 > **窗口与托盘体验**：OpenBox 启动时以默认尺寸（1200×800）在屏幕居中打开；点击窗口关闭按钮会隐藏至后台常驻，点击顶部菜单栏托盘图标或 macOS Dock 图标均可立即重新唤起主窗口。
@@ -94,12 +94,12 @@ OpenBox 左侧导航分为 **账号管理 · 软件中心 · 局域网 · 工具
 
 ### 1. 下载安装包
 
-前往 [**GitHub Releases**](https://github.com/starbycove/OpenBox/releases/latest) 下载对应你 Mac 芯片架构的安装包：
+前往 [**GitHub Releases**](https://github.com/starbycove/OpenBox/releases/latest) 下载安装包：
 
 | Mac 芯片类型 | 适用机型 | 推荐下载文件 |
 | :--- | :--- | :--- |
 | **Apple Silicon (`arm64`)** | M1 / M2 / M3 / M4 全系列 Mac | `OpenBox_x.x.x_aarch64.dmg` |
-| **Intel (`x86_64`)** | 2020 年及更早的 Intel 芯片 Mac | `OpenBox_x.x.x_x64.dmg` |
+| **Intel (`x86_64`)** | 2020 年及更早的 Intel 芯片 Mac | 停在 [v0.0.21](https://github.com/starbycove/OpenBox/releases/tag/v0.0.21)，不再更新 |
 
 双击打开 `.dmg` 后，将 **OpenBox.app** 拖入 `Applications`（应用程序）文件夹即可。
 
@@ -219,7 +219,7 @@ pnpm tauri build
 ```text
 OpenBox/
 ├── .github/workflows/
-│   ├── release.yml                # Tag 触发的双架构 (arm64 + x64) macOS 自动打包与发版流水线
+│   ├── release.yml                # 手动触发的 macOS (arm64) 云端打包与发版流水线
 │   └── pages.yml                  # GitHub Pages 官网自动部署流水线
 ├── catalog/
 │   └── featured.json              # 126 款精选 Mac 软件目录（银河系 42 + 河外星系 84，10 大分类 + 21 款新机启航）

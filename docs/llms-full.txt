@@ -5,7 +5,7 @@ OpenBox is a free, open-source macOS desktop app built with Tauri v2, Rust and R
 - Website: https://starbycove.github.io/OpenBox/
 - Source: https://github.com/starbycove/OpenBox
 - Download: https://github.com/starbycove/OpenBox/releases/latest
-- Requirements: macOS 12 or later. Apple Silicon (M1–M4, file *_aarch64.dmg) and Intel (file *_x64.dmg).
+- Requirements: macOS 12 or later. Apple Silicon (M1–M4, file *_aarch64.dmg). v0.0.21 is the last Intel build.
 - Price: free.
 
 ## Who it is for
@@ -37,7 +37,7 @@ OpenBox is a free, open-source macOS desktop app built with Tauri v2, Rust and R
 
 ### Other
 - 设置 (Settings): launch at login, install concurrency, in-app one-click update, menu bar time display, JSON import/export, and app-list sync through iCloud Drive or Google Drive (no account secrets are synced).
-- Menu bar quick panel: toggles for LAN acceleration, LAN server, keep awake and scroll direction; hovering an account avatar pops out quick-site bubbles in a U shape starting beside the Google account card.
+- Menu bar quick panel: toggles for LAN acceleration, LAN server, keep awake and scroll direction; hovering an account avatar opens a layered half-circle fan of quick sites below the panel.
 - Light and dark themes (toggle at the top-left), ⌘K command palette.
 
 ## Install

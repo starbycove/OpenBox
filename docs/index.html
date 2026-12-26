@@ -27,7 +27,7 @@
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="OpenBox — Free open-source Mac setup assistant & app center" />
-    <meta name="twitter:description" content="Install Homebrew & apps without the terminal, manage Google accounts with local 2FA, LAN download boost & file sharing, Dock tidy-up. macOS 12+, Apple Silicon & Intel." />
+    <meta name="twitter:description" content="Install Homebrew & apps without the terminal, manage Google accounts with local 2FA, LAN download boost & file sharing, Dock tidy-up. macOS 12+, Apple Silicon." />
     <meta name="twitter:image" content="https://starbycove.github.io/OpenBox/screenshots/og-cover.png" />
 
     <script type="application/ld+json">
@@ -39,7 +39,7 @@
         "description": "Free, open-source macOS desktop app (Tauri + Rust) that bundles a GUI app installer for Homebrew and GitHub Releases, a new-Mac setup checklist, a local-first Google multi-account manager with encrypted 2FA codes, LAN download acceleration and file sharing, a Dock organizer and common macOS system tweaks.",
         "inLanguage": "zh-CN",
         "applicationCategory": "UtilitiesApplication",
-        "operatingSystem": "macOS 12.0 or later (Apple Silicon and Intel)",
+        "operatingSystem": "macOS 12.0 or later (Apple Silicon)",
         "softwareVersion": "0.0.17",
         "url": "https://starbycove.github.io/OpenBox/",
         "downloadUrl": "https://github.com/starbycove/OpenBox/releases/latest",
@@ -74,7 +74,7 @@
         "@type": "FAQPage",
         "mainEntity": [
           { "@type": "Question", "name": "OpenBox 是什么？", "acceptedAnswer": { "@type": "Answer", "text": "OpenBox 是一款免费开源的 macOS 原生桌面应用，把 Mac 装机、软件安装与更新、Google 多账号管理、局域网加速与文件互传、Dock 整理和常用系统设置放进一个图形界面里，不需要使用终端命令。" } },
-          { "@type": "Question", "name": "OpenBox 支持哪些 Mac？", "acceptedAnswer": { "@type": "Answer", "text": "支持 macOS 12 及以上版本，提供 Apple Silicon (arm64) 与 Intel (x86_64) 两个安装包。" } },
+          { "@type": "Question", "name": "OpenBox 支持哪些 Mac？", "acceptedAnswer": { "@type": "Answer", "text": "支持 macOS 12 及以上版本的 Apple Silicon Mac。Intel Mac 可以继续使用 v0.0.21，之后不再更新。" } },
           { "@type": "Question", "name": "OpenBox 收费吗？", "acceptedAnswer": { "@type": "Answer", "text": "免费，源代码公开在 GitHub：https://github.com/starbycove/OpenBox 。" } },
           { "@type": "Question", "name": "Google 账号的 2FA 密钥会上传到云端吗？", "acceptedAnswer": { "@type": "Answer", "text": "不会。2FA 密钥等敏感信息使用 AES-256-GCM 加密保存在本机，加密主密钥存放在 macOS 钥匙串中；云盘同步和导出只包含软件清单与普通配置。" } },
           { "@type": "Question", "name": "开启局域网加速会影响系统其他软件的网络吗？", "acceptedAnswer": { "@type": "Answer", "text": "不会。局域网加速只作用于 OpenBox 自己发起的 Homebrew、GitHub 下载和账号相关请求，不修改 macOS 全局网络设置。" } }
@@ -742,15 +742,6 @@
                下载 Apple Silicon 版 (.dmg)
             </a>
             <a
-              id="hero-dl-x64"
-              class="btn btn-secondary"
-              href="https://github.com/starbycove/OpenBox/releases/latest"
-              target="_blank"
-              rel="noreferrer"
-            >
-              下载 Intel 芯片版 (.dmg)
-            </a>
-            <a
               class="btn btn-secondary"
               href="https://github.com/starbycove/OpenBox"
               target="_blank"
@@ -760,7 +751,7 @@
             </a>
           </div>
           <p class="meta-line" id="hero-meta">
-            支持 macOS 12+ · Apple Silicon (M1/M2/M3/M4) 与 Intel 双架构 · 轻量安装包约 5 MB · MIT 开源免费
+            支持 macOS 12+ · Apple Silicon (M1/M2/M3/M4) · 轻量安装包约 5 MB · MIT 开源免费
           </p>
 
           <div class="theme-switch" role="group" aria-label="截图主题">
@@ -814,7 +805,7 @@
             <div class="tour-copy">
               <h3>菜单栏里的快捷面板</h3>
               <p>点菜单栏图标即可开关局域网加速、局域网服务、防休眠、Night Shift，切换滚轮方向。</p>
-              <ul><li>悬停账号头像，快捷网站泡泡会从 Google 账号卡片旁沿 U 形依次弹出</li><li>不用打开主窗口就能直达常用网站</li></ul>
+              <ul><li>悬停账号头像，快捷网站会在面板下方分层展开成扇形</li><li>不用打开主窗口就能直达常用网站</li></ul>
             </div>
           </div>
           <div class="tour-stage" role="tabpanel" data-panel="discover" hidden>
@@ -930,7 +921,7 @@
             <div class="feature-card">
               <div class="feature-icon">🫧</div>
               <h3>菜单栏快捷面板</h3>
-              <p>常用开关一键切换；悬停账号头像，快捷网站泡泡从账号卡片旁沿 U 形弹出，网站列表用齿轮统一管理。</p>
+              <p>常用开关一键切换；悬停账号头像，快捷网站在面板下方分层展开成扇形，网站列表用齿轮统一管理。</p>
             </div>
             <div class="feature-card">
               <div class="feature-icon">📡</div>
@@ -963,7 +954,7 @@
             <dt>能做什么</dt>
             <dd>图形化安装与更新软件（Homebrew / GitHub Releases）、新机批量装机、Google 多账号与 2FA 管理、局域网加速和文件互传、Dock 整理、常用系统设置开关。</dd>
             <dt>系统要求</dt>
-            <dd>macOS 12 及以上，Apple Silicon (M1–M4) 与 Intel 都有对应安装包。</dd>
+            <dd>macOS 12 及以上，Apple Silicon (M1–M4)。Intel Mac 可用 v0.0.21。</dd>
             <dt>价格</dt>
             <dd>免费。</dd>
             <dt>怎么安装</dt>
@@ -985,7 +976,7 @@
           </table>
 
           <div lang="en" style="margin-top: 28px; font-size: 13.5px; color: var(--muted)">
-            <strong style="color: var(--text)">In English:</strong> OpenBox is a free, open-source macOS app (Tauri + Rust) that lets you install Homebrew and popular Mac apps without the terminal, set up a new Mac with a one-click starter pack, manage multiple Google accounts with locally encrypted 2FA codes, speed up downloads through a LAN proxy, share files to phones over Wi-Fi, organize the Dock, and flip common macOS settings. macOS 12+, Apple Silicon and Intel. The interface is in Simplified Chinese.
+            <strong style="color: var(--text)">In English:</strong> OpenBox is a free, open-source macOS app (Tauri + Rust) that lets you install Homebrew and popular Mac apps without the terminal, set up a new Mac with a one-click starter pack, manage multiple Google accounts with locally encrypted 2FA codes, speed up downloads through a LAN proxy, share files to phones over Wi-Fi, organize the Dock, and flip common macOS settings. macOS 12+, Apple Silicon. The interface is in Simplified Chinese.
           </div>
         </div>
       </section>
@@ -1032,21 +1023,20 @@
                   <span class="pill ok">Intel Mac</span>
                 </div>
                 <p style="font-size: 13.5px; color: var(--muted); margin-top: 6px">
-                  适配 2020 年及更早搭载 Intel 处理器的 Mac 设备。
+                  适配 2020 年及更早搭载 Intel 处理器的 Mac。Intel 版停在 v0.0.21，不再更新。
                 </p>
                 <div class="dl-meta">
-                  <span id="card-ver-x64">版本：v0.0.17</span>
+                  <span>版本：v0.0.21</span>
                   <span>·</span>
                   <span>系统要求：macOS 12.0+</span>
                   <span>·</span>
-                  <span id="card-size-x64">OpenBox_0.0.17_x64.dmg</span>
+                  <span>OpenBox_0.0.21_x64.dmg</span>
                 </div>
               </div>
               <a
-                id="card-dl-x64"
                 class="btn btn-secondary"
                 style="justify-content: center"
-                href="https://github.com/starbycove/OpenBox/releases/latest"
+                href="https://github.com/starbycove/OpenBox/releases/download/v0.0.21/OpenBox_0.0.21_x64.dmg"
                 target="_blank"
                 rel="noreferrer"
               >
@@ -1637,24 +1627,15 @@
             badge.textContent = `✦ 最新正式版 ${tag} · Tauri v2 + React 19 + shadcn/ui + Rust`;
           }
           const verArm = document.getElementById("card-ver-arm64");
-          const verX64 = document.getElementById("card-ver-x64");
           if (verArm) verArm.textContent = `版本：${tag}`;
-          if (verX64) verX64.textContent = `版本：${tag}`;
 
           if (Array.isArray(data.assets)) {
             const armAsset = data.assets.find((a) => a.name.endsWith(".dmg") && (a.name.includes("aarch64") || a.name.includes("arm64")));
-            const x64Asset = data.assets.find((a) => a.name.endsWith(".dmg") && (a.name.includes("x64") || a.name.includes("x86_64")));
             if (armAsset) {
               const mb = (armAsset.size / (1024 * 1024)).toFixed(1);
               document.getElementById("hero-dl-arm64").href = armAsset.browser_download_url;
               document.getElementById("card-dl-arm64").href = armAsset.browser_download_url;
               document.getElementById("card-size-arm64").textContent = `${armAsset.name} (${mb} MB)`;
-            }
-            if (x64Asset) {
-              const mb = (x64Asset.size / (1024 * 1024)).toFixed(1);
-              document.getElementById("hero-dl-x64").href = x64Asset.browser_download_url;
-              document.getElementById("card-dl-x64").href = x64Asset.browser_download_url;
-              document.getElementById("card-size-x64").textContent = `${x64Asset.name} (${mb} MB)`;
             }
           }
         } catch (_) {
