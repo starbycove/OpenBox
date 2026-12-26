@@ -5,234 +5,207 @@ import {
   MAX_BUBBLE_STAGGER_MS,
   MIN_BUBBLE_STAGGER_MS,
   clampBubbleStaggerMs,
-  computeEffectiveStaggerMs,
-  estimateBubbleLaunchDurationMs,
-  formatBubbleLaunchSummary,
   getSpeedPresetLabel,
   sanitizeTrayBubbleSettings,
 } from "../src/lib/trayBubbleConfig.ts";
 import {
-  TRAY_CARD_WIDTH,
+  PLATE_TOP,
   TRAY_STAGE_WIDTH,
-  computeOrbitDistribution,
-  computeSafeZoneRect,
-  computeTrayBubbleLayout,
-  getBubbleDiameter,
-} from "../src/lib/trayBubbleLayout.ts";
+  computeFanLayout,
+  computeFanSafeZone,
+  polar,
+  type FanLayout,
+} from "../src/lib/fanLayout.ts";
+import { FanMotion, fanLaunchDurationMs } from "../src/lib/fanMotion.ts";
 import {
-  BUBBLE_HOVER_SCALE,
-  BUBBLE_MAX_TILT_DEG,
-  TrayBubblePhysicsWorld,
-} from "../src/lib/trayBubblePhysics.ts";
-import {
-  GOOGLE_BUILTIN_SERVICES,
-  buildGoogleServiceUrl,
-} from "../src/lib/googleServices.ts";
+  DEFAULT_QUICK_SITES,
+  MAX_QUICK_SITES,
+  OTHER_GROUP_ID,
+  QUICK_SITE_GROUPS,
+  QUICK_SITE_ICON_KEYS,
+  sanitizeQuickSites,
+} from "../src/lib/quickSites.ts";
+import { GOOGLE_BUILTIN_SERVICES, buildGoogleServiceUrl } from "../src/lib/googleServices.ts";
 
-function distPointToRect(
-  px: number,
-  py: number,
-  rect: { x: number; y: number; width: number; height: number }
-): number {
-  const cx = Math.max(rect.x, Math.min(px, rect.x + rect.width));
-  const cy = Math.max(rect.y, Math.min(py, rect.y + rect.height));
-  return Math.hypot(px - cx, py - cy);
+const FRAME = 1 / 60;
+
+function runToRest(motion: FanMotion, maxSec = 6): number {
+  let t = 0;
+  while (motion.step(FRAME) && t < maxSec) t += FRAME;
+  return t;
 }
 
-test("Strategy 1: adaptive diameter scaling and U-ring distribution for 12/18/24/30 sites", () => {
-  assert.equal(getBubbleDiameter(12), 44);
-  assert.equal(getBubbleDiameter(13), 38);
-  assert.equal(getBubbleDiameter(18), 38);
-  assert.equal(getBubbleDiameter(19), 34);
-  assert.equal(getBubbleDiameter(24), 34);
-  assert.equal(getBubbleDiameter(25), 32);
-  assert.equal(getBubbleDiameter(30), 32);
-
-  const d12 = computeOrbitDistribution(12);
-  assert.equal(d12.ringMode, "single");
-  assert.deepEqual(d12.inner, { left: 3, bottom: 6, right: 3 });
-  assert.equal(d12.outer, null);
-
-  const d18 = computeOrbitDistribution(18);
-  assert.equal(d18.ringMode, "single");
-  assert.deepEqual(d18.inner, { left: 5, bottom: 8, right: 5 });
-  assert.equal(d18.outer, null);
-
-  const d24 = computeOrbitDistribution(24);
-  assert.equal(d24.ringMode, "double");
-  assert.deepEqual(d24.inner, { left: 4, bottom: 6, right: 4 });
-  assert.ok(d24.outer);
-  assert.equal(d24.outer.left + d24.outer.bottom + d24.outer.right, 10);
-
-  const d30 = computeOrbitDistribution(30);
-  assert.equal(d30.ringMode, "double");
-  assert.deepEqual(d30.inner, { left: 4, bottom: 6, right: 4 });
-  assert.ok(d30.outer);
-  assert.equal(d30.outer.left + d30.outer.bottom + d30.outer.right, 16);
-});
-
-test("U-ring geometry has zero overlap, zero card collision, and stays inside stage bounds", () => {
-  for (const count of [12, 18, 24, 30]) {
-    for (const cardHeight of [320, 440, 540]) {
-      const layout = computeTrayBubbleLayout(count, cardHeight);
-      assert.equal(layout.anchors.length, count);
-      assert.equal(layout.stageWidth, TRAY_STAGE_WIDTH);
-      assert.equal(layout.cardRect.width, TRAY_CARD_WIDTH);
-
-      const r = layout.diameter / 2;
-
-      for (const a of layout.anchors) {
-        assert.ok(
-          a.x - r >= 7.5 && a.x + r <= layout.stageWidth - 7.5,
-          `horizontal out-of-bounds for count=${count}, cardHeight=${cardHeight}, x=${a.x}`
-        );
-        assert.ok(
-          a.y - r >= 7.5 && a.y + r <= layout.stageHeight - 27.5,
-          `vertical out-of-bounds for count=${count}, cardHeight=${cardHeight}, y=${a.y}`
-        );
-
-        const cardClearance = distPointToRect(a.x, a.y, layout.cardRect);
-        assert.ok(
-          cardClearance >= r + 6,
-          `bubble overlaps card for count=${count}, clearance=${cardClearance}, r=${r}`
-        );
-      }
-
-      for (let i = 0; i < layout.anchors.length; i++) {
-        for (let j = i + 1; j < layout.anchors.length; j++) {
-          const p = layout.anchors[i];
-          const q = layout.anchors[j];
-          const d = Math.hypot(p.x - q.x, p.y - q.y);
-          assert.ok(
-            d >= layout.diameter + 4,
-            `bubble collision for count=${count}, h=${cardHeight}: pair (${i},${j}) dist=${d.toFixed(2)} < ${layout.diameter + 4}`
-          );
-        }
-      }
-
-      if (layout.ringMode === "double") {
-        const innerBottom = layout.anchors.find((a) => a.ring === 0 && a.side === "bottom");
-        const outerBottom = layout.anchors.find((a) => a.ring === 1 && a.side === "bottom");
-        assert.ok(innerBottom && outerBottom);
-        const radialGap = outerBottom.y - innerBottom.y;
-        assert.ok(
-          radialGap >= layout.diameter + 7,
-          `outer ring radial offset too small (${radialGap} < ${layout.diameter + 8})`
-        );
-      }
-
-      const safeZone = computeSafeZoneRect(layout);
-      assert.ok(safeZone.width > TRAY_CARD_WIDTH);
-      assert.ok(safeZone.height > cardHeight);
+function assertNoOverlap(layout: FanLayout) {
+  const pts = layout.slots.map((s) => ({ ...polar(s.radius, s.angle), r: s.diameter / 2, s }));
+  for (let i = 0; i < pts.length; i++) {
+    assert.ok(pts[i].y - pts[i].r > -PLATE_TOP, `slot ${i} leaves the plate at the top`);
+    assert.ok(Math.hypot(pts[i].x, pts[i].y) + pts[i].r <= layout.plateRadius, `slot ${i} outside`);
+    for (let j = i + 1; j < pts.length; j++) {
+      const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
+      assert.ok(d > pts[i].r + pts[j].r, `slots ${i} and ${j} overlap (${d.toFixed(1)})`);
     }
   }
-});
+}
 
-test("Bubble config clamping, defaults, summary readout, and speed monotonicity", () => {
-  assert.deepEqual(DEFAULT_TRAY_BUBBLE_SETTINGS, {
-    bubbleStaggerMs: 30,
-    bubbleSoundEnabled: true,
-    bubbleSoundPreset: "droplet",
-  });
-
+test("Settings clamp, keep defaults and label presets", () => {
   assert.equal(clampBubbleStaggerMs(2), MIN_BUBBLE_STAGGER_MS);
-  assert.equal(clampBubbleStaggerMs(999), MAX_BUBBLE_STAGGER_MS);
+  assert.equal(clampBubbleStaggerMs(500), MAX_BUBBLE_STAGGER_MS);
   assert.equal(clampBubbleStaggerMs(Number.NaN), 30);
-
-  const sanitized = sanitizeTrayBubbleSettings({
-    bubbleStaggerMs: 5,
-    bubbleSoundEnabled: false,
-    bubbleSoundPreset: "invalid" as unknown as "droplet",
-  });
-  assert.deepEqual(sanitized, {
-    bubbleStaggerMs: 10,
-    bubbleSoundEnabled: false,
-    bubbleSoundPreset: "droplet",
-  });
-
-  assert.equal(getSpeedPresetLabel(14), "极速");
+  assert.deepEqual(sanitizeTrayBubbleSettings(null), DEFAULT_TRAY_BUBBLE_SETTINGS);
   assert.equal(getSpeedPresetLabel(30), "轻快");
-  assert.equal(getSpeedPresetLabel(50), "舒缓");
-  assert.equal(getSpeedPresetLabel(72), "慢放");
-  assert.equal(getSpeedPresetLabel(41), "自定义");
+  assert.equal(getSpeedPresetLabel(33), "自定义");
+});
 
-  assert.equal(formatBubbleLaunchSummary(30, 12), "30ms/个 · 12个约 0.33s");
+test("Preset sites are valid, unique and in the agreed order", () => {
+  assert.equal(DEFAULT_QUICK_SITES.length, 38);
+  assert.ok(DEFAULT_QUICK_SITES.length <= MAX_QUICK_SITES);
+  assert.equal(new Set(DEFAULT_QUICK_SITES.map((s) => s.id)).size, 38);
+  assert.equal(DEFAULT_QUICK_SITES[0].id, "gmail");
+  assert.deepEqual(
+    [...new Set(DEFAULT_QUICK_SITES.map((s) => s.group))],
+    QUICK_SITE_GROUPS.map((g) => g.id).filter((id) => id !== OTHER_GROUP_ID)
+  );
+  assert.equal(DEFAULT_QUICK_SITES.find((s) => s.group === "ai")?.id, "claude");
+  for (const s of DEFAULT_QUICK_SITES) {
+    assert.equal(new URL(s.url).protocol, "https:");
+    if (s.icon) assert.ok(QUICK_SITE_ICON_KEYS.includes(s.icon), `unknown icon ${s.icon}`);
+  }
+  // Saving and reloading the presets changes nothing.
+  assert.deepEqual(sanitizeQuickSites(DEFAULT_QUICK_SITES), DEFAULT_QUICK_SITES);
+});
 
-  for (const count of [12, 18, 24, 30]) {
-    const tTurbo = estimateBubbleLaunchDurationMs(14, count);
-    const tBrisk = estimateBubbleLaunchDurationMs(30, count);
-    const tGentle = estimateBubbleLaunchDurationMs(50, count);
-    const tSlow = estimateBubbleLaunchDurationMs(72, count);
-    assert.ok(
-      tTurbo < tBrisk && tBrisk < tGentle && tGentle < tSlow,
-      `monotonicity failed at count=${count}: ${tTurbo}, ${tBrisk}, ${tGentle}, ${tSlow}`
+test("Lists saved before groups existed keep every site and get groups by address", () => {
+  const legacy = [
+    ["gmail", "https://mail.google.com/mail/u/0/#inbox"],
+    ["claude", "https://claude.ai"],
+    ["site-1", "https://www.flowmusic.app/"],
+    ["notebooklm", "https://notebooklm.google.com"],
+    ["x", "https://x.com"],
+    ["mine", "https://example.com/a"],
+  ].map(([id, url]) => ({ id, url, label: id, icon: null, supportsAuthUser: false }));
+  const out = sanitizeQuickSites(legacy);
+  assert.deepEqual(
+    out.map((s) => [s.id, s.group]),
+    [
+      ["gmail", "google"],
+      ["site-1", "google"],
+      ["notebooklm", "google"],
+      ["x", "social"],
+      ["claude", "ai"],
+      ["mine", OTHER_GROUP_ID],
+    ]
+  );
+});
+
+test("The preset fan has four layers, nothing overlaps, and it fits the window", () => {
+  for (const cardHeight of [320, 440, 602]) {
+    const layout = computeFanLayout(DEFAULT_QUICK_SITES, cardHeight);
+    assert.equal(layout.ringRadii.length, 4);
+    assert.deepEqual(
+      [0, 1, 2, 3].map((r) => layout.slots.filter((s) => s.ring === r).length),
+      [7, 2, 3, 26]
     );
-    assert.ok(computeEffectiveStaggerMs(14, count) < computeEffectiveStaggerMs(72, count));
+    assertNoOverlap(layout);
+    assert.ok(layout.plateRadius * 2 <= TRAY_STAGE_WIDTH);
+    assert.ok(layout.hub.y - PLATE_TOP > layout.cardRect.y + layout.cardRect.height);
+    assert.ok(layout.hub.y + layout.plateRadius <= layout.stageHeight);
+    // Groups on the shared arc read left to right.
+    const outer = layout.slots.filter((s) => s.ring === 3);
+    for (let i = 1; i < outer.length; i++) assert.ok(outer[i].angle < outer[i - 1].angle);
   }
 });
 
-test("2D elastic gravity physics launches sequentially, clamps tilt, locks hover, and sleeps at rest", () => {
-  const layout = computeTrayBubbleLayout(12, 440);
-  const ids = layout.anchors.map((_, idx) => `svc-${idx}`);
-  const origin = { x: 166, y: 260 };
-
-  const launchedOrder: string[] = [];
-  const world = new TrayBubblePhysicsWorld({
-    onLaunch: (body) => launchedOrder.push(body.id),
-  });
-
-  world.configure(ids, layout.anchors, origin, 30, { reducedMotion: false });
-
-  // Initially unlaunched
-  assert.equal(world.bodies.every((b) => !b.launched), true);
-
-  let settled = false;
-  let maxTiltSeen = 0;
-  for (let frame = 0; frame < 400; frame++) {
-    const active = world.step(0.016);
-    for (const b of world.bodies) {
-      maxTiltSeen = Math.max(maxTiltSeen, Math.abs(b.tiltDeg));
-      assert.ok(
-        Math.abs(b.tiltDeg) <= BUBBLE_MAX_TILT_DEG + 0.001,
-        `tilt exceeded 15deg: ${b.tiltDeg}`
-      );
-    }
-    if (!active) {
-      settled = true;
-      break;
-    }
+test("Odd custom lists still produce a usable fan", () => {
+  const many = (group: string, n: number) => Array.from({ length: n }, () => ({ group }));
+  for (const sites of [
+    [],
+    many("google", 1),
+    many("google", MAX_QUICK_SITES),
+    many(OTHER_GROUP_ID, MAX_QUICK_SITES),
+    [...many("google", 20), ...many("ai", 20)],
+  ]) {
+    const layout = computeFanLayout(sites, 440);
+    assert.equal(layout.slots.length, sites.length);
+    assertNoOverlap(layout);
+    assert.ok(layout.plateRadius * 2 <= TRAY_STAGE_WIDTH);
+    const zone = computeFanSafeZone(layout);
+    assert.ok(zone.width > 0 && zone.x + zone.width <= layout.stageWidth);
   }
+});
 
-  assert.equal(settled, true, "physics world should settle and stop rAF loop");
-  assert.equal(launchedOrder.length, 12);
-  assert.deepEqual(launchedOrder, ids);
-  assert.ok(maxTiltSeen > 0.5, "expected visible dynamic tilt during flight");
+test("On a short screen the fan moves up instead of being cut off", () => {
+  const layout = computeFanLayout(DEFAULT_QUICK_SITES, 602, 860);
+  assert.equal(layout.stageHeight, 860);
+  assert.ok(layout.hub.y + layout.plateRadius <= 860);
+  assert.ok(layout.hub.y > PLATE_TOP);
+});
 
-  for (const b of world.bodies) {
-    assert.ok(Math.abs(b.x - b.anchor.x) < 0.01);
-    assert.ok(Math.abs(b.y - b.anchor.y) < 0.01);
+test("The fan launches layer by layer, lands on its slots, sleeps, and folds away", () => {
+  const layout = computeFanLayout(DEFAULT_QUICK_SITES, 602);
+  const launched: number[] = [];
+  const motion = new FanMotion((slot) => launched.push(slot.index));
+  motion.launch(layout, { x: 214, y: 420 }, 30, false);
+  assert.ok(motion.bodies.every((b) => b.scale === 0));
+
+  assert.ok(runToRest(motion) < 2.5);
+  assert.equal(launched.length, 38);
+  assert.equal(launched[0], 3); // the middle of the innermost layer
+  for (const b of motion.bodies) {
+    const p = polar(b.slot.radius, b.slot.angle);
+    assert.ok(Math.hypot(b.x - layout.hub.x - p.x, b.y - layout.hub.y - p.y) < 1);
   }
+  assert.equal(motion.step(FRAME), false);
 
-  // Hover magnetic lock enlarges scale to 1.18 and zeroes tilt
-  world.setHovered("svc-4");
-  for (let f = 0; f < 60; f++) {
-    world.step(0.016);
-  }
-  const hovered = world.bodies.find((b) => b.id === "svc-4")!;
-  assert.ok(Math.abs(hovered.scale - BUBBLE_HOVER_SCALE) < 0.02);
-  assert.equal(hovered.tiltDeg, 0);
+  motion.close();
+  assert.ok(runToRest(motion) < 1.2);
+  assert.equal(motion.gone, true);
+});
 
-  // Reduced motion snaps immediately with zero tilt
-  const reducedWorld = new TrayBubblePhysicsWorld();
-  reducedWorld.configure(ids, layout.anchors, origin, 30, { reducedMotion: true });
-  const reducedActive = reducedWorld.step(0.016);
-  assert.equal(reducedActive, false);
-  for (const b of reducedWorld.bodies) {
-    assert.equal(b.x, b.anchor.x);
-    assert.equal(b.y, b.anchor.y);
-    assert.equal(b.tiltDeg, 0);
-    assert.equal(b.opacity, 1);
-  }
+test("A closed fan can reopen and a half-open one can close", () => {
+  const layout = computeFanLayout(DEFAULT_QUICK_SITES, 440);
+  const motion = new FanMotion();
+  motion.launch(layout, { x: 200, y: 300 }, 30, false);
+  for (let i = 0; i < 8; i++) motion.step(FRAME);
+  motion.close();
+  assert.ok(runToRest(motion) < 1.5);
+  assert.equal(motion.gone, true);
+  motion.launch(layout, { x: 200, y: 300 }, 30, false);
+  runToRest(motion);
+  assert.ok(motion.bodies.every((b) => b.reach.value > 0.99));
+});
+
+test("Hovering magnifies one icon and pushes its neighbours aside", () => {
+  const layout = computeFanLayout(DEFAULT_QUICK_SITES, 440);
+  const motion = new FanMotion();
+  motion.launch(layout, { x: 200, y: 300 }, 14, false);
+  runToRest(motion);
+  const target = layout.slots[20];
+  const p = polar(target.radius, target.angle);
+  motion.setPointer({ x: layout.hub.x + p.x, y: layout.hub.y + p.y });
+  runToRest(motion);
+  assert.equal(motion.hotIndex, 20);
+  assert.ok(motion.bodies[20].magnify > 1.55);
+  const gap = Math.hypot(motion.bodies[21].x - motion.bodies[20].x, motion.bodies[21].y - motion.bodies[20].y);
+  assert.ok(gap > 36, `neighbour stayed at ${gap.toFixed(1)}`);
+  motion.setPointer(null);
+  runToRest(motion);
+  assert.equal(motion.hotIndex, null);
+  assert.ok(Math.abs(motion.bodies[20].magnify - 1) < 0.01);
+});
+
+test("The speed slider changes the pace, and reduced motion skips the burst", () => {
+  const layout = computeFanLayout(DEFAULT_QUICK_SITES, 440);
+  const at = (ms: number) => fanLaunchDurationMs(layout.slots, ms);
+  assert.ok(at(14) < at(30) && at(30) < at(50) && at(50) < at(72));
+  assert.ok(at(30) < 520, `default takes ${at(30)}ms`);
+
+  const motion = new FanMotion();
+  motion.launch(layout, { x: 200, y: 300 }, 72, true);
+  motion.step(FRAME);
+  assert.ok(motion.bodies.every((b) => b.reach.value === 1 && b.scale >= 1));
+  motion.close();
+  motion.step(FRAME);
+  assert.equal(motion.gone, true);
 });
 
 test("Google services attach authuser while non-Google services keep clean URLs", () => {

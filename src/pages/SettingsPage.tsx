@@ -496,7 +496,7 @@ export function SettingsPage({
 
               {!isWindows && <TrayClockSettingsCard theme={theme} />}
 
-              {!isWindows && <TrayBubbleSettingsCard theme={theme} />}
+              {!isWindows && <TrayBubbleSettingsCard />}
             </div>
           )}
 

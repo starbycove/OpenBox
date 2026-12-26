@@ -27,7 +27,7 @@ export const TRAY_BUBBLE_SPEED_PRESETS: TrayBubbleSpeedPreset[] = [
     id: "turbo",
     label: "极速",
     staggerMs: 14,
-    description: "瞬发连珠",
+    description: "一瞬间全开",
   },
   {
     id: "brisk",
@@ -46,7 +46,7 @@ export const TRAY_BUBBLE_SPEED_PRESETS: TrayBubbleSpeedPreset[] = [
     id: "slow",
     label: "慢放",
     staggerMs: 72,
-    description: "逐个观赏",
+    description: "一层层看清",
   },
 ];
 
@@ -101,31 +101,6 @@ export function sanitizeTrayBubbleSettings(
     out.quickSites = sanitizeQuickSites(raw.quickSites);
   }
   return out;
-}
-
-/**
- * Keeps user speed differences clearly perceivable for both 12 sites and larger
- * double-ring counts while gently scaling counts > 18 so bursts remain fluid.
- */
-export function computeEffectiveStaggerMs(staggerMs: number, count: number): number {
-  const clamped = clampBubbleStaggerMs(staggerMs);
-  if (count <= 18) return clamped;
-  const scale = Math.max(0.62, 18 / count);
-  return Math.max(8, Math.round(clamped * scale * 10) / 10);
-}
-
-export function estimateBubbleLaunchDurationMs(staggerMs: number, count: number): number {
-  if (count <= 1) return 0;
-  return Math.round((count - 1) * computeEffectiveStaggerMs(staggerMs, count));
-}
-
-export function formatBubbleLaunchSummary(
-  staggerMs: number,
-  count: number = 12
-): string {
-  const clamped = clampBubbleStaggerMs(staggerMs);
-  const totalSec = (estimateBubbleLaunchDurationMs(clamped, count) / 1000).toFixed(2);
-  return `${clamped}ms/个 · ${count}个约 ${totalSec}s`;
 }
 
 export function getSpeedPresetLabel(staggerMs: number): string {

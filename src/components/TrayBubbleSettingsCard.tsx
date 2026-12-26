@@ -9,7 +9,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { api } from "@/api";
-import { GoogleServiceIcon } from "@/components/GoogleServiceIcons";
+import { QuickFan, type FanOwner } from "@/components/QuickFan";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +20,9 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import { GOOGLE_BUILTIN_SERVICES } from "@/lib/googleServices";
+import { computeFanLayout } from "@/lib/fanLayout";
+import { fanLaunchDurationMs } from "@/lib/fanMotion";
+import { resolveQuickSites } from "@/lib/quickSites";
 import { playBubbleSound, primeBubbleAudio } from "@/lib/trayBubbleAudio";
 import {
   DEFAULT_TRAY_BUBBLE_SETTINGS,
@@ -30,31 +32,21 @@ import {
   TRAY_BUBBLE_SOUND_PRESETS,
   TRAY_BUBBLE_SPEED_PRESETS,
   TRAY_BUBBLE_STORAGE_KEY,
-  formatBubbleLaunchSummary,
   getSpeedPresetLabel,
   sanitizeTrayBubbleSettings,
 } from "@/lib/trayBubbleConfig";
-import { computeTrayBubbleLayout } from "@/lib/trayBubbleLayout";
 import { cn } from "@/lib/utils";
 import type {
   BubbleSoundPreset,
-  ThemeMode,
   TrayBubbleSettings,
 } from "@/types";
 
-interface TrayBubbleSettingsCardProps {
-  theme?: ThemeMode;
-}
-
 const SLIDER_DEBOUNCE_MS = 180;
-const MINI_CARD_WIDTH = 172;
-const MINI_CARD_HEIGHT = 114;
-const MINI_STAGE_WIDTH = 312;
-const MINI_STAGE_HEIGHT = 204;
+const PREVIEW_SCALE = 0.68;
+/** Space kept above the hub in the preview. */
+const PREVIEW_TOP = 36;
 
-export function TrayBubbleSettingsCard({
-  theme = "light",
-}: TrayBubbleSettingsCardProps) {
+export function TrayBubbleSettingsCard() {
   const [settings, setSettings] = useState<TrayBubbleSettings>(
     DEFAULT_TRAY_BUBBLE_SETTINGS
   );
@@ -62,22 +54,12 @@ export function TrayBubbleSettingsCard({
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
   const [errorText, setErrorText] = useState<string | null>(null);
   const [previewRunId, setPreviewRunId] = useState(0);
-  const [previewExpanded, setPreviewExpanded] = useState(true);
-  const [revealedCount, setRevealedCount] = useState(12);
 
   const sliderDebounceRef = useRef<number | null>(null);
   const savedBadgeTimerRef = useRef<number | null>(null);
-  const previewTimersRef = useRef<number[]>([]);
   const saveSeqRef = useRef(0);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-
-  const clearPreviewTimers = useCallback(() => {
-    for (const tid of previewTimersRef.current) {
-      window.clearTimeout(tid);
-    }
-    previewTimersRef.current = [];
-  }, []);
 
   const markSaved = useCallback(() => {
     setSaveState("saved");
@@ -107,7 +89,7 @@ export function TrayBubbleSettingsCard({
       } catch (e) {
         if (seq === saveSeqRef.current) {
           setSaveState("idle");
-          setErrorText(`保存快捷泡泡配置失败: ${String(e)}`);
+          setErrorText(`保存快捷扇形配置失败: ${String(e)}`);
         }
       }
     },
@@ -159,7 +141,6 @@ export function TrayBubbleSettingsCard({
 
   useEffect(() => {
     return () => {
-      clearPreviewTimers();
       if (sliderDebounceRef.current !== null) {
         window.clearTimeout(sliderDebounceRef.current);
       }
@@ -167,44 +148,12 @@ export function TrayBubbleSettingsCard({
         window.clearTimeout(savedBadgeTimerRef.current);
       }
     };
-  }, [clearPreviewTimers]);
+  }, []);
 
-  const triggerPreviewDemo = useCallback(
-    (overrideSettings?: TrayBubbleSettings, withAudio: boolean = true) => {
-      const activeSettings = sanitizeTrayBubbleSettings(
-        overrideSettings ?? settingsRef.current
-      );
-      clearPreviewTimers();
-      setPreviewExpanded(false);
-      setRevealedCount(0);
-      setPreviewRunId((id) => id + 1);
-
-      if (withAudio) {
-        primeBubbleAudio({ fromUserGesture: true });
-      }
-
-      const startTimer = window.setTimeout(() => {
-        setPreviewExpanded(true);
-        GOOGLE_BUILTIN_SERVICES.forEach((_, idx) => {
-          const delay = idx * activeSettings.bubbleStaggerMs;
-          const tid = window.setTimeout(() => {
-            setRevealedCount((prev) => Math.max(prev, idx + 1));
-            if (withAudio) {
-              playBubbleSound({
-                kind: "pop",
-                settings: activeSettings,
-                stepIndex: idx,
-                fromUserGesture: true,
-              });
-            }
-          }, delay);
-          previewTimersRef.current.push(tid);
-        });
-      }, 36);
-      previewTimersRef.current.push(startTimer);
-    },
-    [clearPreviewTimers]
-  );
+  const replayPreview = () => {
+    primeBubbleAudio({ fromUserGesture: true });
+    setPreviewRunId((id) => id + 1);
+  };
 
   const handleSelectSpeedPreset = (staggerMs: number) => {
     if (sliderDebounceRef.current !== null) {
@@ -217,7 +166,7 @@ export function TrayBubbleSettingsCard({
     });
     setSettings(next);
     void persistSettings(next);
-    triggerPreviewDemo(next, true);
+    replayPreview();
   };
 
   const handleSliderChange = (rawVal: number) => {
@@ -241,7 +190,7 @@ export function TrayBubbleSettingsCard({
       sliderDebounceRef.current = null;
       void persistSettings(settingsRef.current);
     }
-    triggerPreviewDemo(settingsRef.current, true);
+    replayPreview();
   };
 
   const handleToggleSound = () => {
@@ -269,33 +218,29 @@ export function TrayBubbleSettingsCard({
     });
     setSettings(next);
     void persistSettings(next);
-    triggerPreviewDemo(next, true);
+    replayPreview();
   };
 
-  // Scale the exact 12-site U-ring layout into the mini interactive stage
-  const miniAnchors = useMemo(() => {
-    const full = computeTrayBubbleLayout(12, 420);
-    const scaleX = MINI_CARD_WIDTH / full.cardRect.width;
-    const scaleY = MINI_CARD_HEIGHT / full.cardRect.height;
-    const miniCardX = (MINI_STAGE_WIDTH - MINI_CARD_WIDTH) / 2;
-    const miniCardY = 14;
-    return full.anchors.map((a) => ({
-      x: miniCardX + (a.x - full.cardRect.x) * scaleX,
-      y: miniCardY + (a.y - full.cardRect.y) * scaleY,
-    }));
-  }, []);
-
-  const miniStageBgClass =
-    theme === "dark"
-      ? "border-[#2b2b36] bg-gradient-to-b from-[#17171e] to-[#121217]"
-      : "border-slate-200/90 bg-gradient-to-b from-slate-100/90 to-slate-200/75";
-
-  const miniBubbleClass =
-    theme === "dark"
-      ? "border-white/20 bg-[#272732]/90 shadow-md"
-      : "border-white bg-white/92 shadow-md ring-1 ring-black/5";
-
-  const launchSummary = formatBubbleLaunchSummary(settings.bubbleStaggerMs, 12);
+  const sites = useMemo(() => resolveQuickSites(settings), [settings]);
+  const layout = useMemo(() => computeFanLayout(sites, 0), [sites]);
+  const previewOwner = useMemo<FanOwner>(
+    () => ({
+      id: `preview-${previewRunId}`,
+      name: "A",
+      target: "预览",
+      avatarUrl: null,
+      color: null,
+    }),
+    [previewRunId]
+  );
+  // Stay silent until the user plays the preview.
+  const previewSettings = useMemo(
+    () => (previewRunId === 0 ? { ...settings, bubbleSoundEnabled: false } : settings),
+    [previewRunId, settings]
+  );
+  const launchSummary = `${sites.length} 个约 ${(
+    fanLaunchDurationMs(layout.slots, settings.bubbleStaggerMs) / 1000
+  ).toFixed(2)}s 展开`;
   const presetLabel = getSpeedPresetLabel(settings.bubbleStaggerMs);
 
   return (
@@ -304,7 +249,7 @@ export function TrayBubbleSettingsCard({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-primary" />
-            <CardTitle>菜单栏快捷泡泡</CardTitle>
+            <CardTitle>菜单栏快捷扇形</CardTitle>
             <Badge
               variant="secondary"
               data-testid="bubble-speed-summary-badge"
@@ -329,7 +274,7 @@ export function TrayBubbleSettingsCard({
           </div>
         </div>
         <CardDescription>
-          调节菜单栏快捷面板悬停 Google 账号头像时外圈 U 形泡泡的弹出节奏与物理音效，并与托盘面板实时同步
+          调节在菜单栏面板悬停 Google 账号头像时，快捷网站扇形的展开速度与音效
         </CardDescription>
       </CardHeader>
 
@@ -346,13 +291,13 @@ export function TrayBubbleSettingsCard({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                <span>泡泡弹出速度</span>
+                <span>扇形展开速度</span>
                 <Badge variant="outline" className="text-[10.5px]">
                   {presetLabel} · {settings.bubbleStaggerMs}ms
                 </Badge>
               </div>
               <div className="mt-0.5 text-xs text-muted-foreground">
-                控制相邻泡泡依次弹射的间隔（10ms ~ 80ms），数值越小越紧凑利落
+                数值越小展开越快（10ms ~ 80ms）
               </div>
             </div>
             <span
@@ -404,7 +349,7 @@ export function TrayBubbleSettingsCard({
               <input
                 type="range"
                 data-testid="bubble-speed-slider"
-                aria-label="泡泡弹出间隔毫秒数"
+                aria-label="扇形展开速度"
                 min={MIN_BUBBLE_STAGGER_MS}
                 max={MAX_BUBBLE_STAGGER_MS}
                 step={1}
@@ -433,7 +378,7 @@ export function TrayBubbleSettingsCard({
               )}
               <div>
                 <div className="text-sm font-medium text-foreground">
-                  弹出与交互泡泡音效
+                  展开与悬停音效
                 </div>
                 <div className="text-xs text-muted-foreground">
                   弹出五声音阶连音、悬停微触与点击确认声；也可在快捷面板标题栏随时静音
@@ -449,7 +394,7 @@ export function TrayBubbleSettingsCard({
                 role="switch"
                 data-testid="settings-bubble-sound-switch"
                 aria-checked={settings.bubbleSoundEnabled}
-                aria-label="开启或静音快捷泡泡音效"
+                aria-label="开启或静音快捷扇形音效"
                 disabled={!loaded}
                 onClick={handleToggleSound}
                 className={cn(
@@ -513,17 +458,17 @@ export function TrayBubbleSettingsCard({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs font-semibold text-foreground">
-                外圈 U 形弹出预览试播
+                展开效果预览
               </div>
               <div className="text-[11px] text-muted-foreground">
-                点击「预览试播」或迷你头像，按当前速度和音色实时试看 12 个泡泡依次弹出效果
+                按当前速度和音色播放，也可以把鼠标移上去试试放大效果
               </div>
             </div>
             <Button
               size="sm"
               variant="outline"
               data-testid="bubble-preview-play-button"
-              onClick={() => triggerPreviewDemo(settings, true)}
+              onClick={replayPreview}
               className="h-7 px-2.5 text-xs"
             >
               <Play className="h-3 w-3" />
@@ -533,86 +478,30 @@ export function TrayBubbleSettingsCard({
 
           <div
             data-testid="bubble-mini-preview-stage"
-            data-run-id={previewRunId}
-            className={cn(
-              "relative mx-auto overflow-hidden rounded-xl border transition-colors",
-              miniStageBgClass
-            )}
+            className="relative mx-auto max-w-full overflow-hidden"
             style={{
-              width: `${MINI_STAGE_WIDTH}px`,
-              height: `${MINI_STAGE_HEIGHT}px`,
+              width: layout.stageWidth * PREVIEW_SCALE,
+              height: (layout.stageHeight - layout.hub.y + PREVIEW_TOP) * PREVIEW_SCALE,
             }}
           >
-            {/* Mini stylized popover card */}
             <div
-              className="absolute rounded-xl border border-border bg-popover/95 p-2 shadow-soft"
+              className="absolute left-0 origin-top-left"
               style={{
-                left: `${(MINI_STAGE_WIDTH - MINI_CARD_WIDTH) / 2}px`,
-                top: "14px",
-                width: `${MINI_CARD_WIDTH}px`,
-                height: `${MINI_CARD_HEIGHT}px`,
+                top: (PREVIEW_TOP - layout.hub.y) * PREVIEW_SCALE,
+                width: layout.stageWidth,
+                height: layout.stageHeight,
+                transform: `scale(${PREVIEW_SCALE})`,
               }}
             >
-              <div className="flex items-center justify-between border-b border-border/70 pb-1.5">
-                <span className="text-[10px] font-semibold text-foreground">
-                  OpenBox 快捷面板
-                </span>
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              </div>
-              <div className="mt-2 grid grid-cols-2 gap-1">
-                <div className="h-4 rounded-sm bg-muted/70" />
-                <div className="h-4 rounded-sm bg-muted/70" />
-              </div>
-              <button
-                type="button"
-                onClick={() => triggerPreviewDemo(settings, true)}
-                aria-label="点击迷你头像重播泡泡动画"
-                className="mt-2 flex w-full items-center gap-1.5 rounded-md border border-primary/40 bg-primary/8 px-1.5 py-1 text-left transition-colors hover:bg-primary/14 cursor-pointer"
-              >
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground ring-2 ring-primary/35">
-                  A
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[10px] font-medium text-foreground">
-                  主力开发 · Work
-                </span>
-              </button>
+              <QuickFan
+                owner={previewOwner}
+                sites={sites}
+                layout={layout}
+                origin={layout.hub}
+                settings={previewSettings}
+                onHubClick={replayPreview}
+              />
             </div>
-
-            {/* 12 Mini U-Orbit Micro Bubbles */}
-            {GOOGLE_BUILTIN_SERVICES.map((svc, idx) => {
-              const target = miniAnchors[idx];
-              const originX = (MINI_STAGE_WIDTH - MINI_CARD_WIDTH) / 2 + 24;
-              const originY = 92;
-              const isVisible = previewExpanded && idx < revealedCount;
-              const cx = isVisible ? target.x : originX;
-              const cy = isVisible ? target.y : originY;
-              const size = 24;
-              const half = size / 2;
-
-              return (
-                <div
-                  key={svc.key}
-                  data-testid={`mini-preview-bubble-${svc.key}`}
-                  data-revealed={isVisible ? "true" : "false"}
-                  style={{
-                    width: `${size}px`,
-                    height: `${size}px`,
-                    left: 0,
-                    top: 0,
-                    transform: `translate3d(${(cx - half).toFixed(1)}px, ${(cy - half).toFixed(1)}px, 0) scale(${isVisible ? 1 : 0.35})`,
-                    opacity: isVisible ? 1 : 0,
-                    transition:
-                      "transform 320ms cubic-bezier(0.22, 1.32, 0.36, 1), opacity 140ms ease-out",
-                  }}
-                  className={cn(
-                    "pointer-events-none absolute flex items-center justify-center rounded-full border",
-                    miniBubbleClass
-                  )}
-                >
-                  <GoogleServiceIcon service={svc.key} className="h-3 w-3" />
-                </div>
-              );
-            })}
           </div>
         </div>
       </CardContent>

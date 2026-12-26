@@ -70,6 +70,9 @@ pub struct QuickSite {
     /// Whether to append `?authuser=<email>` when opening for a Google account.
     #[serde(default, alias = "supports_auth_user")]
     pub supports_auth_user: bool,
+    /// Group id; `None` for lists saved before groups existed (the UI infers one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 pub const MAX_QUICK_SITES: usize = 40;
@@ -572,6 +575,7 @@ mod tests {
             url: url.into(),
             icon: Some("  ".into()),
             supports_auth_user: false,
+            group: None,
         };
         let out = sanitize_settings(TrayBubbleSettings {
             quick_sites: Some(vec![
@@ -611,6 +615,7 @@ mod tests {
                 url: "https://mail.google.com".into(),
                 icon: Some("gmail".into()),
                 supports_auth_user: true,
+                group: Some("google".into()),
             }]),
         };
         save_settings_to_path(&path, &expected).expect("save succeeds");

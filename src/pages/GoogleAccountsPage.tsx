@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -13,6 +13,7 @@ import {
   Copy,
   Edit3,
   FolderOpen,
+  Gamepad2,
   Globe,
   GripVertical,
   HardDrive,
@@ -30,6 +31,7 @@ import {
 import { api } from "@/api";
 import { QuickSiteIcon } from "@/components/QuickSiteIcon";
 import { QuickSitesEditor } from "@/components/QuickSitesEditor";
+import { isGameSite } from "@/lib/quickSites";
 import { useQuickSites } from "@/lib/useQuickSites";
 import { buildGoogleServiceUrl } from "@/lib/googleServices";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -210,6 +212,8 @@ export function GoogleAccountsPage({
 }: GoogleAccountsPageProps) {
   const [accounts, setAccounts] = useState<GoogleAccountView[]>([]);
   const { sites: quickSites, saveSites: saveQuickSites } = useQuickSites();
+  /** The account whose game platform links are unfolded. */
+  const [gamesOpenFor, setGamesOpenFor] = useState<string | null>(null);
   const [quickSitesEditorOpen, setQuickSitesEditorOpen] = useState(false);
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [chromeProfiles, setChromeProfiles] = useState<ChromeProfileInfo[]>([]);
@@ -1325,11 +1329,14 @@ export function GoogleAccountsPage({
                         )}
                       >
                         <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border/70 bg-muted/35 p-0.5">
-                          {quickSites.map((svc) => (
-                            <div
-                              key={svc.id}
-                              className="relative group/svc"
-                            >
+                          {quickSites
+                            .filter((svc) => !isGameSite(svc) || gamesOpenFor === acc.id)
+                            .map((svc, i, shown) => (
+                            <Fragment key={svc.id}>
+                            {i > 0 && shown[i - 1].group !== svc.group && (
+                              <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-border" />
+                            )}
+                            <div className="relative group/svc">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1357,7 +1364,25 @@ export function GoogleAccountsPage({
                                   : ""}
                               </span>
                             </div>
+                            </Fragment>
                           ))}
+                          {quickSites.some(isGameSite) && (
+                            <button
+                              type="button"
+                              aria-expanded={gamesOpenFor === acc.id}
+                              aria-label="游戏开发者平台"
+                              title={gamesOpenFor === acc.id ? "收起游戏开发者平台" : "展开游戏开发者平台"}
+                              onClick={() =>
+                                setGamesOpenFor((id) => (id === acc.id ? null : acc.id))
+                              }
+                              className={cn(
+                                "flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-all hover:bg-card hover:text-foreground cursor-pointer",
+                                gamesOpenFor === acc.id && "bg-card text-primary"
+                              )}
+                            >
+                              <Gamepad2 className="h-4 w-4" />
+                            </button>
+                          )}
 
                           {acc.custom_links.length > 0 && (
                             <>

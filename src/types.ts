@@ -840,6 +840,8 @@ export interface QuickSite {
   icon: string | null;
   /** Append ?authuser=<email> when opening for a Google account. */
   supportsAuthUser: boolean;
+  /** Group id from QUICK_SITE_GROUPS; lists saved before groups existed are inferred. */
+  group: string;
 }
 
 export interface TrayBubbleSettings {

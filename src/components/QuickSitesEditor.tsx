@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
   AlertCircle,
   ArrowDown,
@@ -11,7 +11,6 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { GoogleServiceIcon } from "@/components/GoogleServiceIcons";
 import { QuickSiteIcon } from "@/components/QuickSiteIcon";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,11 +18,14 @@ import { Input } from "@/components/ui/input";
 import {
   DEFAULT_QUICK_SITES,
   MAX_QUICK_SITES,
+  OTHER_GROUP_ID,
+  QUICK_SITE_GROUPS,
   QUICK_SITE_ICON_KEYS,
   moveItem,
   newQuickSiteId,
   normalizeQuickSiteUrl,
   quickSiteHost,
+  sortSitesByGroup,
 } from "@/lib/quickSites";
 import { cn } from "@/lib/utils";
 import type { QuickSite } from "@/types";
@@ -34,6 +36,7 @@ interface DraftForm {
   url: string;
   icon: string | null;
   supportsAuthUser: boolean;
+  group: string;
 }
 
 const EMPTY_FORM: DraftForm = {
@@ -42,6 +45,7 @@ const EMPTY_FORM: DraftForm = {
   url: "",
   icon: null,
   supportsAuthUser: false,
+  group: OTHER_GROUP_ID,
 };
 
 /**
@@ -83,8 +87,15 @@ export function QuickSitesEditor({
   if (!open) return null;
 
   const updateDraft = (next: QuickSite[]) => {
-    setDraft(next);
+    setDraft(sortSitesByGroup(next));
     setResetToDefault(false);
+  };
+
+  /** Dropping onto a site in another group also moves the dragged site into that group. */
+  const dropOnto = (from: number, to: number) => {
+    const group = draft[to].group;
+    const moved = draft.map((s, i) => (i === from ? { ...s, group } : s));
+    updateDraft(moveItem(moved, from, to));
   };
 
   const startAdd = () => {
@@ -99,6 +110,7 @@ export function QuickSitesEditor({
       url: site.url,
       icon: site.icon,
       supportsAuthUser: site.supportsAuthUser,
+      group: site.group,
     });
     setFormError(null);
   };
@@ -115,7 +127,14 @@ export function QuickSitesEditor({
       updateDraft(
         draft.map((s) =>
           s.id === form.id
-            ? { ...s, label, url, icon: form.icon, supportsAuthUser: form.supportsAuthUser }
+            ? {
+                ...s,
+                label,
+                url,
+                icon: form.icon,
+                supportsAuthUser: form.supportsAuthUser,
+                group: form.group,
+              }
             : s
         )
       );
@@ -132,6 +151,7 @@ export function QuickSitesEditor({
           url,
           icon: form.icon,
           supportsAuthUser: form.supportsAuthUser,
+          group: form.group,
         },
       ]);
     }
@@ -181,7 +201,7 @@ export function QuickSitesEditor({
           <div>
             <CardTitle className="text-base">管理快捷网站</CardTitle>
             <CardDescription>
-              所有账号共用这份列表，托盘快捷面板的气泡也按这个顺序弹出
+              所有账号共用这份列表，菜单栏面板的扇形也按这些分组和顺序展开
             </CardDescription>
           </div>
           <button
@@ -203,8 +223,13 @@ export function QuickSitesEditor({
 
           <ul className="space-y-1.5">
             {draft.map((site, idx) => (
+              <Fragment key={site.id}>
+              {site.group !== draft[idx - 1]?.group && (
+                <li className="px-1 pt-2 text-[11px] font-medium text-muted-foreground first:pt-0">
+                  {QUICK_SITE_GROUPS.find((g) => g.id === site.group)?.label}
+                </li>
+              )}
               <li
-                key={site.id}
                 data-testid={`quick-site-row-${site.id}`}
                 draggable
                 onDragStart={(e) => {
@@ -222,7 +247,7 @@ export function QuickSitesEditor({
                 }}
                 onDrop={(e) => {
                   e.preventDefault();
-                  if (dragIndex !== null) updateDraft(moveItem(draft, dragIndex, idx));
+                  if (dragIndex !== null) dropOnto(dragIndex, idx);
                   setDragIndex(null);
                   setDragOverIndex(null);
                 }}
@@ -261,7 +286,7 @@ export function QuickSitesEditor({
                     className="h-7 w-7 p-0"
                     title="上移"
                     aria-label={`上移 ${site.label}`}
-                    disabled={idx === 0}
+                    disabled={site.group !== draft[idx - 1]?.group}
                     onClick={() => updateDraft(moveItem(draft, idx, idx - 1))}
                   >
                     <ArrowUp className="h-3.5 w-3.5" />
@@ -272,7 +297,7 @@ export function QuickSitesEditor({
                     className="h-7 w-7 p-0"
                     title="下移"
                     aria-label={`下移 ${site.label}`}
-                    disabled={idx === draft.length - 1}
+                    disabled={site.group !== draft[idx + 1]?.group}
                     onClick={() => updateDraft(moveItem(draft, idx, idx + 1))}
                   >
                     <ArrowDown className="h-3.5 w-3.5" />
@@ -299,6 +324,7 @@ export function QuickSitesEditor({
                   </Button>
                 </div>
               </li>
+              </Fragment>
             ))}
           </ul>
 
@@ -333,6 +359,21 @@ export function QuickSitesEditor({
                 </label>
               </div>
 
+              <label className="block space-y-1">
+                <span className="text-muted-foreground">分组</span>
+                <select
+                  value={form.group}
+                  onChange={(e) => setForm({ ...form, group: e.target.value })}
+                  className="block h-9 w-full rounded-md border border-border bg-card px-2 text-foreground"
+                >
+                  {QUICK_SITE_GROUPS.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
               <div className="space-y-1">
                 <span className="text-muted-foreground">图标</span>
                 <div className="flex flex-wrap items-center gap-1">
@@ -362,7 +403,7 @@ export function QuickSitesEditor({
                       title={key}
                       aria-label={`使用 ${key} 图标`}
                     >
-                      <GoogleServiceIcon service={key} className="h-4 w-4" />
+                      <QuickSiteIcon site={{ url: "", label: key, icon: key }} className="h-4 w-4" />
                     </button>
                   ))}
                 </div>
@@ -411,7 +452,7 @@ export function QuickSitesEditor({
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t border-border px-4 py-3">
-          <Button size="sm" variant="ghost" onClick={restoreDefaults} title="恢复成内置的 12 个网站">
+          <Button size="sm" variant="ghost" onClick={restoreDefaults} title={`恢复成内置的 ${DEFAULT_QUICK_SITES.length} 个网站`}>
             <RotateCcw className="mr-1 h-3.5 w-3.5" />
             恢复默认
           </Button>

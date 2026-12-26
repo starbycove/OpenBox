@@ -33,10 +33,10 @@ mod macos_app {
         Emitter, Manager, PhysicalPosition, WebviewWindow, WindowEvent,
     };
 
-    const TRAY_POPOVER_WIDTH: f64 = 604.0;
+    const TRAY_POPOVER_WIDTH: f64 = 700.0;
     const TRAY_POPOVER_DEFAULT_HEIGHT: f64 = 600.0;
     const TRAY_POPOVER_MIN_HEIGHT: f64 = 416.0;
-    const TRAY_POPOVER_MAX_HEIGHT: f64 = 720.0;
+    const TRAY_POPOVER_MAX_HEIGHT: f64 = 1200.0;
     const TRAY_STAGE_TOP_PADDING: f64 = 16.0;
 
     /// The tray's right-click menu, also shown from the centred menu bar strip.
@@ -670,8 +670,8 @@ mod macos_app {
                 (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
                 Some(work),
             );
-            // center = 935.5, left = 935.5 - 302 = 633.5
-            assert_eq!(x, 633.5);
+            // center = 935.5, left = 935.5 - 350 = 585.5
+            assert_eq!(x, 585.5);
             // 24 + 6 - 16 = 14 clamped to work.y = 25.0
             assert_eq!(y, 25.0);
         }
@@ -736,8 +736,8 @@ mod macos_app {
                 (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
                 Some(secondary_work),
             );
-            // max_x = 1440 + 1280 - 604 - 8 = 2108.0
-            assert_eq!(sx, 2108.0);
+            // max_x = 1440 + 1280 - 700 - 8 = 2012.0
+            assert_eq!(sx, 2012.0);
             assert_eq!(sy, 25.0);
 
             // Zero-size rect falls back to click position
@@ -778,8 +778,8 @@ mod macos_app {
                 (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
                 Some(work),
             );
-            // center = 820 + 84 = 904, left = 904 - 302 = 602.0
-            assert_eq!(cx, 602.0);
+            // center = 820 + 84 = 904, left = 904 - 350 = 554.0
+            assert_eq!(cx, 554.0);
             assert_eq!(cy, 25.0);
 
             // Extra-wide item positioned near right edge must stay within screen margin

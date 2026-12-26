@@ -15,11 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api } from "@/api";
-import {
-  TrayBubbleRing,
-  type BubbleLaunchItem,
-  type BubbleLaunchService,
-} from "@/components/TrayBubbleRing";
+import { QuickFan, type FanOwner } from "@/components/QuickFan";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { buildGoogleServiceUrl } from "@/lib/googleServices";
@@ -42,10 +38,10 @@ import {
   TRAY_CARD_WIDTH,
   TRAY_STAGE_SIDE_PADDING,
   TRAY_STAGE_TOP_PADDING,
-  computeSafeZoneRect,
-  computeTrayBubbleLayout,
-  type TrayRect,
-} from "@/lib/trayBubbleLayout";
+  computeFanLayout,
+  computeFanSafeZone,
+  type FanRect,
+} from "@/lib/fanLayout";
 import { cn } from "@/lib/utils";
 import type {
   GoogleAccountView,
@@ -67,46 +63,13 @@ function shortProxyLabel(url: string | null | undefined): string {
   return url.replace(/^[a-z0-9]+:\/\//i, "").replace(/\/+$/, "");
 }
 
-function isInsideRect(x: number, y: number, rect: TrayRect): boolean {
+function isInsideRect(x: number, y: number, rect: FanRect): boolean {
   return (
     x >= rect.x &&
     x <= rect.x + rect.width &&
     y >= rect.y &&
     y <= rect.y + rect.height
   );
-}
-
-function siteToBubbleItem(site: QuickSite, id: string, label: string): BubbleLaunchItem {
-  return {
-    id,
-    service: {
-      key: site.id,
-      label: site.label,
-      url: site.url,
-      supportsAuthUser: site.supportsAuthUser,
-    },
-    icon: site.icon,
-    displayLabel: label,
-  };
-}
-
-/** Bubbles follow the shared quick-site list; the browser preview can pad it to test counts. */
-function buildBubbleItems(sites: QuickSite[], targetCount?: number): BubbleLaunchItem[] {
-  const count = targetCount ?? sites.length;
-  if (sites.length === 0) return [];
-  const items: BubbleLaunchItem[] = [];
-  for (let i = 0; i < count; i++) {
-    const site = sites[i % sites.length];
-    const isExtra = i >= sites.length;
-    items.push(
-      siteToBubbleItem(
-        site,
-        isExtra ? `${site.id}-extra-${i}` : site.id,
-        isExtra ? `${site.label} #${i + 1}` : site.label
-      )
-    );
-  }
-  return items;
 }
 
 interface TrayAccountRowProps {
@@ -161,7 +124,7 @@ function TrayAccountRow({
         aria-expanded={isExpanded}
         aria-pressed={isPinned}
         aria-label={`${accountDisplay}（${acc.email}）快捷网站入口`}
-        title={isPinned ? "已钉住快捷泡泡，点击取消" : "悬停展开外圈快捷网站 · 点击可钉住"}
+        title={isPinned ? "已钉住快捷网站，点击取消" : "悬停展开快捷网站 · 点击可钉住"}
         onMouseEnter={() => onAvatarMouseEnter(acc.id)}
         onMouseLeave={() => onAvatarMouseLeave(acc.id)}
         onPointerDown={() => onAvatarPointerDown(acc.id)}
@@ -250,18 +213,14 @@ export function TrayPopover() {
     DEFAULT_TRAY_BUBBLE_SETTINGS
   );
   const [busyToggle, setBusyToggle] = useState<string | null>(null);
-  const [launchingKey, setLaunchingKey] = useState<string | null>(null);
+  const [launchingSiteId, setLaunchingSiteId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [previewHideAccounts, setPreviewHideAccounts] = useState(false);
-  const [previewSiteCount, setPreviewSiteCount] = useState(12);
   const [previewLastAction, setPreviewLastAction] = useState<string | null>(null);
 
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
   const [pinnedAccountId, setPinnedAccountId] = useState<string | null>(null);
   const [cardHeight, setCardHeight] = useState(440);
-  // Offset of the "Google 账号" section from the card top: the bubble chain starts level with it.
-  const [accountsSectionTop, setAccountsSectionTop] = useState(0);
-  const accountsSectionRef = useRef<HTMLDivElement | null>(null);
   const [bubbleOrigin, setBubbleOrigin] = useState<{ x: number; y: number }>({
     x: TRAY_STAGE_SIDE_PADDING + 34,
     y: TRAY_STAGE_TOP_PADDING + 240,
@@ -279,27 +238,19 @@ export function TrayPopover() {
   const hoveredAvatarIdRef = useRef<string | null>(null);
   const pointerDownAvatarIdRef = useRef<string | null>(null);
   const bubbleHoveredRef = useRef(false);
-  const bubbleDraggingRef = useRef(false);
   const activeAccountIdRef = useRef<string | null>(null);
   activeAccountIdRef.current = activeAccountId;
   const pinnedAccountIdRef = useRef<string | null>(null);
   pinnedAccountIdRef.current = pinnedAccountId;
 
-  const bubbleItems = useMemo(
-    () =>
-      buildBubbleItems(
-        resolveQuickSites(bubbleSettings),
-        isBrowserPreview ? previewSiteCount : undefined
-      ),
-    [bubbleSettings, isBrowserPreview, previewSiteCount]
-  );
+  const sites = useMemo(() => resolveQuickSites(bubbleSettings), [bubbleSettings]);
 
   const layout = useMemo(
-    () => computeTrayBubbleLayout(bubbleItems.length, cardHeight, accountsSectionTop),
-    [accountsSectionTop, bubbleItems.length, cardHeight]
+    () => computeFanLayout(sites, cardHeight, window.screen.availHeight - 8),
+    [cardHeight, sites]
   );
 
-  const safeZoneRect = useMemo(() => computeSafeZoneRect(layout), [layout]);
+  const safeZoneRect = useMemo(() => computeFanSafeZone(layout), [layout]);
   const safeZoneRectRef = useRef(safeZoneRect);
   safeZoneRectRef.current = safeZoneRect;
 
@@ -337,7 +288,6 @@ export function TrayPopover() {
       if (
         pinnedAccountIdRef.current !== null ||
         bubbleHoveredRef.current ||
-        bubbleDraggingRef.current ||
         hoveredAvatarIdRef.current !== null
       ) {
         return;
@@ -483,23 +433,12 @@ export function TrayPopover() {
     [clearCollapseTimer]
   );
 
-  const handleBubbleDragStateChange = useCallback(
-    (dragging: boolean) => {
-      bubbleDraggingRef.current = dragging;
-      if (dragging) {
-        clearCollapseTimer();
-      }
-    },
-    [clearCollapseTimer]
-  );
-
   const handleStagePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (!activeAccountIdRef.current) return;
       if (
         pinnedAccountIdRef.current !== null ||
         bubbleHoveredRef.current ||
-        bubbleDraggingRef.current ||
         hoveredAvatarIdRef.current !== null
       ) {
         clearCollapseTimer();
@@ -520,11 +459,12 @@ export function TrayPopover() {
 
   const handleStagePointerLeave = useCallback(() => {
     hoveredAvatarIdRef.current = null;
+    // A fast flick can leave the window without the fan seeing its own leave event.
+    bubbleHoveredRef.current = false;
     clearSwitchTimer();
     if (
       activeAccountIdRef.current &&
-      pinnedAccountIdRef.current === null &&
-      !bubbleDraggingRef.current
+      pinnedAccountIdRef.current === null
     ) {
       scheduleCollapse();
     }
@@ -597,7 +537,6 @@ export function TrayPopover() {
       clearAllTimers();
       hoveredAvatarIdRef.current = null;
       bubbleHoveredRef.current = false;
-      bubbleDraggingRef.current = false;
       setPinnedAccountId(null);
       setActiveAccountId(null);
       primeBubbleAudio();
@@ -697,7 +636,30 @@ export function TrayPopover() {
     [activeAccountId, visibleAccounts]
   );
 
-  // Measure card height cleanly for U-ring geometry and native window sizing
+  const fanOwner = useMemo<FanOwner | null>(
+    () =>
+      activeAccount && sites.length > 0
+        ? {
+            id: activeAccount.id,
+            name: activeAccount.label || activeAccount.email,
+            target: activeAccount.chrome_profile_dir
+              ? activeAccount.chrome_profile_name || activeAccount.chrome_profile_dir
+              : "默认浏览器",
+            avatarUrl: activeAccount.avatar_data_url ?? null,
+            color: activeAccount.color ?? null,
+          }
+        : null,
+    [activeAccount, sites.length]
+  );
+
+  // WebKit may skip pointerleave on the stage when the pointer jumps out of the window.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.addEventListener("mouseleave", handleStagePointerLeave);
+    return () => root.removeEventListener("mouseleave", handleStagePointerLeave);
+  }, [handleStagePointerLeave]);
+
+  // Measure card height cleanly for fan geometry and native window sizing
   useEffect(() => {
     const el = cardRef.current;
     if (!el) return;
@@ -707,16 +669,10 @@ export function TrayPopover() {
       if (h > 0) {
         setCardHeight((prev) => (Math.abs(h - prev) >= 1 ? h : prev));
       }
-      const section = accountsSectionRef.current;
-      if (section) {
-        const top = Math.round(section.getBoundingClientRect().top - cardBox.top);
-        setAccountsSectionTop((prev) => (Math.abs(top - prev) >= 1 ? Math.max(0, top) : prev));
-      }
     };
     syncHeight();
     const observer = new ResizeObserver(syncHeight);
     observer.observe(el);
-    if (accountsSectionRef.current) observer.observe(accountsSectionRef.current);
     return () => observer.disconnect();
   }, []);
 
@@ -848,11 +804,10 @@ export function TrayPopover() {
 
   const handleOpenGoogleService = async (
     acc: GoogleAccountView,
-    service: BubbleLaunchService
+    service: QuickSite
   ) => {
-    if (launchingKey) return;
-    const key = `${acc.id}:${service.key}`;
-    setLaunchingKey(key);
+    if (launchingSiteId) return;
+    setLaunchingSiteId(service.id);
     setActionError(null);
     const targetUrl = buildGoogleServiceUrl(service, acc.email);
     try {
@@ -876,7 +831,7 @@ export function TrayPopover() {
     } catch (e) {
       setActionError(`打开 ${service.label} 失败：${String(e)}`);
     } finally {
-      setLaunchingKey(null);
+      setLaunchingSiteId(null);
     }
   };
 
@@ -1152,11 +1107,11 @@ export function TrayPopover() {
           </div>
 
           {/* 3. Google Account Quick Shortcuts */}
-          <div ref={accountsSectionRef} className="rounded-xl border border-border bg-card/70 p-2.5">
+          <div className="rounded-xl border border-border bg-card/70 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 <Chrome className="h-3.5 w-3.5 shrink-0 text-primary" />
-                <span className="text-[11.5px] font-semibold text-foreground">
+                <span className="shrink-0 whitespace-nowrap text-[11.5px] font-semibold text-foreground">
                   Google 账号
                 </span>
                 <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-primary">
@@ -1164,7 +1119,7 @@ export function TrayPopover() {
                 </span>
                 {visibleAccounts.length > 0 && (
                   <span className="truncate text-[10px] text-muted-foreground/75">
-                    {pinnedAccountId ? "已钉住泡泡" : "悬停头像弹出泡泡"}
+                    {pinnedAccountId ? "已钉住" : "悬停头像展开"}
                   </span>
                 )}
               </div>
@@ -1292,19 +1247,22 @@ export function TrayPopover() {
         </div>
       </div>
 
-      {/* Outer U-shaped elastic gravity bubble orbit */}
-      <TrayBubbleRing
-        account={activeAccount}
-        items={bubbleItems}
+      <QuickFan
+        owner={fanOwner}
+        sites={sites}
         layout={layout}
         origin={bubbleOrigin}
         settings={bubbleSettings}
-        theme={theme}
-        launchingKey={launchingKey}
-        onOpenService={(account, svc) => void handleOpenGoogleService(account, svc)}
-        onBubbleHoverChange={handleBubbleHoverChange}
-        onDragStateChange={handleBubbleDragStateChange}
-        stageRef={stageRef}
+        launchingSiteId={launchingSiteId}
+        onOpenSite={(site) => {
+          if (activeAccount) void handleOpenGoogleService(activeAccount, site);
+        }}
+        onHubClick={() => {
+          clearAllTimers();
+          setPinnedAccountId(null);
+          setActiveAccountId(null);
+        }}
+        onHoverChange={handleBubbleHoverChange}
       />
     </div>
   );
@@ -1317,7 +1275,7 @@ export function TrayPopover() {
     <div className="flex min-h-full w-screen flex-col items-center justify-center gap-3 overflow-y-auto bg-background px-4 py-5 text-foreground">
       {stageContent}
 
-      {/* Dev-only browser preview controls outside the 604px transparent stage */}
+      {/* Dev-only browser preview controls outside the transparent stage */}
       <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs shadow-soft">
         <span className="font-medium text-muted-foreground">预览调试：</span>
         {(
@@ -1342,23 +1300,6 @@ export function TrayPopover() {
         ))}
 
         <span className="mx-0.5 h-3.5 w-px bg-border" />
-        <span className="text-muted-foreground">站点数：</span>
-        {([12, 18, 24, 30] as const).map((cnt) => (
-          <button
-            key={cnt}
-            type="button"
-            onClick={() => setPreviewSiteCount(cnt)}
-            className={cn(
-              "rounded-md px-2 py-1 font-mono text-xs font-medium cursor-pointer",
-              previewSiteCount === cnt
-                ? "bg-primary/15 text-primary ring-1 ring-primary/35"
-                : "bg-muted text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {cnt}
-          </button>
-        ))}
-
         <button
           type="button"
           onClick={() =>

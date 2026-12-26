@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { GoogleServiceIcon } from "@/components/GoogleServiceIcons";
+import { BRAND_ICONS } from "@/lib/brandIcons";
 import { isBuiltinIconKey, quickSiteFaviconUrl, quickSiteHost } from "@/lib/quickSites";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +19,15 @@ export function QuickSiteIcon({
 
   if (isBuiltinIconKey(site.icon)) {
     return <GoogleServiceIcon service={site.icon} className={className} />;
+  }
+
+  const brand = site.icon ? BRAND_ICONS[site.icon] : undefined;
+  if (brand) {
+    return (
+      <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+        <path d={brand.path} fillRule="evenodd" fill={brand.color ?? "currentColor"} />
+      </svg>
+    );
   }
 
   const src = quickSiteFaviconUrl(site.url);

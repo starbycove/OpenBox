@@ -1,0 +1,291 @@
+import { polar, type FanLayout, type FanSlot } from "./fanLayout.ts";
+import { DEFAULT_BUBBLE_STAGGER_MS, clampBubbleStaggerMs } from "./trayBubbleConfig.ts";
+
+const HOVER_SCALE = 1.6;
+const HOVER_REACH_PX = 24;
+/** Icons start this long after the hub sets off, so they burst from it, not from the row. */
+const LAUNCH_LEAD_MS = 60;
+/** Delays are tuned for this multiplier at the default speed. */
+const BASE_DELAY_SCALE = 0.65;
+
+interface Spring {
+  value: number;
+  velocity: number;
+}
+
+function stepSpring(s: Spring, target: number, stiffness: number, damping: number, dt: number) {
+  // Sub-steps keep stiff springs stable when a frame is late.
+  const h = dt / 3;
+  for (let i = 0; i < 3; i++) {
+    s.velocity += ((target - s.value) * stiffness - s.velocity * damping) * h;
+    s.value += s.velocity * h;
+  }
+}
+
+const atRest = (s: Spring, target: number) =>
+  Math.abs(s.velocity) < 0.01 && Math.abs(target - s.value) < 0.002;
+
+export interface FanBody {
+  slot: FanSlot;
+  /** How far out along the radius, and how far fanned out from straight down. */
+  reach: Spring;
+  spread: Spring;
+  launched: boolean;
+  magnify: number;
+  pushX: number;
+  pushY: number;
+  x: number;
+  y: number;
+  scale: number;
+}
+
+/** Multiplies launch delays; follows the speed slider. */
+export function fanDelayScale(staggerMs: number): number {
+  return (BASE_DELAY_SCALE * clampBubbleStaggerMs(staggerMs)) / DEFAULT_BUBBLE_STAGGER_MS;
+}
+
+/** Time until the last icon has been launched. */
+export function fanLaunchDurationMs(slots: FanSlot[], staggerMs: number): number {
+  const last = slots.reduce((max, s) => Math.max(max, s.delayMs), 0);
+  return Math.round(LAUNCH_LEAD_MS + last * fanDelayScale(staggerMs));
+}
+
+/** Spring simulation of the fan; the component only copies its state to the DOM. */
+export class FanMotion {
+  bodies: FanBody[] = [];
+  hub = { x: 0, y: 0 };
+  /** 0 = hub at the avatar in the account row, 1 = at the fan's center. */
+  travel: Spring = { value: 0, velocity: 0 };
+  plate: Spring = { value: 0, velocity: 0 };
+  hotIndex: number | null = null;
+  open = false;
+
+  private layout: FanLayout | null = null;
+  private origin = { x: 0, y: 0 };
+  private staggerMs = DEFAULT_BUBBLE_STAGGER_MS;
+  private reduced = false;
+  private elapsedMs = 0;
+  private pointer: { x: number; y: number } | null = null;
+  private focusIndex: number | null = null;
+  private onLaunch?: (slot: FanSlot) => void;
+
+  constructor(onLaunch?: (slot: FanSlot) => void) {
+    this.onLaunch = onLaunch;
+  }
+
+  /** Bursts open from the avatar at `origin`. */
+  launch(
+    layout: FanLayout,
+    origin: { x: number; y: number },
+    staggerMs: number,
+    reducedMotion: boolean
+  ): void {
+    this.layout = layout;
+    this.origin = origin;
+    this.staggerMs = staggerMs;
+    this.reduced = reducedMotion;
+    this.elapsedMs = 0;
+    this.open = true;
+    this.hotIndex = null;
+    const start = reducedMotion ? 1 : 0;
+    this.travel = { value: start, velocity: 0 };
+    this.plate = { value: start, velocity: 0 };
+    this.bodies = layout.slots.map((slot) => ({
+      slot,
+      reach: { value: start, velocity: 0 },
+      spread: { value: start, velocity: 0 },
+      launched: reducedMotion,
+      magnify: 1,
+      pushX: 0,
+      pushY: 0,
+      x: 0,
+      y: 0,
+      scale: 0,
+    }));
+    this.place();
+  }
+
+  /** Adopts a changed layout (e.g. the card grew) without replaying the burst. */
+  relayout(layout: FanLayout): void {
+    this.layout = layout;
+    if (layout.slots.length !== this.bodies.length) {
+      this.launch(layout, this.origin, this.staggerMs, true);
+      return;
+    }
+    this.bodies.forEach((b, i) => {
+      b.slot = layout.slots[i];
+    });
+    this.place();
+  }
+
+  close(): void {
+    if (!this.open) return;
+    this.open = false;
+    this.elapsedMs = 0;
+    this.pointer = null;
+    this.focusIndex = null;
+    this.hotIndex = null;
+  }
+
+  reset(): void {
+    this.open = false;
+    this.bodies = [];
+    this.hotIndex = null;
+    this.pointer = null;
+    this.focusIndex = null;
+  }
+
+  setPointer(point: { x: number; y: number } | null): void {
+    this.pointer = point;
+    this.pickHot();
+  }
+
+  setFocus(index: number | null): void {
+    this.focusIndex = index;
+    this.pickHot();
+  }
+
+  /** Advances the simulation; returns false once everything is at rest. */
+  step(rawDtSec: number): boolean {
+    if (!this.layout || this.bodies.length === 0) return false;
+    const dt = Math.min(0.033, Math.max(0.001, rawDtSec));
+    this.elapsedMs += Math.min(0.1, Math.max(0.001, rawDtSec)) * 1000;
+    if (this.reduced) return this.stepReduced(dt);
+
+    const target = this.open ? 1 : 0;
+    const maxRing = this.layout.ringRadii.length - 1;
+    const delayScale = fanDelayScale(this.staggerMs);
+    let moving = false;
+
+    for (const b of this.bodies) {
+      let goal = target;
+      if (this.open) {
+        if (!b.launched) {
+          if (this.elapsedMs < LAUNCH_LEAD_MS + b.slot.delayMs * delayScale) {
+            moving = true;
+            continue;
+          }
+          b.launched = true;
+          this.onLaunch?.(b.slot);
+        }
+      } else if (this.elapsedMs < (maxRing - b.slot.ring) * 30) {
+        // Outer layers fold in first.
+        goal = b.launched ? 1 : 0;
+        moving = true;
+      }
+      const [k, c] = this.open ? [330, 25] : [520, 42];
+      stepSpring(b.reach, goal, k, c, dt);
+      // Fanning out lags behind the reach, which bends each path into a swirl.
+      stepSpring(b.spread, goal, k * 0.55, c * 0.85, dt);
+      if (!atRest(b.reach, target) || !atRest(b.spread, target)) moving = true;
+    }
+
+    const homeReady = this.open || this.elapsedMs > (maxRing + 1) * 30 + 60;
+    const homeGoal = homeReady ? target : 1;
+    stepSpring(this.travel, homeGoal, 420, 32, dt);
+    stepSpring(this.plate, homeGoal, 380, 31, dt);
+    if (!atRest(this.travel, target) || !atRest(this.plate, target)) moving = true;
+
+    if (this.stepHover(dt)) moving = true;
+    this.place();
+    return moving;
+  }
+
+  /** True once a closed fan has fully folded away. */
+  get gone(): boolean {
+    return !this.open && this.travel.value < 0.02 && this.bodies.every((b) => b.reach.value < 0.02);
+  }
+
+  private stepReduced(dt: number): boolean {
+    const target = this.open ? 1 : 0;
+    this.travel.value = target;
+    this.plate.value = target;
+    for (const b of this.bodies) {
+      b.launched = true;
+      b.reach.value = target;
+      b.spread.value = 1;
+    }
+    const moving = this.stepHover(dt);
+    this.place();
+    return moving;
+  }
+
+  private restPoint(b: FanBody): { x: number; y: number } {
+    const p = polar(b.slot.radius, b.slot.angle);
+    const hub = this.layout?.hub ?? this.hub;
+    return { x: hub.x + p.x, y: hub.y + p.y };
+  }
+
+  private pickHot(): void {
+    if (!this.open) {
+      this.hotIndex = null;
+      return;
+    }
+    let best = HOVER_REACH_PX;
+    let hot: number | null = null;
+    if (this.pointer) {
+      for (const b of this.bodies) {
+        if (!b.launched || b.reach.value < 0.8) continue;
+        const rest = this.restPoint(b);
+        const d = Math.hypot(this.pointer.x - rest.x, this.pointer.y - rest.y);
+        if (d < best) {
+          best = d;
+          hot = b.slot.index;
+        }
+      }
+    }
+    this.hotIndex = hot ?? this.focusIndex;
+  }
+
+  /** Dock-style magnification: the hot icon grows and its neighbours make room. */
+  private stepHover(dt: number): boolean {
+    this.pickHot();
+    const hot = this.bodies.find((b) => b.slot.index === this.hotIndex);
+    const center = hot ? this.restPoint(hot) : null;
+    const follow = 1 - Math.exp(-dt * 17);
+    let moving = false;
+    for (const b of this.bodies) {
+      let magnify = 1;
+      let pushX = 0;
+      let pushY = 0;
+      if (center && b === hot) {
+        magnify = HOVER_SCALE;
+      } else if (center && !this.reduced) {
+        const rest = this.restPoint(b);
+        const dx = rest.x - center.x;
+        const dy = rest.y - center.y;
+        const d = Math.max(1, Math.hypot(dx, dy));
+        magnify = 1 + 0.2 * Math.exp(-((d / 44) ** 2));
+        const push = 13 * Math.exp(-((d / 62) ** 2));
+        pushX = (dx / d) * push;
+        pushY = (dy / d) * push;
+      }
+      b.magnify += (magnify - b.magnify) * follow;
+      b.pushX += (pushX - b.pushX) * follow;
+      b.pushY += (pushY - b.pushY) * follow;
+      if (
+        Math.abs(magnify - b.magnify) > 0.004 ||
+        Math.abs(pushX - b.pushX) + Math.abs(pushY - b.pushY) > 0.05
+      ) {
+        moving = true;
+      }
+    }
+    return moving;
+  }
+
+  private place(): void {
+    if (!this.layout) return;
+    const { hub } = this.layout;
+    const t = this.travel.value;
+    this.hub = {
+      x: this.origin.x + (hub.x - this.origin.x) * t,
+      y: this.origin.y + (hub.y - this.origin.y) * t,
+    };
+    for (const b of this.bodies) {
+      const p = polar(b.slot.radius * b.reach.value, 90 + (b.slot.angle - 90) * b.spread.value);
+      b.x = this.hub.x + p.x + b.pushX;
+      b.y = this.hub.y + p.y + b.pushY;
+      b.scale = Math.max(0, Math.min(1.25, b.reach.value * 1.05)) * b.magnify;
+    }
+  }
+}
