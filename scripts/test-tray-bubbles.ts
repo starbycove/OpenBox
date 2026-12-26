@@ -14,6 +14,7 @@ import {
   computeWheelSafeZone,
   polar,
   type WheelLayout,
+  type WheelSlot,
 } from "../src/lib/wheelLayout.ts";
 import { WheelMotion, wheelLaunchDurationMs } from "../src/lib/wheelMotion.ts";
 import {
@@ -167,7 +168,7 @@ test("The wheel launches ring by ring, lands on its slots, sleeps, and folds awa
   const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 602);
   const launched: number[] = [];
   const motion = new WheelMotion((slot) => launched.push(slot.index));
-  motion.launch(layout, { x: 214, y: 420 }, 30, false);
+  motion.launch(layout, { x: 214, y: 420 }, 30, "clockwise", false);
   assert.ok(motion.bodies.every((b) => b.scale === 0));
 
   assert.ok(runToRest(motion) < 2.5);
@@ -184,15 +185,48 @@ test("The wheel launches ring by ring, lands on its slots, sleeps, and folds awa
   assert.equal(motion.gone, true);
 });
 
+test("Clockwise sweeps around like a clock hand; burst sends whole rings straight out", () => {
+  const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 602);
+  const order = (style: "clockwise" | "burst") => {
+    const launched: WheelSlot[] = [];
+    const angles = new Set<number>();
+    const motion = new WheelMotion((slot) => launched.push(slot));
+    motion.launch(layout, layout.hub, 72, style, false);
+    const watched = motion.bodies[1];
+    let moving = true;
+    for (let i = 0; i < 400 && moving; i++) {
+      moving = motion.step(FRAME);
+      if (watched.launched && watched.reach.value > 0.1) {
+        const a = Math.atan2(watched.y - motion.hub.y, watched.x - motion.hub.x);
+        angles.add(Math.round((a * 180) / Math.PI));
+      }
+    }
+    return { launched, turned: angles.size };
+  };
+
+  const clockwise = order("clockwise");
+  const outer = clockwise.launched.filter((s) => s.ring === 3).map((s) => s.angle);
+  assert.deepEqual(outer, [...outer].sort((a, b) => a - b));
+  assert.ok(clockwise.turned > 5, "icons curve on their way out");
+
+  const burst = order("burst");
+  const rings = burst.launched.map((s) => s.ring);
+  assert.deepEqual(rings, [...rings].sort((a, b) => a - b));
+  assert.equal(burst.turned, 1);
+
+  assert.equal(sanitizeTrayBubbleSettings({ wheelStyle: "burst" }).wheelStyle, "burst");
+  assert.equal(sanitizeTrayBubbleSettings({ wheelStyle: "???" as never }).wheelStyle, "clockwise");
+});
+
 test("A closed wheel can reopen and a half-open one can close", () => {
   const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 440);
   const motion = new WheelMotion();
-  motion.launch(layout, { x: 200, y: 300 }, 30, false);
+  motion.launch(layout, { x: 200, y: 300 }, 30, "clockwise", false);
   for (let i = 0; i < 8; i++) motion.step(FRAME);
   motion.close();
   assert.ok(runToRest(motion) < 1.5);
   assert.equal(motion.gone, true);
-  motion.launch(layout, { x: 200, y: 300 }, 30, false);
+  motion.launch(layout, { x: 200, y: 300 }, 30, "clockwise", false);
   runToRest(motion);
   assert.ok(motion.bodies.every((b) => b.reach.value > 0.99));
 });
@@ -200,7 +234,7 @@ test("A closed wheel can reopen and a half-open one can close", () => {
 test("Hovering magnifies one icon and pushes its neighbours aside", () => {
   const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 440);
   const motion = new WheelMotion();
-  motion.launch(layout, { x: 200, y: 300 }, 14, false);
+  motion.launch(layout, { x: 200, y: 300 }, 14, "clockwise", false);
   runToRest(motion);
   const target = layout.slots[20];
   const p = polar(target.radius, target.angle);
@@ -219,12 +253,12 @@ test("Hovering magnifies one icon and pushes its neighbours aside", () => {
 
 test("The speed slider changes the pace, and reduced motion skips the burst", () => {
   const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 440);
-  const at = (ms: number) => wheelLaunchDurationMs(layout.slots, ms);
+  const at = (ms: number) => wheelLaunchDurationMs(layout.slots, ms, "clockwise");
   assert.ok(at(14) < at(30) && at(30) < at(50) && at(50) < at(72));
   assert.ok(at(30) < 520, `default takes ${at(30)}ms`);
 
   const motion = new WheelMotion();
-  motion.launch(layout, { x: 200, y: 300 }, 72, true);
+  motion.launch(layout, { x: 200, y: 300 }, 72, "clockwise", true);
   motion.step(FRAME);
   assert.ok(motion.bodies.every((b) => b.reach.value === 1 && b.scale >= 1));
   motion.close();

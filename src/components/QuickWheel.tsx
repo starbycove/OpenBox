@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { QuickSiteIcon } from "@/components/QuickSiteIcon";
 import { Spinner } from "@/components/ui/spinner";
 import type { WheelLayout } from "@/lib/wheelLayout";
-import { WheelMotion, wheelDelayScale } from "@/lib/wheelMotion";
+import { WheelMotion, wheelDelayMs, wheelDelayScale } from "@/lib/wheelMotion";
 import { playBubbleSound } from "@/lib/trayBubbleAudio";
 import { cn } from "@/lib/utils";
 import type { QuickSite, TrayBubbleSettings } from "@/types";
@@ -168,6 +168,7 @@ export function QuickWheel({
       latest.current.layout,
       latest.current.origin,
       settingsRef.current.bubbleStaggerMs,
+      settingsRef.current.wheelStyle,
       reducedMotion
     );
     paint();
@@ -265,7 +266,7 @@ export function QuickWheel({
           style={{
             left: layout.hub.x + label.dx,
             top: layout.hub.y + label.dy,
-            transitionDelay: labelsVisible ? `${(label.ring * 90 + 200) * delayScale}ms` : "0ms",
+            transitionDelay: labelsVisible ? `${(wheelDelayMs(label, settings.wheelStyle) + 120) * delayScale}ms` : "0ms",
           }}
           className={cn(
             "absolute z-[13] -translate-x-1/2 -translate-y-1/2 whitespace-nowrap bg-popover px-1 text-[11px] transition-[opacity,color] duration-150",

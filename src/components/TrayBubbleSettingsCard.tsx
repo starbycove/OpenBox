@@ -3,7 +3,9 @@ import { listen } from "@tauri-apps/api/event";
 import {
   AlertCircle,
   Check,
+  Expand,
   Play,
+  RotateCw,
   Sparkles,
   Volume2,
   VolumeX,
@@ -32,6 +34,7 @@ import {
   TRAY_BUBBLE_SOUND_PRESETS,
   TRAY_BUBBLE_SPEED_PRESETS,
   TRAY_BUBBLE_STORAGE_KEY,
+  WHEEL_STYLES,
   getSpeedPresetLabel,
   sanitizeTrayBubbleSettings,
 } from "@/lib/trayBubbleConfig";
@@ -39,6 +42,7 @@ import { cn } from "@/lib/utils";
 import type {
   BubbleSoundPreset,
   TrayBubbleSettings,
+  WheelStyle,
 } from "@/types";
 
 const SLIDER_DEBOUNCE_MS = 180;
@@ -209,6 +213,13 @@ export function TrayBubbleSettingsCard() {
     }
   };
 
+  const handleSelectStyle = (wheelStyle: WheelStyle) => {
+    const next = sanitizeTrayBubbleSettings({ ...settings, wheelStyle });
+    setSettings(next);
+    void persistSettings(next);
+    replayPreview();
+  };
+
   const handleSelectSoundPreset = (preset: BubbleSoundPreset) => {
     primeBubbleAudio({ fromUserGesture: true });
     const next = sanitizeTrayBubbleSettings({
@@ -238,7 +249,7 @@ export function TrayBubbleSettingsCard() {
     [previewRunId, settings]
   );
   const launchSummary = `${sites.length} 个约 ${(
-    wheelLaunchDurationMs(layout.slots, settings.bubbleStaggerMs) / 1000
+    wheelLaunchDurationMs(layout.slots, settings.bubbleStaggerMs, settings.wheelStyle) / 1000
   ).toFixed(2)}s 展开`;
   const presetLabel = getSpeedPresetLabel(settings.bubbleStaggerMs);
 
@@ -273,7 +284,7 @@ export function TrayBubbleSettingsCard() {
           </div>
         </div>
         <CardDescription>
-          调节在菜单栏面板悬停 Google 账号头像时，快捷网站圆盘的展开速度与音效
+          调节在菜单栏面板悬停 Google 账号头像时，快捷网站圆盘的展开方式、速度与音效
         </CardDescription>
       </CardHeader>
 
@@ -284,6 +295,45 @@ export function TrayBubbleSettingsCard() {
             <span>{errorText}</span>
           </div>
         )}
+
+        {/* Opening style */}
+        <div className="space-y-3 rounded-lg border border-border bg-muted/35 p-3.5">
+          <div className="text-sm font-medium text-foreground">展开方式</div>
+          <div className="grid grid-cols-2 gap-2">
+            {WHEEL_STYLES.map((style) => {
+              const active = settings.wheelStyle === style.id;
+              return (
+                <button
+                  key={style.id}
+                  type="button"
+                  data-testid={`wheel-style-${style.id}`}
+                  aria-pressed={active}
+                  onClick={() => handleSelectStyle(style.id)}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-lg border p-2.5 text-left transition-all cursor-pointer",
+                    active
+                      ? "border-primary bg-primary/8 ring-1 ring-primary/25 shadow-soft"
+                      : "border-border bg-card hover:border-primary/40 hover:bg-accent/40"
+                  )}
+                >
+                  {style.id === "burst" ? (
+                    <Expand className="h-4 w-4 shrink-0 text-primary" />
+                  ) : (
+                    <RotateCw className="h-4 w-4 shrink-0 text-primary" />
+                  )}
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold text-foreground">
+                      {style.label}
+                    </span>
+                    <span className="block text-[10.5px] text-muted-foreground">
+                      {style.description}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         {/* 1. Speed Presets + Fine Range Slider */}
         <div className="space-y-3 rounded-lg border border-border bg-muted/35 p-3.5">

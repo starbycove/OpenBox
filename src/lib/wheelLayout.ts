@@ -30,8 +30,8 @@ const LABEL_ARC_PX = 62;
 /** Half the width of the longest group name. */
 const LABEL_HALF_PX = 28;
 
-/** Straight up. Angles are in degrees and run clockwise from the right. */
-const TOP = 270;
+/** Straight up, where every ring starts. Angles are in degrees and run clockwise from the right. */
+export const TOP = 270;
 
 export interface WheelRect {
   x: number;
@@ -49,8 +49,6 @@ export interface WheelSlot {
   radius: number;
   angle: number;
   diameter: number;
-  /** Launch delay before the speed setting is applied. */
-  delayMs: number;
   /** Position in the pop melody. */
   note: number;
 }
@@ -59,6 +57,7 @@ export interface WheelLabel {
   groupId: string;
   text: string;
   ring: number;
+  angle: number;
   /** Relative to the hub. */
   dx: number;
   dy: number;
@@ -172,6 +171,7 @@ export function computeWheelLayout(sites: { group: string }[], cardHeight: numbe
         groupId: group.id,
         text: group.label,
         ring,
+        angle,
         dx: Math.max(-maxX, Math.min(maxX, at.x)),
         dy: at.y,
       });
@@ -184,7 +184,6 @@ export function computeWheelLayout(sites: { group: string }[], cardHeight: numbe
           radius,
           angle,
           diameter,
-          delayMs: ring * 90 + (shared ? g * 42 + i * 14 : i * 24),
           note: shared ? ring + 2 + g + (i % 3) : ring * 2 + i,
         });
         angle += step;

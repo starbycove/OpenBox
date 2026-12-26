@@ -1,4 +1,4 @@
-import type { BubbleSoundPreset, TrayBubbleSettings } from "../types.ts";
+import type { BubbleSoundPreset, TrayBubbleSettings, WheelStyle } from "../types.ts";
 import { sanitizeQuickSites } from "./quickSites.ts";
 
 export const TRAY_BUBBLE_SETTINGS_CHANGED_EVENT = "tray-bubble-settings-changed";
@@ -12,6 +12,7 @@ export const DEFAULT_TRAY_BUBBLE_SETTINGS: TrayBubbleSettings = {
   bubbleStaggerMs: DEFAULT_BUBBLE_STAGGER_MS,
   bubbleSoundEnabled: true,
   bubbleSoundPreset: "droplet",
+  wheelStyle: "clockwise",
 };
 
 export interface TrayBubbleSpeedPreset {
@@ -69,6 +70,11 @@ export const TRAY_BUBBLE_SOUND_PRESETS: TrayBubbleSoundPresetOption[] = [
   },
 ];
 
+export const WHEEL_STYLES: { id: WheelStyle; label: string; description: string }[] = [
+  { id: "clockwise", label: "顺时针", description: "像指针扫过一圈，图标依次旋出" },
+  { id: "burst", label: "发散", description: "从圆心笔直向外，一圈接一圈炸开" },
+];
+
 export function clampBubbleStaggerMs(raw: number): number {
   if (!Number.isFinite(raw)) return DEFAULT_BUBBLE_STAGGER_MS;
   return Math.min(
@@ -96,6 +102,7 @@ export function sanitizeTrayBubbleSettings(
     bubbleSoundPreset: isBubbleSoundPreset(raw?.bubbleSoundPreset)
       ? raw.bubbleSoundPreset
       : DEFAULT_TRAY_BUBBLE_SETTINGS.bubbleSoundPreset,
+    wheelStyle: raw?.wheelStyle === "burst" ? "burst" : "clockwise",
   };
   if (Array.isArray(raw?.quickSites)) {
     out.quickSites = sanitizeQuickSites(raw.quickSites);

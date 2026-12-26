@@ -1,11 +1,17 @@
-import { polar, type WheelLayout, type WheelSlot } from "./wheelLayout.ts";
+import { TOP, polar, type WheelLayout, type WheelSlot } from "./wheelLayout.ts";
 import { DEFAULT_BUBBLE_STAGGER_MS, clampBubbleStaggerMs } from "./trayBubbleConfig.ts";
+import type { WheelStyle } from "../types.ts";
 
 const HOVER_SCALE = 1.36;
 /** How far from an icon the pointer still selects it, in icon diameters. */
 const HOVER_REACH = 0.66;
-/** Icons turn by this much on their way out. */
-const SWIRL_DEG = 100;
+/** How far icons turn on their way out. */
+const SWIRL_DEG: Record<WheelStyle, number> = { clockwise: 100, burst: 0 };
+/** Clockwise: time for the sweep to go around once, and the lag of each ring behind it. */
+const SWEEP_MS = 520;
+const SWEEP_RING_LAG_MS = 20;
+/** Burst: time between rings. */
+const BURST_RING_MS = 105;
 /** Icons start this long after the hub sets off, so they burst from it, not from the row. */
 const LAUNCH_LEAD_MS = 60;
 /** Delays are tuned for this multiplier at the default speed. */
@@ -47,9 +53,19 @@ export function wheelDelayScale(staggerMs: number): number {
   return (BASE_DELAY_SCALE * clampBubbleStaggerMs(staggerMs)) / DEFAULT_BUBBLE_STAGGER_MS;
 }
 
+/** When something at this place on the wheel appears, before the speed setting is applied. */
+export function wheelDelayMs(at: { ring: number; angle: number }, style: WheelStyle): number {
+  if (style === "burst") return at.ring * BURST_RING_MS;
+  return ((at.angle - TOP) / 360) * SWEEP_MS + at.ring * SWEEP_RING_LAG_MS;
+}
+
 /** Time until the last icon has been launched. */
-export function wheelLaunchDurationMs(slots: WheelSlot[], staggerMs: number): number {
-  const last = slots.reduce((max, s) => Math.max(max, s.delayMs), 0);
+export function wheelLaunchDurationMs(
+  slots: WheelSlot[],
+  staggerMs: number,
+  style: WheelStyle
+): number {
+  const last = slots.reduce((max, s) => Math.max(max, wheelDelayMs(s, style)), 0);
   return Math.round(LAUNCH_LEAD_MS + last * wheelDelayScale(staggerMs));
 }
 
@@ -66,6 +82,7 @@ export class WheelMotion {
   private layout: WheelLayout | null = null;
   private origin = { x: 0, y: 0 };
   private staggerMs = DEFAULT_BUBBLE_STAGGER_MS;
+  private style: WheelStyle = "clockwise";
   private reduced = false;
   private elapsedMs = 0;
   private pointer: { x: number; y: number } | null = null;
@@ -81,11 +98,13 @@ export class WheelMotion {
     layout: WheelLayout,
     origin: { x: number; y: number },
     staggerMs: number,
+    style: WheelStyle,
     reducedMotion: boolean
   ): void {
     this.layout = layout;
     this.origin = origin;
     this.staggerMs = staggerMs;
+    this.style = style;
     this.reduced = reducedMotion;
     this.elapsedMs = 0;
     this.open = true;
@@ -112,7 +131,7 @@ export class WheelMotion {
   relayout(layout: WheelLayout): void {
     this.layout = layout;
     if (layout.slots.length !== this.bodies.length) {
-      this.launch(layout, this.origin, this.staggerMs, true);
+      this.launch(layout, this.origin, this.staggerMs, this.style, true);
       return;
     }
     this.bodies.forEach((b, i) => {
@@ -164,7 +183,7 @@ export class WheelMotion {
       let goal = target;
       if (this.open) {
         if (!b.launched) {
-          if (this.elapsedMs < LAUNCH_LEAD_MS + b.slot.delayMs * delayScale) {
+          if (this.elapsedMs < LAUNCH_LEAD_MS + wheelDelayMs(b.slot, this.style) * delayScale) {
             moving = true;
             continue;
           }
@@ -285,7 +304,7 @@ export class WheelMotion {
       y: this.origin.y + (hub.y - this.origin.y) * t,
     };
     for (const b of this.bodies) {
-      const p = polar(b.slot.radius * b.reach.value, b.slot.angle - SWIRL_DEG * (1 - b.spread.value));
+      const p = polar(b.slot.radius * b.reach.value, b.slot.angle - SWIRL_DEG[this.style] * (1 - b.spread.value));
       b.x = this.hub.x + p.x + b.pushX;
       b.y = this.hub.y + p.y + b.pushY;
       b.scale = Math.max(0, Math.min(1.25, b.reach.value * 1.05)) * b.magnify;

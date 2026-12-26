@@ -37,6 +37,28 @@ where
     })
 }
 
+/// How the quick-site wheel opens.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WheelStyle {
+    /// Icons sweep in one after another, like a clock hand.
+    #[default]
+    Clockwise,
+    /// Whole rings shoot straight out from the center.
+    Burst,
+}
+
+fn deserialize_wheel_style<'de, D>(deserializer: D) -> Result<WheelStyle, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let opt = Option::<String>::deserialize(deserializer)?;
+    Ok(match opt.as_deref() {
+        Some("burst") => WheelStyle::Burst,
+        _ => WheelStyle::Clockwise,
+    })
+}
+
 /// Persistent preferences for the tray quick-launch bubble ring.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +73,8 @@ pub struct TrayBubbleSettings {
         alias = "bubble_sound_preset"
     )]
     pub bubble_sound_preset: BubbleSoundPreset,
+    #[serde(default, deserialize_with = "deserialize_wheel_style")]
+    pub wheel_style: WheelStyle,
     /// Shared quick-launch site list (accounts page icon bar + tray bubbles).
     /// `None` means "use the built-in defaults".
     #[serde(default, alias = "quick_sites", skip_serializing_if = "Option::is_none")]
@@ -91,6 +115,7 @@ impl Default for TrayBubbleSettings {
             bubble_stagger_ms: DEFAULT_BUBBLE_STAGGER_MS,
             bubble_sound_enabled: true,
             bubble_sound_preset: BubbleSoundPreset::Droplet,
+            wheel_style: WheelStyle::Clockwise,
             quick_sites: None,
         }
     }
@@ -544,6 +569,7 @@ mod tests {
             bubble_stagger_ms: 2,
             bubble_sound_enabled: false,
             bubble_sound_preset: BubbleSoundPreset::Marimba,
+            wheel_style: WheelStyle::Burst,
             quick_sites: None,
         });
         assert_eq!(low.bubble_stagger_ms, MIN_BUBBLE_STAGGER_MS);
@@ -554,6 +580,7 @@ mod tests {
             bubble_stagger_ms: 240,
             bubble_sound_enabled: true,
             bubble_sound_preset: BubbleSoundPreset::Droplet,
+            wheel_style: WheelStyle::Clockwise,
             quick_sites: None,
         });
         assert_eq!(high.bubble_stagger_ms, MAX_BUBBLE_STAGGER_MS);
@@ -609,6 +636,7 @@ mod tests {
             bubble_stagger_ms: 50,
             bubble_sound_enabled: false,
             bubble_sound_preset: BubbleSoundPreset::Marimba,
+            wheel_style: WheelStyle::Burst,
             quick_sites: Some(vec![QuickSite {
                 id: "gmail".into(),
                 label: "Gmail".into(),
