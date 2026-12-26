@@ -1,9 +1,8 @@
 name: Release OpenBox
 
+# Releases are built and uploaded from a Mac. Run this by hand on a v* tag to build
+# one in the cloud instead.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
 
 permissions:
