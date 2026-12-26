@@ -9,7 +9,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { api } from "@/api";
-import { QuickFan, type FanOwner } from "@/components/QuickFan";
+import { QuickWheel, type WheelOwner } from "@/components/QuickWheel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,8 +20,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import { PLATE_BACK, computeFanLayout } from "@/lib/fanLayout";
-import { fanLaunchDurationMs } from "@/lib/fanMotion";
+import { computeWheelLayout } from "@/lib/wheelLayout";
+import { wheelLaunchDurationMs } from "@/lib/wheelMotion";
 import { resolveQuickSites } from "@/lib/quickSites";
 import { playBubbleSound, primeBubbleAudio } from "@/lib/trayBubbleAudio";
 import {
@@ -88,7 +88,7 @@ export function TrayBubbleSettingsCard() {
       } catch (e) {
         if (seq === saveSeqRef.current) {
           setSaveState("idle");
-          setErrorText(`保存快捷扇形配置失败: ${String(e)}`);
+          setErrorText(`保存快捷圆盘配置失败: ${String(e)}`);
         }
       }
     },
@@ -221,8 +221,8 @@ export function TrayBubbleSettingsCard() {
   };
 
   const sites = useMemo(() => resolveQuickSites(settings), [settings]);
-  const layout = useMemo(() => computeFanLayout(sites, 0), [sites]);
-  const previewOwner = useMemo<FanOwner>(
+  const layout = useMemo(() => computeWheelLayout(sites, 600), [sites]);
+  const previewOwner = useMemo<WheelOwner>(
     () => ({
       id: `preview-${previewRunId}`,
       name: "A",
@@ -238,7 +238,7 @@ export function TrayBubbleSettingsCard() {
     [previewRunId, settings]
   );
   const launchSummary = `${sites.length} 个约 ${(
-    fanLaunchDurationMs(layout.slots, settings.bubbleStaggerMs) / 1000
+    wheelLaunchDurationMs(layout.slots, settings.bubbleStaggerMs) / 1000
   ).toFixed(2)}s 展开`;
   const presetLabel = getSpeedPresetLabel(settings.bubbleStaggerMs);
 
@@ -248,7 +248,7 @@ export function TrayBubbleSettingsCard() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-primary" />
-            <CardTitle>菜单栏快捷扇形</CardTitle>
+            <CardTitle>菜单栏快捷圆盘</CardTitle>
             <Badge
               variant="secondary"
               data-testid="bubble-speed-summary-badge"
@@ -273,7 +273,7 @@ export function TrayBubbleSettingsCard() {
           </div>
         </div>
         <CardDescription>
-          调节在菜单栏面板悬停 Google 账号头像时，快捷网站扇形的展开速度与音效
+          调节在菜单栏面板悬停 Google 账号头像时，快捷网站圆盘的展开速度与音效
         </CardDescription>
       </CardHeader>
 
@@ -290,7 +290,7 @@ export function TrayBubbleSettingsCard() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                <span>扇形展开速度</span>
+                <span>圆盘展开速度</span>
                 <Badge variant="outline" className="text-[10.5px]">
                   {presetLabel} · {settings.bubbleStaggerMs}ms
                 </Badge>
@@ -348,7 +348,7 @@ export function TrayBubbleSettingsCard() {
               <input
                 type="range"
                 data-testid="bubble-speed-slider"
-                aria-label="扇形展开速度"
+                aria-label="圆盘展开速度"
                 min={MIN_BUBBLE_STAGGER_MS}
                 max={MAX_BUBBLE_STAGGER_MS}
                 step={1}
@@ -393,7 +393,7 @@ export function TrayBubbleSettingsCard() {
                 role="switch"
                 data-testid="settings-bubble-sound-switch"
                 aria-checked={settings.bubbleSoundEnabled}
-                aria-label="开启或静音快捷扇形音效"
+                aria-label="开启或静音快捷圆盘音效"
                 disabled={!loaded}
                 onClick={handleToggleSound}
                 className={cn(
@@ -479,8 +479,8 @@ export function TrayBubbleSettingsCard() {
             data-testid="bubble-mini-preview-stage"
             className="relative mx-auto max-w-full overflow-hidden"
             style={{
-              width: (layout.plateRadius + PLATE_BACK + PREVIEW_MARGIN * 2) * PREVIEW_SCALE,
-              height: (layout.plateRadius + PREVIEW_MARGIN * 2) * 2 * PREVIEW_SCALE,
+              width: (layout.plateRadius + PREVIEW_MARGIN) * 2 * PREVIEW_SCALE,
+              height: ((layout.plateRadius + PREVIEW_MARGIN) * 2 + 18) * PREVIEW_SCALE,
             }}
           >
             <div
@@ -493,7 +493,7 @@ export function TrayBubbleSettingsCard() {
                 transform: `scale(${PREVIEW_SCALE})`,
               }}
             >
-              <QuickFan
+              <QuickWheel
                 owner={previewOwner}
                 sites={sites}
                 layout={layout}

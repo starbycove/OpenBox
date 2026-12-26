@@ -15,7 +15,7 @@ export const QUICK_SITE_ICON_KEYS: string[] = [
 export interface QuickSiteGroup {
   id: string;
   label: string;
-  /** Fan layer, counted from the center. Groups on the same layer share one arc. */
+  /** Ring of the quick-site wheel, counted from the center. Groups may share a ring. */
   layer: number;
 }
 

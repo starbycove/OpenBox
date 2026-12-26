@@ -201,7 +201,7 @@ export function QuickSitesEditor({
           <div>
             <CardTitle className="text-base">管理快捷网站</CardTitle>
             <CardDescription>
-              所有账号共用这份列表，菜单栏面板的扇形也按这些分组和顺序展开
+              所有账号共用这份列表，菜单栏面板的圆盘也按这些分组和顺序展开
             </CardDescription>
           </div>
           <button

@@ -31,10 +31,10 @@ mod macos_app {
         Emitter, Manager, PhysicalPosition, WebviewWindow, WindowEvent,
     };
 
-    const TRAY_POPOVER_WIDTH: f64 = 764.0;
-    /// The card is off-center in its window: the space on its left is for the fan.
-    /// TRAY_STAGE_LEFT_PADDING + half the card width in src/lib/fanLayout.ts.
-    const TRAY_CARD_CENTER_X: f64 = 554.0;
+    const TRAY_POPOVER_WIDTH: f64 = 1024.0;
+    /// The card is off-center in its window: the space on its left is for the wheel.
+    /// TRAY_STAGE_LEFT_PADDING + half the card width in src/lib/wheelLayout.ts.
+    const TRAY_CARD_CENTER_X: f64 = 814.0;
     const TRAY_POPOVER_DEFAULT_HEIGHT: f64 = 600.0;
     const TRAY_POPOVER_MIN_HEIGHT: f64 = 416.0;
     const TRAY_POPOVER_MAX_HEIGHT: f64 = 900.0;
@@ -629,8 +629,8 @@ mod macos_app {
                 (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
                 Some(work),
             );
-            // center = 935.5, left = 935.5 - 554 = 381.5
-            assert_eq!(x, 381.5);
+            // center = 935.5, left = 935.5 - 814 = 121.5
+            assert_eq!(x, 121.5);
             // 24 + 6 - 16 = 14 clamped to work.y = 25.0
             assert_eq!(y, 25.0);
         }
@@ -695,8 +695,8 @@ mod macos_app {
                 (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
                 Some(secondary_work),
             );
-            // max_x = 1440 + 1280 - 764 - 8 = 1948.0
-            assert_eq!(sx, 1948.0);
+            // max_x = 1440 + 1280 - 1024 - 8 = 1688.0
+            assert_eq!(sx, 1688.0);
             assert_eq!(sy, 25.0);
 
             // Zero-size rect falls back to click position
@@ -707,12 +707,12 @@ mod macos_app {
                 height: 0.0,
             };
             let (fx, fy) = compute_tray_popover_position(
-                (2100.0, 18.0),
+                (2300.0, 18.0),
                 zero_rect,
                 (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
                 Some(secondary_work),
             );
-            assert_eq!(fx, 2100.0 - TRAY_CARD_CENTER_X);
+            assert_eq!(fx, 2300.0 - TRAY_CARD_CENTER_X);
             assert_eq!(fy, 25.0);
         }
 
@@ -737,8 +737,8 @@ mod macos_app {
                 (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
                 Some(work),
             );
-            // center = 820 + 84 = 904, left = 904 - 554 = 350.0
-            assert_eq!(cx, 350.0);
+            // center = 820 + 84 = 904, left = 904 - 814 = 90.0
+            assert_eq!(cx, 90.0);
             assert_eq!(cy, 25.0);
 
             // Extra-wide item positioned near right edge must stay within screen margin

@@ -9,14 +9,13 @@ import {
   sanitizeTrayBubbleSettings,
 } from "../src/lib/trayBubbleConfig.ts";
 import {
-  PLATE_BACK,
   TRAY_STAGE_WIDTH,
-  computeFanLayout,
-  computeFanSafeZone,
+  computeWheelLayout,
+  computeWheelSafeZone,
   polar,
-  type FanLayout,
-} from "../src/lib/fanLayout.ts";
-import { FanMotion, fanLaunchDurationMs } from "../src/lib/fanMotion.ts";
+  type WheelLayout,
+} from "../src/lib/wheelLayout.ts";
+import { WheelMotion, wheelLaunchDurationMs } from "../src/lib/wheelMotion.ts";
 import {
   DEFAULT_QUICK_SITES,
   MAX_QUICK_SITES,
@@ -29,21 +28,38 @@ import { GOOGLE_BUILTIN_SERVICES, buildGoogleServiceUrl } from "../src/lib/googl
 
 const FRAME = 1 / 60;
 
-function runToRest(motion: FanMotion, maxSec = 6): number {
+function runToRest(motion: WheelMotion, maxSec = 6): number {
   let t = 0;
   while (motion.step(FRAME) && t < maxSec) t += FRAME;
   return t;
 }
 
-function assertNoOverlap(layout: FanLayout) {
-  const pts = layout.slots.map((s) => ({ ...polar(s.radius, s.angle), r: s.diameter / 2, s }));
+function assertNoOverlap(layout: WheelLayout) {
+  const pts = layout.slots.map((s) => ({ ...polar(s.radius, s.angle), r: s.diameter / 2 }));
   for (let i = 0; i < pts.length; i++) {
-    assert.ok(pts[i].x + pts[i].r < PLATE_BACK, `slot ${i} sticks out towards the card`);
     assert.ok(Math.hypot(pts[i].x, pts[i].y) + pts[i].r <= layout.plateRadius, `slot ${i} outside`);
+    assert.ok(
+      Math.hypot(pts[i].x, pts[i].y) - pts[i].r > layout.hubDiameter / 2,
+      `slot ${i} covers the hub`
+    );
     for (let j = i + 1; j < pts.length; j++) {
       const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
       assert.ok(d > pts[i].r + pts[j].r, `slots ${i} and ${j} overlap (${d.toFixed(1)})`);
     }
+  }
+}
+
+/** Names are about 11px per CJK character and 6.5px per Latin one, 16px tall. */
+function assertLabelsReadable(layout: WheelLayout) {
+  for (const label of layout.labels) {
+    const half = [...label.text].reduce((w, c) => w + (c.charCodeAt(0) > 255 ? 11 : 6.5), 0) / 2;
+    for (const slot of layout.slots) {
+      const p = polar(slot.radius, slot.angle);
+      const dx = Math.max(0, Math.abs(p.x - label.dx) - half);
+      const dy = Math.max(0, Math.abs(p.y - label.dy) - 7);
+      assert.ok(Math.hypot(dx, dy) >= slot.diameter / 2, `${label.text} touches slot ${slot.index}`);
+    }
+    assert.ok(Math.hypot(Math.abs(label.dx) + half, label.dy) <= layout.plateRadius, `${label.text} sticks out`);
   }
 }
 
@@ -97,66 +113,66 @@ test("Lists saved before groups existed keep every site and get groups by addres
   );
 });
 
-test("The preset fan has four layers, nothing overlaps, and it fits the window", () => {
-  for (const cardHeight of [320, 440, 602]) {
-    const layout = computeFanLayout(DEFAULT_QUICK_SITES, cardHeight);
-    assert.equal(layout.ringRadii.length, 4);
+test("The preset wheel has four rings, nothing overlaps, and it fits the window", () => {
+  for (const cardHeight of [422, 482, 542, 602, 660]) {
+    const layout = computeWheelLayout(DEFAULT_QUICK_SITES, cardHeight);
     assert.deepEqual(
       [0, 1, 2, 3].map((r) => layout.slots.filter((s) => s.ring === r).length),
       [7, 2, 3, 26]
     );
     assertNoOverlap(layout);
+    assertLabelsReadable(layout);
     assert.ok(layout.hub.x - layout.plateRadius >= 8);
-    assert.ok(layout.hub.x + PLATE_BACK < layout.cardRect.x);
+    assert.ok(layout.hub.x + layout.plateRadius < layout.cardRect.x);
     assert.ok(layout.hub.y - layout.plateRadius >= 0);
-    assert.ok(layout.hub.y + layout.plateRadius <= layout.stageHeight);
-    // Groups on the shared arc read top to bottom.
-    const outer = layout.slots.filter((s) => s.ring === 3);
-    for (let i = 1; i < outer.length; i++) assert.ok(outer[i].angle < outer[i - 1].angle);
+    assert.ok(layout.hub.y + layout.plateRadius < layout.stageHeight);
+    // Every ring reads clockwise from its name at the top.
+    for (const ring of [0, 1, 2, 3]) {
+      const angles = layout.slots.filter((s) => s.ring === ring).map((s) => s.angle);
+      for (let i = 1; i < angles.length; i++) assert.ok(angles[i] > angles[i - 1]);
+      assert.ok(angles[0] > 270 && angles[angles.length - 1] < 630);
+    }
   }
 });
 
-test("Odd custom lists still produce a usable fan", () => {
+test("The wheel is exactly as tall as the card, with icons much larger than before", () => {
+  const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 602);
+  assert.equal(layout.plateRadius * 2, 602);
+  assert.equal(layout.hub.y - layout.plateRadius, layout.cardRect.y);
+  assert.ok(layout.slots.every((s) => s.diameter >= 40));
+  assert.ok(layout.stageHeight < 720, "fits the smallest MacBook screens");
+});
+
+test("Odd custom lists still produce a usable wheel", () => {
   const many = (group: string, n: number) => Array.from({ length: n }, () => ({ group }));
   for (const sites of [
     [],
     many("google", 1),
     many("google", MAX_QUICK_SITES),
+    many(OTHER_GROUP_ID, 1),
     many(OTHER_GROUP_ID, MAX_QUICK_SITES),
     [...many("google", 20), ...many("ai", 20)],
+    [...many("google", 10), ...many("social", 10), ...many("ai", 10), ...many("game_cn", 10)],
+    [...many("google", 9), ...many("social", 1), ...many("ai", 2)],
   ]) {
-    const layout = computeFanLayout(sites, 440);
+    const layout = computeWheelLayout(sites, 440);
     assert.equal(layout.slots.length, sites.length);
     assertNoOverlap(layout);
-    assert.ok(layout.hub.x - layout.plateRadius >= 8);
-    const zone = computeFanSafeZone(layout);
-    assert.ok(zone.width > 0 && zone.x + zone.width <= TRAY_STAGE_WIDTH);
+    const zone = computeWheelSafeZone(layout);
+    assert.ok(zone.x >= 0 && zone.x + zone.width <= TRAY_STAGE_WIDTH);
   }
 });
 
-test("The hub follows the hovered avatar without leaving the window", () => {
-  const small = DEFAULT_QUICK_SITES.filter((s) => s.group === "google");
-  const at = (y: number) => computeFanLayout(small, 602, y);
-  assert.equal(at(380).hub.y, 380);
-  for (const y of [0, 380, 9999]) {
-    const layout = at(y);
-    assert.ok(layout.hub.y - layout.plateRadius >= 0);
-    assert.ok(layout.hub.y + layout.plateRadius <= layout.stageHeight);
-  }
-  // The full fan fits the smallest MacBook screens.
-  assert.ok(computeFanLayout(DEFAULT_QUICK_SITES, 602).stageHeight < 720);
-});
-
-test("The fan launches layer by layer, lands on its slots, sleeps, and folds away", () => {
-  const layout = computeFanLayout(DEFAULT_QUICK_SITES, 602);
+test("The wheel launches ring by ring, lands on its slots, sleeps, and folds away", () => {
+  const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 602);
   const launched: number[] = [];
-  const motion = new FanMotion((slot) => launched.push(slot.index));
+  const motion = new WheelMotion((slot) => launched.push(slot.index));
   motion.launch(layout, { x: 214, y: 420 }, 30, false);
   assert.ok(motion.bodies.every((b) => b.scale === 0));
 
   assert.ok(runToRest(motion) < 2.5);
   assert.equal(launched.length, 38);
-  assert.equal(launched[0], 3); // the middle of the innermost layer
+  assert.equal(launched[0], 0); // Gmail
   for (const b of motion.bodies) {
     const p = polar(b.slot.radius, b.slot.angle);
     assert.ok(Math.hypot(b.x - layout.hub.x - p.x, b.y - layout.hub.y - p.y) < 1);
@@ -168,9 +184,9 @@ test("The fan launches layer by layer, lands on its slots, sleeps, and folds awa
   assert.equal(motion.gone, true);
 });
 
-test("A closed fan can reopen and a half-open one can close", () => {
-  const layout = computeFanLayout(DEFAULT_QUICK_SITES, 440);
-  const motion = new FanMotion();
+test("A closed wheel can reopen and a half-open one can close", () => {
+  const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 440);
+  const motion = new WheelMotion();
   motion.launch(layout, { x: 200, y: 300 }, 30, false);
   for (let i = 0; i < 8; i++) motion.step(FRAME);
   motion.close();
@@ -182,8 +198,8 @@ test("A closed fan can reopen and a half-open one can close", () => {
 });
 
 test("Hovering magnifies one icon and pushes its neighbours aside", () => {
-  const layout = computeFanLayout(DEFAULT_QUICK_SITES, 440);
-  const motion = new FanMotion();
+  const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 440);
+  const motion = new WheelMotion();
   motion.launch(layout, { x: 200, y: 300 }, 14, false);
   runToRest(motion);
   const target = layout.slots[20];
@@ -191,9 +207,10 @@ test("Hovering magnifies one icon and pushes its neighbours aside", () => {
   motion.setPointer({ x: layout.hub.x + p.x, y: layout.hub.y + p.y });
   runToRest(motion);
   assert.equal(motion.hotIndex, 20);
-  assert.ok(motion.bodies[20].magnify > 1.55);
+  assert.ok(motion.bodies[20].magnify > 1.34);
   const gap = Math.hypot(motion.bodies[21].x - motion.bodies[20].x, motion.bodies[21].y - motion.bodies[20].y);
-  assert.ok(gap > 36, `neighbour stayed at ${gap.toFixed(1)}`);
+  const touching = (layout.slots[20].diameter * motion.bodies[20].magnify + layout.slots[21].diameter * motion.bodies[21].magnify) / 2;
+  assert.ok(gap > touching, `neighbour at ${gap.toFixed(1)} is covered (${touching.toFixed(1)})`);
   motion.setPointer(null);
   runToRest(motion);
   assert.equal(motion.hotIndex, null);
@@ -201,12 +218,12 @@ test("Hovering magnifies one icon and pushes its neighbours aside", () => {
 });
 
 test("The speed slider changes the pace, and reduced motion skips the burst", () => {
-  const layout = computeFanLayout(DEFAULT_QUICK_SITES, 440);
-  const at = (ms: number) => fanLaunchDurationMs(layout.slots, ms);
+  const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 440);
+  const at = (ms: number) => wheelLaunchDurationMs(layout.slots, ms);
   assert.ok(at(14) < at(30) && at(30) < at(50) && at(50) < at(72));
   assert.ok(at(30) < 520, `default takes ${at(30)}ms`);
 
-  const motion = new FanMotion();
+  const motion = new WheelMotion();
   motion.launch(layout, { x: 200, y: 300 }, 72, true);
   motion.step(FRAME);
   assert.ok(motion.bodies.every((b) => b.reach.value === 1 && b.scale >= 1));

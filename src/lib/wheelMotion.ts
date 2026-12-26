@@ -1,8 +1,11 @@
-import { FAN_DIRECTION, polar, type FanLayout, type FanSlot } from "./fanLayout.ts";
+import { polar, type WheelLayout, type WheelSlot } from "./wheelLayout.ts";
 import { DEFAULT_BUBBLE_STAGGER_MS, clampBubbleStaggerMs } from "./trayBubbleConfig.ts";
 
-const HOVER_SCALE = 1.6;
-const HOVER_REACH_PX = 24;
+const HOVER_SCALE = 1.36;
+/** How far from an icon the pointer still selects it, in icon diameters. */
+const HOVER_REACH = 0.66;
+/** Icons turn by this much on their way out. */
+const SWIRL_DEG = 100;
 /** Icons start this long after the hub sets off, so they burst from it, not from the row. */
 const LAUNCH_LEAD_MS = 60;
 /** Delays are tuned for this multiplier at the default speed. */
@@ -25,9 +28,9 @@ function stepSpring(s: Spring, target: number, stiffness: number, damping: numbe
 const atRest = (s: Spring, target: number) =>
   Math.abs(s.velocity) < 0.01 && Math.abs(target - s.value) < 0.002;
 
-export interface FanBody {
-  slot: FanSlot;
-  /** How far out along the radius, and how far fanned out from the middle. */
+export interface WheelBody {
+  slot: WheelSlot;
+  /** How far out along the radius, and how far turned into place. */
   reach: Spring;
   spread: Spring;
   launched: boolean;
@@ -40,42 +43,42 @@ export interface FanBody {
 }
 
 /** Multiplies launch delays; follows the speed slider. */
-export function fanDelayScale(staggerMs: number): number {
+export function wheelDelayScale(staggerMs: number): number {
   return (BASE_DELAY_SCALE * clampBubbleStaggerMs(staggerMs)) / DEFAULT_BUBBLE_STAGGER_MS;
 }
 
 /** Time until the last icon has been launched. */
-export function fanLaunchDurationMs(slots: FanSlot[], staggerMs: number): number {
+export function wheelLaunchDurationMs(slots: WheelSlot[], staggerMs: number): number {
   const last = slots.reduce((max, s) => Math.max(max, s.delayMs), 0);
-  return Math.round(LAUNCH_LEAD_MS + last * fanDelayScale(staggerMs));
+  return Math.round(LAUNCH_LEAD_MS + last * wheelDelayScale(staggerMs));
 }
 
-/** Spring simulation of the fan; the component only copies its state to the DOM. */
-export class FanMotion {
-  bodies: FanBody[] = [];
+/** Spring simulation of the wheel; the component only copies its state to the DOM. */
+export class WheelMotion {
+  bodies: WheelBody[] = [];
   hub = { x: 0, y: 0 };
-  /** 0 = hub at the avatar in the account row, 1 = at the fan's center. */
+  /** 0 = hub at the avatar in the account row, 1 = at the wheel's center. */
   travel: Spring = { value: 0, velocity: 0 };
   plate: Spring = { value: 0, velocity: 0 };
   hotIndex: number | null = null;
   open = false;
 
-  private layout: FanLayout | null = null;
+  private layout: WheelLayout | null = null;
   private origin = { x: 0, y: 0 };
   private staggerMs = DEFAULT_BUBBLE_STAGGER_MS;
   private reduced = false;
   private elapsedMs = 0;
   private pointer: { x: number; y: number } | null = null;
   private focusIndex: number | null = null;
-  private onLaunch?: (slot: FanSlot) => void;
+  private onLaunch?: (slot: WheelSlot) => void;
 
-  constructor(onLaunch?: (slot: FanSlot) => void) {
+  constructor(onLaunch?: (slot: WheelSlot) => void) {
     this.onLaunch = onLaunch;
   }
 
   /** Bursts open from the avatar at `origin`. */
   launch(
-    layout: FanLayout,
+    layout: WheelLayout,
     origin: { x: number; y: number },
     staggerMs: number,
     reducedMotion: boolean
@@ -106,7 +109,7 @@ export class FanMotion {
   }
 
   /** Adopts a changed layout (e.g. the card grew) without replaying the burst. */
-  relayout(layout: FanLayout): void {
+  relayout(layout: WheelLayout): void {
     this.layout = layout;
     if (layout.slots.length !== this.bodies.length) {
       this.launch(layout, this.origin, this.staggerMs, true);
@@ -154,7 +157,7 @@ export class FanMotion {
 
     const target = this.open ? 1 : 0;
     const maxRing = this.layout.ringRadii.length - 1;
-    const delayScale = fanDelayScale(this.staggerMs);
+    const delayScale = wheelDelayScale(this.staggerMs);
     let moving = false;
 
     for (const b of this.bodies) {
@@ -175,7 +178,7 @@ export class FanMotion {
       }
       const [k, c] = this.open ? [330, 25] : [520, 42];
       stepSpring(b.reach, goal, k, c, dt);
-      // Fanning out lags behind the reach, which bends each path into a swirl.
+      // The turn lags behind the reach, which bends each path into a swirl.
       stepSpring(b.spread, goal, k * 0.55, c * 0.85, dt);
       if (!atRest(b.reach, target) || !atRest(b.spread, target)) moving = true;
     }
@@ -191,7 +194,7 @@ export class FanMotion {
     return moving;
   }
 
-  /** True once a closed fan has fully folded away. */
+  /** True once a closed wheel has fully folded away. */
   get gone(): boolean {
     return !this.open && this.travel.value < 0.02 && this.bodies.every((b) => b.reach.value < 0.02);
   }
@@ -210,7 +213,7 @@ export class FanMotion {
     return moving;
   }
 
-  private restPoint(b: FanBody): { x: number; y: number } {
+  private restPoint(b: WheelBody): { x: number; y: number } {
     const p = polar(b.slot.radius, b.slot.angle);
     const hub = this.layout?.hub ?? this.hub;
     return { x: hub.x + p.x, y: hub.y + p.y };
@@ -221,14 +224,14 @@ export class FanMotion {
       this.hotIndex = null;
       return;
     }
-    let best = HOVER_REACH_PX;
+    let best = Number.POSITIVE_INFINITY;
     let hot: number | null = null;
     if (this.pointer) {
       for (const b of this.bodies) {
         if (!b.launched || b.reach.value < 0.8) continue;
         const rest = this.restPoint(b);
         const d = Math.hypot(this.pointer.x - rest.x, this.pointer.y - rest.y);
-        if (d < best) {
+        if (d < best && d < b.slot.diameter * HOVER_REACH) {
           best = d;
           hot = b.slot.index;
         }
@@ -255,7 +258,7 @@ export class FanMotion {
         const dx = rest.x - center.x;
         const dy = rest.y - center.y;
         const d = Math.max(1, Math.hypot(dx, dy));
-        magnify = 1 + 0.2 * Math.exp(-((d / 44) ** 2));
+        magnify = 1 + 0.08 * Math.exp(-((d / 60) ** 2));
         const push = 13 * Math.exp(-((d / 62) ** 2));
         pushX = (dx / d) * push;
         pushY = (dy / d) * push;
@@ -282,7 +285,7 @@ export class FanMotion {
       y: this.origin.y + (hub.y - this.origin.y) * t,
     };
     for (const b of this.bodies) {
-      const p = polar(b.slot.radius * b.reach.value, FAN_DIRECTION + (b.slot.angle - FAN_DIRECTION) * b.spread.value);
+      const p = polar(b.slot.radius * b.reach.value, b.slot.angle - SWIRL_DEG * (1 - b.spread.value));
       b.x = this.hub.x + p.x + b.pushX;
       b.y = this.hub.y + p.y + b.pushY;
       b.scale = Math.max(0, Math.min(1.25, b.reach.value * 1.05)) * b.magnify;

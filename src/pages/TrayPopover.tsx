@@ -15,7 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api } from "@/api";
-import { QuickFan, type FanOwner } from "@/components/QuickFan";
+import { QuickWheel, type WheelOwner } from "@/components/QuickWheel";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { buildGoogleServiceUrl } from "@/lib/googleServices";
@@ -38,10 +38,10 @@ import {
   TRAY_CARD_WIDTH,
   TRAY_STAGE_LEFT_PADDING,
   TRAY_STAGE_TOP_PADDING,
-  computeFanLayout,
-  computeFanSafeZone,
-  type FanRect,
-} from "@/lib/fanLayout";
+  computeWheelLayout,
+  computeWheelSafeZone,
+  type WheelRect,
+} from "@/lib/wheelLayout";
 import { cn } from "@/lib/utils";
 import type {
   GoogleAccountView,
@@ -63,7 +63,7 @@ function shortProxyLabel(url: string | null | undefined): string {
   return url.replace(/^[a-z0-9]+:\/\//i, "").replace(/\/+$/, "");
 }
 
-function isInsideRect(x: number, y: number, rect: FanRect): boolean {
+function isInsideRect(x: number, y: number, rect: WheelRect): boolean {
   return (
     x >= rect.x &&
     x <= rect.x + rect.width &&
@@ -246,11 +246,11 @@ export function TrayPopover() {
   const sites = useMemo(() => resolveQuickSites(bubbleSettings), [bubbleSettings]);
 
   const layout = useMemo(
-    () => computeFanLayout(sites, cardHeight, bubbleOrigin.y),
-    [bubbleOrigin.y, cardHeight, sites]
+    () => computeWheelLayout(sites, cardHeight),
+    [cardHeight, sites]
   );
 
-  const safeZoneRect = useMemo(() => computeFanSafeZone(layout), [layout]);
+  const safeZoneRect = useMemo(() => computeWheelSafeZone(layout), [layout]);
   const safeZoneRectRef = useRef(safeZoneRect);
   safeZoneRectRef.current = safeZoneRect;
 
@@ -459,7 +459,7 @@ export function TrayPopover() {
 
   const handleStagePointerLeave = useCallback(() => {
     hoveredAvatarIdRef.current = null;
-    // A fast flick can leave the window without the fan seeing its own leave event.
+    // A fast flick can leave the window without the wheel seeing its own leave event.
     bubbleHoveredRef.current = false;
     clearSwitchTimer();
     if (
@@ -636,7 +636,7 @@ export function TrayPopover() {
     [activeAccountId, visibleAccounts]
   );
 
-  const fanOwner = useMemo<FanOwner | null>(
+  const wheelOwner = useMemo<WheelOwner | null>(
     () =>
       activeAccount && sites.length > 0
         ? {
@@ -659,7 +659,7 @@ export function TrayPopover() {
     return () => root.removeEventListener("mouseleave", handleStagePointerLeave);
   }, [handleStagePointerLeave]);
 
-  // Measure card height cleanly for fan geometry and native window sizing
+  // Measure card height cleanly for wheel geometry and native window sizing
   useEffect(() => {
     const el = cardRef.current;
     if (!el) return;
@@ -863,7 +863,7 @@ export function TrayPopover() {
       }}
       className="relative shrink-0 select-none bg-transparent"
     >
-      {/* Main tray card; the fan opens into the space on its left */}
+      {/* Main tray card; the wheel opens into the space on its left */}
       <div
         ref={cardRef}
         data-testid="tray-main-card"
@@ -1247,8 +1247,8 @@ export function TrayPopover() {
         </div>
       </div>
 
-      <QuickFan
-        owner={fanOwner}
+      <QuickWheel
+        owner={wheelOwner}
         sites={sites}
         layout={layout}
         origin={bubbleOrigin}
