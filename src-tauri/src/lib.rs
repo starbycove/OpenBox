@@ -707,12 +707,12 @@ mod macos_app {
                 height: 0.0,
             };
             let (fx, fy) = compute_tray_popover_position(
-                (2000.0, 18.0),
+                (2100.0, 18.0),
                 zero_rect,
                 (TRAY_POPOVER_WIDTH, TRAY_POPOVER_DEFAULT_HEIGHT),
                 Some(secondary_work),
             );
-            assert_eq!(fx, 2000.0 - TRAY_CARD_CENTER_X);
+            assert_eq!(fx, 2100.0 - TRAY_CARD_CENTER_X);
             assert_eq!(fy, 25.0);
         }
 
