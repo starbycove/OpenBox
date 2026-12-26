@@ -37,8 +37,8 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib winget_parse
 
       - name: Build the Windows shell
-        # nsis only: this check proves the shell links. Uploading the installer
-        # to a GitHub Release happens in release.yml when a v* tag is pushed.
+        # nsis only: this check proves the shell links. Releases ship macOS only,
+        # so the installer is not uploaded anywhere.
         # This job does not require WiX for an MSI.
         run: pnpm tauri build --bundles nsis
 
