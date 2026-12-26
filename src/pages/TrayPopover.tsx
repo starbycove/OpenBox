@@ -36,7 +36,7 @@ import {
 } from "@/lib/trayBubbleConfig";
 import {
   TRAY_CARD_WIDTH,
-  TRAY_STAGE_SIDE_PADDING,
+  TRAY_STAGE_LEFT_PADDING,
   TRAY_STAGE_TOP_PADDING,
   computeFanLayout,
   computeFanSafeZone,
@@ -222,7 +222,7 @@ export function TrayPopover() {
   const [pinnedAccountId, setPinnedAccountId] = useState<string | null>(null);
   const [cardHeight, setCardHeight] = useState(440);
   const [bubbleOrigin, setBubbleOrigin] = useState<{ x: number; y: number }>({
-    x: TRAY_STAGE_SIDE_PADDING + 34,
+    x: TRAY_STAGE_LEFT_PADDING + 34,
     y: TRAY_STAGE_TOP_PADDING + 240,
   });
 
@@ -246,8 +246,8 @@ export function TrayPopover() {
   const sites = useMemo(() => resolveQuickSites(bubbleSettings), [bubbleSettings]);
 
   const layout = useMemo(
-    () => computeFanLayout(sites, cardHeight, window.screen.availHeight - 8),
-    [cardHeight, sites]
+    () => computeFanLayout(sites, cardHeight, bubbleOrigin.y),
+    [bubbleOrigin.y, cardHeight, sites]
   );
 
   const safeZoneRect = useMemo(() => computeFanSafeZone(layout), [layout]);
@@ -321,7 +321,7 @@ export function TrayPopover() {
       }
     }
     return {
-      x: TRAY_STAGE_SIDE_PADDING + 34,
+      x: TRAY_STAGE_LEFT_PADDING + 34,
       y: TRAY_STAGE_TOP_PADDING + 240,
     };
   }, []);
@@ -863,7 +863,7 @@ export function TrayPopover() {
       }}
       className="relative shrink-0 select-none bg-transparent"
     >
-      {/* Floating main tray card centered horizontally at top offset */}
+      {/* Main tray card; the fan opens into the space on its left */}
       <div
         ref={cardRef}
         data-testid="tray-main-card"

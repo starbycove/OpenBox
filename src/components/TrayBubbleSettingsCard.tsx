@@ -20,7 +20,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import { computeFanLayout } from "@/lib/fanLayout";
+import { PLATE_BACK, computeFanLayout } from "@/lib/fanLayout";
 import { fanLaunchDurationMs } from "@/lib/fanMotion";
 import { resolveQuickSites } from "@/lib/quickSites";
 import { playBubbleSound, primeBubbleAudio } from "@/lib/trayBubbleAudio";
@@ -42,9 +42,8 @@ import type {
 } from "@/types";
 
 const SLIDER_DEBOUNCE_MS = 180;
-const PREVIEW_SCALE = 0.68;
-/** Space kept above the hub in the preview. */
-const PREVIEW_TOP = 36;
+const PREVIEW_SCALE = 0.62;
+const PREVIEW_MARGIN = 10;
 
 export function TrayBubbleSettingsCard() {
   const [settings, setSettings] = useState<TrayBubbleSettings>(
@@ -480,14 +479,15 @@ export function TrayBubbleSettingsCard() {
             data-testid="bubble-mini-preview-stage"
             className="relative mx-auto max-w-full overflow-hidden"
             style={{
-              width: layout.stageWidth * PREVIEW_SCALE,
-              height: (layout.stageHeight - layout.hub.y + PREVIEW_TOP) * PREVIEW_SCALE,
+              width: (layout.plateRadius + PLATE_BACK + PREVIEW_MARGIN * 2) * PREVIEW_SCALE,
+              height: (layout.plateRadius + PREVIEW_MARGIN * 2) * 2 * PREVIEW_SCALE,
             }}
           >
             <div
-              className="absolute left-0 origin-top-left"
+              className="absolute origin-top-left"
               style={{
-                top: (PREVIEW_TOP - layout.hub.y) * PREVIEW_SCALE,
+                left: (layout.plateRadius + PREVIEW_MARGIN - layout.hub.x) * PREVIEW_SCALE,
+                top: (layout.plateRadius + PREVIEW_MARGIN - layout.hub.y) * PREVIEW_SCALE,
                 width: layout.stageWidth,
                 height: layout.stageHeight,
                 transform: `scale(${PREVIEW_SCALE})`,

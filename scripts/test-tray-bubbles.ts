@@ -9,7 +9,7 @@ import {
   sanitizeTrayBubbleSettings,
 } from "../src/lib/trayBubbleConfig.ts";
 import {
-  PLATE_TOP,
+  PLATE_BACK,
   TRAY_STAGE_WIDTH,
   computeFanLayout,
   computeFanSafeZone,
@@ -38,7 +38,7 @@ function runToRest(motion: FanMotion, maxSec = 6): number {
 function assertNoOverlap(layout: FanLayout) {
   const pts = layout.slots.map((s) => ({ ...polar(s.radius, s.angle), r: s.diameter / 2, s }));
   for (let i = 0; i < pts.length; i++) {
-    assert.ok(pts[i].y - pts[i].r > -PLATE_TOP, `slot ${i} leaves the plate at the top`);
+    assert.ok(pts[i].x + pts[i].r < PLATE_BACK, `slot ${i} sticks out towards the card`);
     assert.ok(Math.hypot(pts[i].x, pts[i].y) + pts[i].r <= layout.plateRadius, `slot ${i} outside`);
     for (let j = i + 1; j < pts.length; j++) {
       const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
@@ -106,10 +106,11 @@ test("The preset fan has four layers, nothing overlaps, and it fits the window",
       [7, 2, 3, 26]
     );
     assertNoOverlap(layout);
-    assert.ok(layout.plateRadius * 2 <= TRAY_STAGE_WIDTH);
-    assert.ok(layout.hub.y - PLATE_TOP > layout.cardRect.y + layout.cardRect.height);
+    assert.ok(layout.hub.x - layout.plateRadius >= 8);
+    assert.ok(layout.hub.x + PLATE_BACK < layout.cardRect.x);
+    assert.ok(layout.hub.y - layout.plateRadius >= 0);
     assert.ok(layout.hub.y + layout.plateRadius <= layout.stageHeight);
-    // Groups on the shared arc read left to right.
+    // Groups on the shared arc read top to bottom.
     const outer = layout.slots.filter((s) => s.ring === 3);
     for (let i = 1; i < outer.length; i++) assert.ok(outer[i].angle < outer[i - 1].angle);
   }
@@ -127,17 +128,23 @@ test("Odd custom lists still produce a usable fan", () => {
     const layout = computeFanLayout(sites, 440);
     assert.equal(layout.slots.length, sites.length);
     assertNoOverlap(layout);
-    assert.ok(layout.plateRadius * 2 <= TRAY_STAGE_WIDTH);
+    assert.ok(layout.hub.x - layout.plateRadius >= 8);
     const zone = computeFanSafeZone(layout);
-    assert.ok(zone.width > 0 && zone.x + zone.width <= layout.stageWidth);
+    assert.ok(zone.width > 0 && zone.x + zone.width <= TRAY_STAGE_WIDTH);
   }
 });
 
-test("On a short screen the fan moves up instead of being cut off", () => {
-  const layout = computeFanLayout(DEFAULT_QUICK_SITES, 602, 860);
-  assert.equal(layout.stageHeight, 860);
-  assert.ok(layout.hub.y + layout.plateRadius <= 860);
-  assert.ok(layout.hub.y > PLATE_TOP);
+test("The hub follows the hovered avatar without leaving the window", () => {
+  const small = DEFAULT_QUICK_SITES.filter((s) => s.group === "google");
+  const at = (y: number) => computeFanLayout(small, 602, y);
+  assert.equal(at(380).hub.y, 380);
+  for (const y of [0, 380, 9999]) {
+    const layout = at(y);
+    assert.ok(layout.hub.y - layout.plateRadius >= 0);
+    assert.ok(layout.hub.y + layout.plateRadius <= layout.stageHeight);
+  }
+  // The full fan fits the smallest MacBook screens.
+  assert.ok(computeFanLayout(DEFAULT_QUICK_SITES, 602).stageHeight < 720);
 });
 
 test("The fan launches layer by layer, lands on its slots, sleeps, and folds away", () => {

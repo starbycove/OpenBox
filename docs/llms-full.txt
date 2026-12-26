@@ -37,7 +37,7 @@ OpenBox is a free, open-source macOS desktop app built with Tauri v2, Rust and R
 
 ### Other
 - 设置 (Settings): launch at login, install concurrency, in-app one-click update, menu bar time display, JSON import/export, and app-list sync through iCloud Drive or Google Drive (no account secrets are synced).
-- Menu bar quick panel: toggles for LAN acceleration, LAN server, keep awake and scroll direction; hovering an account avatar opens a layered half-circle fan of quick sites below the panel.
+- Menu bar quick panel: toggles for LAN acceleration, LAN server, keep awake and scroll direction; hovering an account avatar opens a layered half-circle fan of quick sites to the left of the panel.
 - Light and dark themes (toggle at the top-left), ⌘K command palette.
 
 ## Install

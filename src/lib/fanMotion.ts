@@ -1,4 +1,4 @@
-import { polar, type FanLayout, type FanSlot } from "./fanLayout.ts";
+import { FAN_DIRECTION, polar, type FanLayout, type FanSlot } from "./fanLayout.ts";
 import { DEFAULT_BUBBLE_STAGGER_MS, clampBubbleStaggerMs } from "./trayBubbleConfig.ts";
 
 const HOVER_SCALE = 1.6;
@@ -27,7 +27,7 @@ const atRest = (s: Spring, target: number) =>
 
 export interface FanBody {
   slot: FanSlot;
-  /** How far out along the radius, and how far fanned out from straight down. */
+  /** How far out along the radius, and how far fanned out from the middle. */
   reach: Spring;
   spread: Spring;
   launched: boolean;
@@ -282,7 +282,7 @@ export class FanMotion {
       y: this.origin.y + (hub.y - this.origin.y) * t,
     };
     for (const b of this.bodies) {
-      const p = polar(b.slot.radius * b.reach.value, 90 + (b.slot.angle - 90) * b.spread.value);
+      const p = polar(b.slot.radius * b.reach.value, FAN_DIRECTION + (b.slot.angle - FAN_DIRECTION) * b.spread.value);
       b.x = this.hub.x + p.x + b.pushX;
       b.y = this.hub.y + p.y + b.pushY;
       b.scale = Math.max(0, Math.min(1.25, b.reach.value * 1.05)) * b.magnify;

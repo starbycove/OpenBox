@@ -1,15 +1,23 @@
 import { QUICK_SITE_GROUPS } from "./quickSites.ts";
 
 export const TRAY_CARD_WIDTH = 340;
-export const TRAY_STAGE_SIDE_PADDING = 180;
+/** Room for the fan. Keep in sync with TRAY_CARD_CENTER_X in src-tauri/src/lib.rs. */
+export const TRAY_STAGE_LEFT_PADDING = 384;
+const TRAY_STAGE_RIGHT_PADDING = 40;
 export const TRAY_STAGE_TOP_PADDING = 16;
-export const TRAY_STAGE_WIDTH = TRAY_CARD_WIDTH + TRAY_STAGE_SIDE_PADDING * 2; // 700
+export const TRAY_STAGE_WIDTH =
+  TRAY_STAGE_LEFT_PADDING + TRAY_CARD_WIDTH + TRAY_STAGE_RIGHT_PADDING; // 764
+
+/** The fan opens to the left. Angles run clockwise from the right: 90 is down, 270 is up. */
+export const FAN_DIRECTION = 180;
 
 /** Room under the fan for the hovered site's name. */
 const STAGE_BOTTOM_PADDING = 28;
-const HUB_GAP = 40;
-/** How far the plate reaches above the hub. */
-export const PLATE_TOP = 24;
+const CARD_BOTTOM_PADDING = 40;
+/** Distance from the card to the hub. */
+const HUB_GAP = 42;
+/** How far the plate reaches past the hub, towards the card. */
+export const PLATE_BACK = 28;
 const PLATE_MARGIN = 12;
 
 const SPAN_DEG = 162;
@@ -19,7 +27,7 @@ const RING_STEP = 56;
 /** A shared arc needs a track underneath it for its group names. */
 const SHARED_RING_STEP = 76;
 const MAX_RADIUS = 304;
-const LABEL_INSET = 44;
+const LABEL_INSET = 48;
 
 const SOLO = { diameter: 32, pitch: 37, gap: 0 };
 const SHARED = { diameter: 27, pitch: 29.6, gap: 22 };
@@ -38,7 +46,7 @@ export interface FanSlot {
   /** Position among the visible layers, from the center. */
   ring: number;
   radius: number;
-  /** Degrees; 90 points straight down, 180 to the left. */
+  /** Degrees; see FAN_DIRECTION. */
   angle: number;
   diameter: number;
   /** Launch delay at normal speed. */
@@ -73,16 +81,17 @@ export function polar(radius: number, angleDeg: number): { x: number; y: number 
 }
 
 /**
- * Lays the sites out as a downward half-circle fan below the tray card. Each layer is
- * an arc around the hub; groups on the same layer sit side by side with gaps between.
+ * Lays the sites out as a half-circle fan to the left of the tray card. Each layer is an
+ * arc around the hub; groups on the same layer follow each other with gaps between.
+ * The hub sits level with `anchorY` (the hovered avatar) as far as the fan's size allows.
  */
 export function computeFanLayout(
   sites: { group: string }[],
   cardHeight: number,
-  maxStageHeight: number = Number.POSITIVE_INFINITY
+  anchorY: number = 0
 ): FanLayout {
   const cardRect: FanRect = {
-    x: TRAY_STAGE_SIDE_PADDING,
+    x: TRAY_STAGE_LEFT_PADDING,
     y: TRAY_STAGE_TOP_PADDING,
     width: TRAY_CARD_WIDTH,
     height: Math.max(240, Math.round(cardHeight)),
@@ -116,7 +125,7 @@ export function computeFanLayout(
   rings.forEach(({ members, shared, spec, length, radius: rawRadius }, ring) => {
     const radius = rawRadius * scale;
     const toDeg = (arc: number) => ((arc / rawRadius) * 180) / Math.PI;
-    let cursor = -length / 2; // arc position from the center; left to right
+    let cursor = -length / 2; // arc position from the middle; top to bottom
     members.forEach((group, g) => {
       const start = cursor;
       group.indices.forEach((index, i) => {
@@ -126,7 +135,7 @@ export function computeFanLayout(
           groupId: group.id,
           ring,
           radius,
-          angle: 90 - toDeg(cursor),
+          angle: FAN_DIRECTION - toDeg(cursor),
           diameter: spec.diameter * scale,
           delayMs: shared
             ? ring * 95 + Math.abs(g - (members.length - 1) / 2) * 70 + i * 20
@@ -137,8 +146,8 @@ export function computeFanLayout(
       });
       const middle = (start + cursor - spec.pitch) / 2;
       const at = shared
-        ? polar(radius - LABEL_INSET * scale, 90 - toDeg(middle))
-        : { x: -radius, y: 0 };
+        ? polar(radius - LABEL_INSET * scale, FAN_DIRECTION - toDeg(middle))
+        : { x: 5, y: -radius };
       labels.push({ groupId: group.id, text: group.label, ring, dx: at.x, dy: at.y });
       cursor += spec.gap;
     });
@@ -147,15 +156,20 @@ export function computeFanLayout(
 
   const outer = rings.length > 0 ? previous * scale : FIRST_RADIUS;
   const plateRadius = outer + SOLO.diameter / 2 + PLATE_MARGIN;
-  const wanted = cardRect.y + cardRect.height + HUB_GAP + plateRadius + STAGE_BOTTOM_PADDING;
-  // On short screens the hub moves up over the card so the whole fan stays visible.
-  const stageHeight = Math.ceil(Math.min(wanted, Math.max(maxStageHeight, plateRadius * 1.5)));
+  const highest = TRAY_STAGE_TOP_PADDING + plateRadius;
+  const stageHeight = Math.ceil(
+    Math.max(
+      cardRect.y + cardRect.height + CARD_BOTTOM_PADDING,
+      highest + plateRadius + STAGE_BOTTOM_PADDING
+    )
+  );
+  const lowest = stageHeight - STAGE_BOTTOM_PADDING - plateRadius;
 
   return {
     stageWidth: TRAY_STAGE_WIDTH,
     stageHeight,
     cardRect,
-    hub: { x: TRAY_STAGE_WIDTH / 2, y: stageHeight - STAGE_BOTTOM_PADDING - plateRadius },
+    hub: { x: cardRect.x - HUB_GAP, y: Math.min(lowest, Math.max(highest, anchorY)) },
     plateRadius,
     ringRadii: rings.map((r) => r.radius * scale),
     slots,
@@ -167,13 +181,14 @@ export function computeFanLayout(
 export function computeFanSafeZone(layout: FanLayout): FanRect {
   const { cardRect, hub, plateRadius } = layout;
   const pad = 16;
-  const x = Math.max(0, Math.min(cardRect.x, hub.x - plateRadius) - pad);
-  const right = Math.max(cardRect.x + cardRect.width, hub.x + plateRadius) + pad;
-  const y = Math.max(0, cardRect.y - pad);
+  const x = Math.max(0, hub.x - plateRadius - pad);
+  const right = cardRect.x + cardRect.width + pad;
+  const y = Math.max(0, Math.min(cardRect.y, hub.y - plateRadius) - pad);
+  const bottom = Math.max(cardRect.y + cardRect.height, hub.y + plateRadius) + pad;
   return {
     x,
     y,
     width: Math.min(layout.stageWidth, right) - x,
-    height: Math.min(layout.stageHeight, hub.y + plateRadius + pad) - y,
+    height: Math.min(layout.stageHeight, bottom) - y,
   };
 }

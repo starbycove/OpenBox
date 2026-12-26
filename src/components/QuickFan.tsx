@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { QuickSiteIcon } from "@/components/QuickSiteIcon";
 import { Spinner } from "@/components/ui/spinner";
-import { PLATE_TOP, type FanLayout } from "@/lib/fanLayout";
+import { FAN_DIRECTION, PLATE_BACK, type FanLayout } from "@/lib/fanLayout";
 import { FanMotion, fanDelayScale } from "@/lib/fanMotion";
 import { playBubbleSound } from "@/lib/trayBubbleAudio";
 import { cn } from "@/lib/utils";
@@ -45,16 +45,17 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
+/** Drawn pointing down; the plate group rotates it to FAN_DIRECTION. */
 function platePath(radius: number): string {
   const corner = 16;
   return [
-    `M ${-radius + corner} ${-PLATE_TOP}`,
+    `M ${-radius + corner} ${-PLATE_BACK}`,
     `H ${radius - corner}`,
-    `Q ${radius} ${-PLATE_TOP} ${radius} ${-PLATE_TOP + corner}`,
+    `Q ${radius} ${-PLATE_BACK} ${radius} ${-PLATE_BACK + corner}`,
     `V 0`,
     `A ${radius} ${radius} 0 0 1 ${-radius} 0`,
-    `V ${-PLATE_TOP + corner}`,
-    `Q ${-radius} ${-PLATE_TOP} ${-radius + corner} ${-PLATE_TOP}`,
+    `V ${-PLATE_BACK + corner}`,
+    `Q ${-radius} ${-PLATE_BACK} ${-radius + corner} ${-PLATE_BACK}`,
     "Z",
   ].join(" ");
 }
@@ -114,7 +115,7 @@ export function QuickFan({
       const p = Math.max(0, motion.plate.value);
       plateRef.current.setAttribute(
         "transform",
-        `translate(${motion.hub.x.toFixed(2)} ${motion.hub.y.toFixed(2)}) scale(${p.toFixed(4)})`
+        `translate(${motion.hub.x.toFixed(2)} ${motion.hub.y.toFixed(2)}) scale(${p.toFixed(4)}) rotate(${FAN_DIRECTION - 90})`
       );
       plateRef.current.style.opacity = Math.min(1, p * 1.6).toFixed(3);
     }
