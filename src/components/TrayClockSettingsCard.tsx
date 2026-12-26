@@ -253,6 +253,21 @@ export function TrayClockSettingsCard({
     void persistSettings(next, true);
   };
 
+  const handleToggleCentered = () => {
+    const next: TrayClockSettings = {
+      ...settings,
+      center_in_menu_bar: !settings.center_in_menu_bar,
+      custom_format: customDraft,
+    };
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    pendingCustomSaveRef.current = false;
+    setSettings(next);
+    void persistSettings(next, true);
+  };
+
   const handleSelectPreset = (preset: TrayClockFormatPreset) => {
     if (!settings.show_beijing_clock) return;
     if (debounceTimerRef.current !== null) {
@@ -385,7 +400,7 @@ export function TrayClockSettingsCard({
           </div>
         </div>
         <CardDescription>
-          始终按北京时间（UTC+8，无夏令时）在菜单栏图标左侧展示时间，修改后立即生效并与托盘右键菜单实时同步
+          始终按北京时间（UTC+8，无夏令时）在菜单栏图标左侧展示时间，可整体移到菜单栏正中间；修改后立即生效并与托盘右键菜单实时同步
         </CardDescription>
       </CardHeader>
 
@@ -437,6 +452,46 @@ export function TrayClockSettingsCard({
           </div>
         </div>
 
+        {/* Menu bar position */}
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-3.5">
+          <div className="min-w-0">
+            <div className="text-sm font-medium text-foreground">
+              在菜单栏正中间显示
+            </div>
+            <div className="mt-0.5 text-xs text-muted-foreground">
+              把时间和 OpenBox 图标移到菜单栏中央，快捷面板也在正下方弹出；刘海屏会放在刘海右侧
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2.5">
+            <span className="text-xs font-medium text-muted-foreground">
+              {settings.center_in_menu_bar ? "已开启" : "已关闭"}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.center_in_menu_bar}
+              aria-label="在菜单栏正中间显示"
+              disabled={!loaded}
+              onClick={handleToggleCentered}
+              className={cn(
+                "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50",
+                settings.center_in_menu_bar
+                  ? "border-primary bg-primary"
+                  : "border-border bg-foreground/15"
+              )}
+            >
+              <span
+                className={cn(
+                  "pointer-events-none inline-block h-4.5 w-4.5 rounded-full bg-white shadow-sm transition-transform",
+                  settings.center_in_menu_bar
+                    ? "translate-x-[22px]"
+                    : "translate-x-[3px]"
+                )}
+              />
+            </button>
+          </div>
+        </div>
+
         {/* 2. Live macOS Menu Bar Preview */}
         <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -457,7 +512,7 @@ export function TrayClockSettingsCard({
           <div
             data-testid="tray-clock-preview-bar"
             className={cn(
-              "flex h-9 w-full items-center justify-between overflow-hidden rounded-lg border px-3 shadow-inner transition-colors",
+              "relative flex h-9 w-full items-center justify-between overflow-hidden rounded-lg border px-3 shadow-inner transition-colors",
               menubarShellClass
             )}
           >
@@ -474,6 +529,8 @@ export function TrayClockSettingsCard({
                 data-testid="tray-clock-preview-item"
                 className={cn(
                   "flex items-center gap-1.5 rounded-md border px-2 py-0.5 transition-all",
+                  settings.center_in_menu_bar &&
+                    "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2",
                   trayChipClass
                 )}
               >

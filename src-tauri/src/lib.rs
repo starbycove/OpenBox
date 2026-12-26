@@ -7,6 +7,8 @@ mod models;
 #[cfg(target_os = "macos")]
 mod tray_bubbles;
 #[cfg(target_os = "macos")]
+mod tray_center;
+#[cfg(target_os = "macos")]
 mod tray_clock;
 #[cfg(target_os = "windows")]
 mod windows_mdns;
@@ -22,7 +24,7 @@ mod macos_app {
         catalog, disk_usage, dock, env, google, installer, lan_server, mobile_client, profile, proxy,
         tweaks,
     };
-    use crate::{main_window_state, tray_bubbles, tray_clock};
+    use crate::{main_window_state, tray_bubbles, tray_center, tray_clock};
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
     use tauri::{
@@ -36,6 +38,9 @@ mod macos_app {
     const TRAY_POPOVER_MIN_HEIGHT: f64 = 416.0;
     const TRAY_POPOVER_MAX_HEIGHT: f64 = 720.0;
     const TRAY_STAGE_TOP_PADDING: f64 = 16.0;
+
+    /// The tray's right-click menu, also shown from the centred menu bar strip.
+    struct TrayMenu(Menu<tauri::Wry>);
 
     static LAST_TRAY_BLUR_AT: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
 
@@ -173,11 +178,31 @@ mod macos_app {
         let _ = win.set_position(tauri::LogicalPosition::new(x, y));
     }
 
-    fn toggle_tray_popover(
-        app: &tauri::AppHandle,
-        click_pos: PhysicalPosition<f64>,
-        rect: tauri::Rect,
-    ) {
+    /// Places the popover under the centred menu bar strip.
+    fn position_tray_window_under_strip(win: &WebviewWindow, anchor: tray_center::StripAnchor) {
+        let to_logical_rect = |r: tray_center::ScreenRect| LogicalRect {
+            x: r.x,
+            y: r.y,
+            width: r.width,
+            height: r.height,
+        };
+        let height = win
+            .outer_size()
+            .ok()
+            .zip(win.scale_factor().ok())
+            .map(|(size, scale)| size.to_logical::<f64>(scale).height)
+            .unwrap_or(TRAY_POPOVER_DEFAULT_HEIGHT);
+        let strip = to_logical_rect(anchor.strip);
+        let (x, y) = compute_tray_popover_position(
+            (strip.x, strip.y),
+            strip,
+            (TRAY_POPOVER_WIDTH, height),
+            Some(to_logical_rect(anchor.work_area)),
+        );
+        let _ = win.set_position(tauri::LogicalPosition::new(x, y));
+    }
+
+    fn toggle_tray_popover(app: &tauri::AppHandle, place: impl FnOnce(&WebviewWindow)) {
         let Some(win) = app.get_webview_window("tray") else {
             show_main_window(app);
             return;
@@ -198,7 +223,7 @@ mod macos_app {
             *guard = None;
         }
 
-        position_tray_window(&win, click_pos, rect);
+        place(&win);
         refresh_macos_tray_window_shadow(&win);
         let _ = win.show();
         let _ = win.set_focus();
@@ -445,7 +470,9 @@ mod macos_app {
                             ..
                         } = event
                         {
-                            toggle_tray_popover(tray.app_handle(), position, rect);
+                            toggle_tray_popover(tray.app_handle(), |win| {
+                                position_tray_window(win, position, rect)
+                            });
                         }
                     });
 
@@ -454,6 +481,23 @@ mod macos_app {
                 }
 
                 let tray = builder.build(app)?;
+                app.manage(TrayMenu(menu));
+                tray_center::init(
+                    app.handle().clone(),
+                    tray_center::Handlers {
+                        on_click: |app, anchor| {
+                            toggle_tray_popover(app, |win| {
+                                position_tray_window_under_strip(win, anchor)
+                            });
+                        },
+                        on_right_click: |app| {
+                            if let Some(win) = app.get_webview_window("tray") {
+                                let _ = win.hide();
+                                let _ = win.popup_menu(&app.state::<TrayMenu>().0);
+                            }
+                        },
+                    },
+                );
                 tray_clock::init_and_start(
                     app.handle().clone(),
                     &tray,
