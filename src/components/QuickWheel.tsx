@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { QuickSiteIcon } from "@/components/QuickSiteIcon";
 import { Spinner } from "@/components/ui/spinner";
-import type { WheelLayout } from "@/lib/wheelLayout";
+import { LABEL_FONT_PX, labelWidthPx, polar, type WheelLabel, type WheelLayout } from "@/lib/wheelLayout";
 import { WheelMotion, wheelDelayMs, wheelDelayScale } from "@/lib/wheelMotion";
 import { playBubbleSound } from "@/lib/trayBubbleAudio";
 import { cn } from "@/lib/utils";
@@ -43,6 +43,19 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
+/** An arc of `sweep` degrees around the label, running in the text's reading direction. */
+function labelArc(label: WheelLabel, radius: number, sweep: number): string {
+  const lower = isLower(label);
+  const from = polar(radius, label.angle + (lower ? sweep : -sweep) / 2);
+  const to = polar(radius, label.angle + (lower ? -sweep : sweep) / 2);
+  return `M ${from.x} ${from.y} A ${radius} ${radius} 0 0 ${lower ? 0 : 1} ${to.x} ${to.y}`;
+}
+
+/** Names in the lower half read the other way around, so none are upside down. */
+function isLower(label: WheelLabel): boolean {
+  return Math.sin((label.angle * Math.PI) / 180) > 0;
+}
+
 /** The wheel of quick sites that bursts out of an account's avatar. */
 export function QuickWheel({
   owner,
@@ -56,6 +69,7 @@ export function QuickWheel({
   onHoverChange,
 }: QuickWheelProps) {
   const reducedMotion = useReducedMotion();
+  const idPrefix = useId();
   // Outlives `owner` so the wheel can fold away before it unmounts.
   const [shown, setShown] = useState<WheelOwner | null>(owner);
   const [hotIndex, setHotIndex] = useState<number | null>(null);
@@ -259,26 +273,57 @@ export function QuickWheel({
         </g>
       </svg>
 
-      {layout.labels.map((label) => (
-        <span
-          key={label.groupId}
-          aria-hidden="true"
-          style={{
-            left: layout.hub.x + label.dx,
-            top: layout.hub.y + label.dy,
-            transitionDelay: labelsVisible ? `${(wheelDelayMs(label, settings.wheelStyle) + 120) * delayScale}ms` : "0ms",
-          }}
-          className={cn(
-            "absolute z-[13] -translate-x-1/2 -translate-y-1/2 whitespace-nowrap bg-popover px-1 text-[11px] transition-[opacity,color] duration-150",
-            hotSlot?.groupId === label.groupId
-              ? "font-semibold text-foreground"
-              : "text-muted-foreground",
-            labelsVisible && owner ? "opacity-100" : "opacity-0"
-          )}
-        >
-          {label.text}
-        </span>
-      ))}
+      <svg
+        className="absolute inset-0 z-[13] overflow-visible"
+        width={layout.stageWidth}
+        height={layout.stageHeight}
+        aria-hidden="true"
+      >
+        <g transform={`translate(${layout.hub.x} ${layout.hub.y})`}>
+          {layout.labels.map((label) => {
+            const pathId = `${idPrefix}-${label.groupId}`;
+            const delay = (wheelDelayMs(label, settings.wheelStyle) + 120) * delayScale;
+            // Moves the baseline so the letters are centered on the radius.
+            const baseline = label.radius + (isLower(label) ? 1 : -1) * LABEL_FONT_PX * 0.36;
+            const width = ((labelWidthPx(label.text) + 8) / label.radius) * (180 / Math.PI);
+            return (
+              <g
+                key={label.groupId}
+                style={{ transitionDelay: labelsVisible ? `${delay}ms` : "0ms" }}
+                className={cn(
+                  "transition-opacity duration-150",
+                  labelsVisible && owner ? "opacity-100" : "opacity-0"
+                )}
+              >
+                {/* Interrupts the dashed ring behind the name. */}
+                {layout.ringRadii[label.ring] === label.radius && (
+                  <path
+                    d={labelArc(label, label.radius, width)}
+                    className="fill-none stroke-popover"
+                    strokeWidth={4}
+                  />
+                )}
+                <path id={pathId} d={labelArc(label, baseline, 160)} fill="none" />
+                <text
+                  data-testid={`wheel-label-${label.groupId}`}
+                  textAnchor="middle"
+                  fontSize={LABEL_FONT_PX}
+                  className={cn(
+                    "transition-[fill] duration-150",
+                    hotSlot?.groupId === label.groupId
+                      ? "fill-foreground font-semibold"
+                      : "fill-muted-foreground"
+                  )}
+                >
+                  <textPath href={`#${pathId}`} startOffset="50%">
+                    {label.text}
+                  </textPath>
+                </text>
+              </g>
+            );
+          })}
+        </g>
+      </svg>
 
       {layout.slots.map((slot) => {
         const site = sites[slot.index];

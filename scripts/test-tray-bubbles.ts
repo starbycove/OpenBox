@@ -2,16 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_TRAY_BUBBLE_SETTINGS,
+  DEFAULT_WHEEL_ICON_SIZE,
   MAX_BUBBLE_STAGGER_MS,
+  MAX_WHEEL_ICON_SIZE,
   MIN_BUBBLE_STAGGER_MS,
+  MIN_WHEEL_ICON_SIZE,
   clampBubbleStaggerMs,
   getSpeedPresetLabel,
   sanitizeTrayBubbleSettings,
 } from "../src/lib/trayBubbleConfig.ts";
 import {
+  TOP,
   TRAY_STAGE_WIDTH,
   computeWheelLayout,
   computeWheelSafeZone,
+  labelWidthPx,
   polar,
   type WheelLayout,
   type WheelSlot,
@@ -23,6 +28,7 @@ import {
   OTHER_GROUP_ID,
   QUICK_SITE_GROUPS,
   QUICK_SITE_ICON_KEYS,
+  quickSiteFaviconUrl,
   sanitizeQuickSites,
 } from "../src/lib/quickSites.ts";
 import { GOOGLE_BUILTIN_SERVICES, buildGoogleServiceUrl } from "../src/lib/googleServices.ts";
@@ -50,18 +56,27 @@ function assertNoOverlap(layout: WheelLayout) {
   }
 }
 
-/** Names are about 11px per CJK character and 6.5px per Latin one, 16px tall. */
+/** Names curve along their radius; checks points along each one, 11px tall. */
 function assertLabelsReadable(layout: WheelLayout) {
-  for (const label of layout.labels) {
-    const half = [...label.text].reduce((w, c) => w + (c.charCodeAt(0) > 255 ? 11 : 6.5), 0) / 2;
-    for (const slot of layout.slots) {
-      const p = polar(slot.radius, slot.angle);
-      const dx = Math.max(0, Math.abs(p.x - label.dx) - half);
-      const dy = Math.max(0, Math.abs(p.y - label.dy) - 7);
-      assert.ok(Math.hypot(dx, dy) >= slot.diameter / 2, `${label.text} touches slot ${slot.index}`);
+  const at = layout.labels.map((label) => {
+    const half = (labelWidthPx(label.text) / 2 / label.radius) * (180 / Math.PI);
+    return Array.from({ length: 21 }, (_, i) =>
+      polar(label.radius, label.angle + half * (i / 10 - 1))
+    );
+  });
+  at.forEach((points, l) => {
+    const { text } = layout.labels[l];
+    for (const p of points) {
+      for (const slot of layout.slots) {
+        const c = polar(slot.radius, slot.angle);
+        const d = Math.hypot(p.x - c.x, p.y - c.y) - slot.diameter / 2;
+        assert.ok(d >= 5.5, `${text} touches slot ${slot.index} (${d.toFixed(1)})`);
+      }
+      for (const other of at.slice(l + 1).flat()) {
+        assert.ok(Math.hypot(p.x - other.x, p.y - other.y) > 8, `${text} runs into another name`);
+      }
     }
-    assert.ok(Math.hypot(Math.abs(label.dx) + half, label.dy) <= layout.plateRadius, `${label.text} sticks out`);
-  }
+  });
 }
 
 test("Settings clamp, keep defaults and label presets", () => {
@@ -69,14 +84,20 @@ test("Settings clamp, keep defaults and label presets", () => {
   assert.equal(clampBubbleStaggerMs(500), MAX_BUBBLE_STAGGER_MS);
   assert.equal(clampBubbleStaggerMs(Number.NaN), 30);
   assert.deepEqual(sanitizeTrayBubbleSettings(null), DEFAULT_TRAY_BUBBLE_SETTINGS);
+  const size = (wheelIconSize: unknown) =>
+    sanitizeTrayBubbleSettings({ wheelIconSize: wheelIconSize as number }).wheelIconSize;
+  assert.deepEqual(
+    [1, 40, 999, Number.NaN, "big", undefined].map(size),
+    [MIN_WHEEL_ICON_SIZE, 40, MAX_WHEEL_ICON_SIZE, ...Array(3).fill(DEFAULT_WHEEL_ICON_SIZE)]
+  );
   assert.equal(getSpeedPresetLabel(30), "轻快");
   assert.equal(getSpeedPresetLabel(33), "自定义");
 });
 
 test("Preset sites are valid, unique and in the agreed order", () => {
-  assert.equal(DEFAULT_QUICK_SITES.length, 38);
+  assert.equal(DEFAULT_QUICK_SITES.length, 40);
   assert.ok(DEFAULT_QUICK_SITES.length <= MAX_QUICK_SITES);
-  assert.equal(new Set(DEFAULT_QUICK_SITES.map((s) => s.id)).size, 38);
+  assert.equal(new Set(DEFAULT_QUICK_SITES.map((s) => s.id)).size, 40);
   assert.equal(DEFAULT_QUICK_SITES[0].id, "gmail");
   assert.deepEqual(
     [...new Set(DEFAULT_QUICK_SITES.map((s) => s.group))],
@@ -87,6 +108,22 @@ test("Preset sites are valid, unique and in the agreed order", () => {
     assert.equal(new URL(s.url).protocol, "https:");
     if (s.icon) assert.ok(QUICK_SITE_ICON_KEYS.includes(s.icon), `unknown icon ${s.icon}`);
   }
+  const count = (id: string) => DEFAULT_QUICK_SITES.filter((s) => s.group === id).length;
+  assert.deepEqual(
+    QUICK_SITE_GROUPS.filter((g) => g.id.startsWith("game_")).map((g) => [g.label, count(g.id)]),
+    [
+      ["小游戏", 4],
+      ["互动创作", 4],
+      ["手机厂商", 3],
+      ["游戏社区", 2],
+      ["PC 与独立游戏", 3],
+      ["网页游戏与分发", 7],
+      ["应用商店", 2],
+      ["平台内游戏", 3],
+    ]
+  );
+  // These developer sites have no icon of their own.
+  assert.match(quickSiteFaviconUrl("https://developer.y8.com/")!, /domain=www\.y8\.com&/);
   // Saving and reloading the presets changes nothing.
   assert.deepEqual(sanitizeQuickSites(DEFAULT_QUICK_SITES), DEFAULT_QUICK_SITES);
 });
@@ -99,6 +136,7 @@ test("Lists saved before groups existed keep every site and get groups by addres
     ["notebooklm", "https://notebooklm.google.com"],
     ["x", "https://x.com"],
     ["mine", "https://example.com/a"],
+    ["bili", "https://www.bilibili.com"],
   ].map(([id, url]) => ({ id, url, label: id, icon: null, supportsAuthUser: false }));
   const out = sanitizeQuickSites(legacy);
   assert.deepEqual(
@@ -110,38 +148,60 @@ test("Lists saved before groups existed keep every site and get groups by addres
       ["x", "social"],
       ["claude", "ai"],
       ["mine", OTHER_GROUP_ID],
+      ["bili", OTHER_GROUP_ID],
     ]
   );
 });
 
+const ALL_SIZES = Array.from(
+  { length: MAX_WHEEL_ICON_SIZE - MIN_WHEEL_ICON_SIZE + 1 },
+  (_, i) => MIN_WHEEL_ICON_SIZE + i
+);
+
 test("The preset wheel has four rings, nothing overlaps, and it fits the window", () => {
   for (const cardHeight of [422, 482, 542, 602, 660]) {
-    const layout = computeWheelLayout(DEFAULT_QUICK_SITES, cardHeight);
-    assert.deepEqual(
-      [0, 1, 2, 3].map((r) => layout.slots.filter((s) => s.ring === r).length),
-      [7, 2, 3, 26]
-    );
-    assertNoOverlap(layout);
-    assertLabelsReadable(layout);
-    assert.ok(layout.hub.x - layout.plateRadius >= 8);
-    assert.ok(layout.hub.x + layout.plateRadius < layout.cardRect.x);
-    assert.ok(layout.hub.y - layout.plateRadius >= 0);
-    assert.ok(layout.hub.y + layout.plateRadius < layout.stageHeight);
-    // Every ring reads clockwise from its name at the top.
-    for (const ring of [0, 1, 2, 3]) {
-      const angles = layout.slots.filter((s) => s.ring === ring).map((s) => s.angle);
-      for (let i = 1; i < angles.length; i++) assert.ok(angles[i] > angles[i - 1]);
-      assert.ok(angles[0] > 270 && angles[angles.length - 1] < 630);
+    for (const size of ALL_SIZES) {
+      const layout = computeWheelLayout(DEFAULT_QUICK_SITES, cardHeight, size);
+      assert.deepEqual(
+        [0, 1, 2, 3].map((r) => layout.slots.filter((s) => s.ring === r).length),
+        [7, 2, 3, 28]
+      );
+      assertNoOverlap(layout);
+      assertLabelsReadable(layout);
+      assert.ok(layout.hub.x - layout.plateRadius >= 8);
+      assert.ok(layout.hub.x + layout.plateRadius < layout.cardRect.x);
+      assert.ok(layout.hub.y - layout.plateRadius >= 0);
+      assert.ok(layout.hub.y + layout.plateRadius < layout.stageHeight);
     }
   }
 });
 
-test("The wheel is exactly as tall as the card, with icons much larger than before", () => {
-  const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 602);
-  assert.equal(layout.plateRadius * 2, 602);
-  assert.equal(layout.hub.y - layout.plateRadius, layout.cardRect.y);
-  assert.ok(layout.slots.every((s) => s.diameter >= 40));
-  assert.ok(layout.stageHeight < 720, "fits the smallest MacBook screens");
+test("Every ring starts due north, runs counterclockwise and keeps its groups together", () => {
+  for (const size of ALL_SIZES) {
+    const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 602, size);
+    for (const ring of [0, 1, 2, 3]) {
+      const slots = layout.slots.filter((s) => s.ring === ring);
+      assert.ok(Math.abs(slots[0].angle - TOP) < 1e-6, `ring ${ring} starts at ${slots[0].angle}`);
+      assert.ok(slots[slots.length - 1].angle > TOP - 360);
+      for (let i = 1; i < slots.length; i++) {
+        const [a, b] = [slots[i - 1], slots[i]];
+        assert.ok(b.angle < a.angle);
+        const gap = ((a.angle - b.angle) * Math.PI * a.radius) / 180 - a.diameter;
+        if (a.groupId === b.groupId) assert.ok(gap <= 8.1, `gap ${gap} inside ${a.groupId}`);
+        else assert.ok(gap >= 13, `gap ${gap} between ${a.groupId} and ${b.groupId}`);
+      }
+    }
+  }
+});
+
+test("The wheel is exactly as tall as the card, and the size setting is honored in full", () => {
+  for (const size of ALL_SIZES) {
+    const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 600, size);
+    assert.equal(layout.plateRadius * 2, 600);
+    assert.equal(layout.hub.y - layout.plateRadius, layout.cardRect.y);
+    assert.ok(layout.slots.every((s) => s.diameter === size), `icons shrank at ${size}`);
+    assert.ok(layout.stageHeight < 720, "fits the smallest MacBook screens");
+  }
 });
 
 test("Odd custom lists still produce a usable wheel", () => {
@@ -154,25 +214,27 @@ test("Odd custom lists still produce a usable wheel", () => {
     many(OTHER_GROUP_ID, MAX_QUICK_SITES),
     [...many("google", 20), ...many("ai", 20)],
     [...many("google", 10), ...many("social", 10), ...many("ai", 10), ...many("game_cn", 10)],
+    QUICK_SITE_GROUPS.map((g) => ({ group: g.id })),
     [...many("google", 9), ...many("social", 1), ...many("ai", 2)],
   ]) {
     const layout = computeWheelLayout(sites, 440);
     assert.equal(layout.slots.length, sites.length);
     assertNoOverlap(layout);
+    assertLabelsReadable(layout);
     const zone = computeWheelSafeZone(layout);
     assert.ok(zone.x >= 0 && zone.x + zone.width <= TRAY_STAGE_WIDTH);
   }
 });
 
-test("The wheel launches ring by ring, lands on its slots, sleeps, and folds away", () => {
+test("The wheel launches, lands on its slots, sleeps, and folds away", () => {
   const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 602);
   const launched: number[] = [];
   const motion = new WheelMotion((slot) => launched.push(slot.index));
-  motion.launch(layout, { x: 214, y: 420 }, 30, "clockwise", false);
+  motion.launch(layout, { x: 214, y: 420 }, 30, "counterclockwise", false);
   assert.ok(motion.bodies.every((b) => b.scale === 0));
 
   assert.ok(runToRest(motion) < 2.5);
-  assert.equal(launched.length, 38);
+  assert.equal(launched.length, 40);
   assert.equal(launched[0], 0); // Gmail
   for (const b of motion.bodies) {
     const p = polar(b.slot.radius, b.slot.angle);
@@ -185,9 +247,9 @@ test("The wheel launches ring by ring, lands on its slots, sleeps, and folds awa
   assert.equal(motion.gone, true);
 });
 
-test("Clockwise sweeps around like a clock hand; burst sends whole rings straight out", () => {
+test("Counterclockwise deals icons out from the top; burst sends whole rings straight out", () => {
   const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 602);
-  const order = (style: "clockwise" | "burst") => {
+  const order = (style: "counterclockwise" | "burst") => {
     const launched: WheelSlot[] = [];
     const angles = new Set<number>();
     const motion = new WheelMotion((slot) => launched.push(slot));
@@ -204,10 +266,10 @@ test("Clockwise sweeps around like a clock hand; burst sends whole rings straigh
     return { launched, turned: angles.size };
   };
 
-  const clockwise = order("clockwise");
-  const outer = clockwise.launched.filter((s) => s.ring === 3).map((s) => s.angle);
-  assert.deepEqual(outer, [...outer].sort((a, b) => a - b));
-  assert.ok(clockwise.turned > 5, "icons curve on their way out");
+  const sweep = order("counterclockwise");
+  const outer = sweep.launched.filter((s) => s.ring === 3).map((s) => s.angle);
+  assert.deepEqual(outer, [...outer].sort((a, b) => b - a));
+  assert.ok(sweep.turned > 5, "icons curve on their way out");
 
   const burst = order("burst");
   const rings = burst.launched.map((s) => s.ring);
@@ -215,18 +277,18 @@ test("Clockwise sweeps around like a clock hand; burst sends whole rings straigh
   assert.equal(burst.turned, 1);
 
   assert.equal(sanitizeTrayBubbleSettings({ wheelStyle: "burst" }).wheelStyle, "burst");
-  assert.equal(sanitizeTrayBubbleSettings({ wheelStyle: "???" as never }).wheelStyle, "clockwise");
+  assert.equal(sanitizeTrayBubbleSettings({ wheelStyle: "clockwise" as never }).wheelStyle, "counterclockwise");
 });
 
 test("A closed wheel can reopen and a half-open one can close", () => {
   const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 440);
   const motion = new WheelMotion();
-  motion.launch(layout, { x: 200, y: 300 }, 30, "clockwise", false);
+  motion.launch(layout, { x: 200, y: 300 }, 30, "counterclockwise", false);
   for (let i = 0; i < 8; i++) motion.step(FRAME);
   motion.close();
   assert.ok(runToRest(motion) < 1.5);
   assert.equal(motion.gone, true);
-  motion.launch(layout, { x: 200, y: 300 }, 30, "clockwise", false);
+  motion.launch(layout, { x: 200, y: 300 }, 30, "counterclockwise", false);
   runToRest(motion);
   assert.ok(motion.bodies.every((b) => b.reach.value > 0.99));
 });
@@ -234,7 +296,7 @@ test("A closed wheel can reopen and a half-open one can close", () => {
 test("Hovering magnifies one icon and pushes its neighbours aside", () => {
   const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 440);
   const motion = new WheelMotion();
-  motion.launch(layout, { x: 200, y: 300 }, 14, "clockwise", false);
+  motion.launch(layout, { x: 200, y: 300 }, 14, "counterclockwise", false);
   runToRest(motion);
   const target = layout.slots[20];
   const p = polar(target.radius, target.angle);
@@ -253,12 +315,12 @@ test("Hovering magnifies one icon and pushes its neighbours aside", () => {
 
 test("The speed slider changes the pace, and reduced motion skips the burst", () => {
   const layout = computeWheelLayout(DEFAULT_QUICK_SITES, 440);
-  const at = (ms: number) => wheelLaunchDurationMs(layout.slots, ms, "clockwise");
+  const at = (ms: number) => wheelLaunchDurationMs(layout.slots, ms, "counterclockwise");
   assert.ok(at(14) < at(30) && at(30) < at(50) && at(50) < at(72));
   assert.ok(at(30) < 520, `default takes ${at(30)}ms`);
 
   const motion = new WheelMotion();
-  motion.launch(layout, { x: 200, y: 300 }, 72, "clockwise", true);
+  motion.launch(layout, { x: 200, y: 300 }, 72, "counterclockwise", true);
   motion.step(FRAME);
   assert.ok(motion.bodies.every((b) => b.reach.value === 1 && b.scale >= 1));
   motion.close();

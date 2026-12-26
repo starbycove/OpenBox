@@ -1,4 +1,5 @@
 import { QUICK_SITE_GROUPS } from "./quickSites.ts";
+import { DEFAULT_WHEEL_ICON_SIZE, clampWheelIconSize } from "./trayBubbleConfig.ts";
 
 export const TRAY_CARD_WIDTH = 340;
 /** Room for the wheel. Keep in sync with TRAY_CARD_CENTER_X in src-tauri/src/lib.rs. */
@@ -19,18 +20,25 @@ const MAX_PLATE_RADIUS = 310;
 /** Sizes below are for this plate radius and scale with it. */
 const DESIGN_RADIUS = 300;
 const HUB_DIAMETER = 56;
-const ICON_DIAMETER = 48;
-const OUTER_ICON_DIAMETER = 42;
-const RIM = 11;
+const RIM = 6;
 const FIRST_RADIUS = 80;
 const ICON_GAP = 8;
-/** Arc kept free for a group's name on the shared ring; text does not scale, so in pixels. */
-const LABEL_ARC_PX = 62;
+/** Icons may move this close together on the outer ring before they have to shrink. */
+const MIN_ICON_GAP = 4;
+/** Extra room between two groups on the outer ring, on top of the icon gap. */
+const MIN_GROUP_GAP = 10;
+const MAX_GROUP_GAP = 100;
 
-/** Half the width of the longest group name. */
-const LABEL_HALF_PX = 28;
+/** Group names curve along the rings. Text does not scale, so these are in pixels. */
+export const LABEL_FONT_PX = 11;
+const LABEL_GAP_PX = 7;
+/** Room under the outer ring's icons for the names of its groups. */
+const LABEL_BAND_PX = 17;
 
-/** Straight up, where every ring starts. Angles are in degrees and run clockwise from the right. */
+/**
+ * Straight up, where every ring starts. Angles are in degrees and grow clockwise from the
+ * right, so rings run counterclockwise from TOP down to TOP - 360.
+ */
 export const TOP = 270;
 
 export interface WheelRect {
@@ -57,10 +65,9 @@ export interface WheelLabel {
   groupId: string;
   text: string;
   ring: number;
+  /** Middle of the text, which curves around the hub at this radius. */
+  radius: number;
   angle: number;
-  /** Relative to the hub. */
-  dx: number;
-  dy: number;
 }
 
 export interface WheelLayout {
@@ -80,40 +87,109 @@ export function polar(radius: number, angleDeg: number): { x: number; y: number 
   return { x: radius * Math.cos(rad), y: radius * Math.sin(rad) };
 }
 
-interface Ring {
-  groups: { id: string; label: string; indices: number[] }[];
-  /** The outermost layer, whose groups sit side by side on one ring. */
-  shared: boolean;
-  count: number;
+export function labelWidthPx(text: string): number {
+  return [...text].reduce((w, c) => w + LABEL_FONT_PX * (c.charCodeAt(0) > 255 ? 1 : 0.62), 0);
 }
 
-/** Ring radii at the design size for icons shrunk by `fit`, or null when they don't fit. */
-function fitRadii(rings: Ring[], fit: number, labelArc: number): number[] | null {
-  const limit = DESIGN_RADIUS - RIM - (OUTER_ICON_DIAMETER * fit) / 2;
-  const radii: number[] = [];
-  for (let i = 0; i < rings.length; i++) {
-    const { shared, count, groups } = rings[i];
-    const pitch = (shared ? OUTER_ICON_DIAMETER : ICON_DIAMETER) * fit + ICON_GAP * fit;
-    const arc = shared ? count * pitch + groups.length * labelArc : (count + 1) * pitch;
-    const needed = arc / (2 * Math.PI);
+const toDeg = (arc: number, radius: number) => (arc / radius) * (180 / Math.PI);
+
+interface Group {
+  id: string;
+  label: string;
+  indices: number[];
+}
+
+interface Ring {
+  radius: number;
+  slots: { index: number; groupId: string; group: number; angle: number }[];
+  labels: { group: Group; radius: number; angle: number }[];
+}
+
+/** The outermost ring: groups side by side, each with its name curving underneath. */
+function layoutOuterRing(groups: Group[], icon: number, scale: number): Ring | null {
+  const radius = DESIGN_RADIUS - RIM - icon / 2;
+  const labelRadius = radius - icon / 2 - LABEL_BAND_PX / scale / 2;
+  const circumference = 2 * Math.PI * radius;
+  const count = groups.reduce((n, g) => n + g.indices.length, 0);
+  const iconGap = Math.min(
+    ICON_GAP,
+    (circumference - count * icon - groups.length * MIN_GROUP_GAP) / count
+  );
+  if (iconGap < MIN_ICON_GAP) return null;
+
+  const pitch = icon + iconGap;
+  const arcs = groups.map((g) =>
+    Math.max(
+      g.indices.length * pitch - iconGap,
+      (labelWidthPx(g.label) / scale) * (radius / labelRadius)
+    )
+  );
+  const spare = circumference - arcs.reduce((a, b) => a + b, 0);
+  const groupGap = Math.min(MAX_GROUP_GAP, spare / groups.length);
+  if (groupGap < iconGap) return null;
+
+  const ring: Ring = { radius, slots: [], labels: [] };
+  // The very first icon sits exactly at the top.
+  let cursor = -(arcs[0] - (groups[0].indices.length - 1) * pitch) / 2;
+  groups.forEach((group, g) => {
+    const middle = cursor + arcs[g] / 2;
+    ring.labels.push({ group, radius: labelRadius, angle: TOP - toDeg(middle, radius) });
+    group.indices.forEach((index, i) => {
+      const at = middle + (i - (group.indices.length - 1) / 2) * pitch;
+      ring.slots.push({ index, groupId: group.id, group: g, angle: TOP - toDeg(at, radius) });
+    });
+    cursor += arcs[g] + groupGap;
+  });
+  return ring;
+}
+
+/** An inner ring: one group packed together from the top, its name just before it. */
+function layoutInnerRing(group: Group, icon: number, scale: number, minRadius: number): Ring {
+  const pitch = icon + ICON_GAP;
+  const label = (labelWidthPx(group.label) + LABEL_GAP_PX * 2) / scale;
+  const radius = Math.max(minRadius, (group.indices.length * pitch + label) / (2 * Math.PI));
+  return {
+    radius,
+    slots: group.indices.map((index, i) => ({
+      index,
+      groupId: group.id,
+      group: 0,
+      angle: TOP - toDeg(i * pitch, radius),
+    })),
+    labels: [{ group, radius, angle: TOP + toDeg((icon + label) / 2, radius) }],
+  };
+}
+
+/** All rings at the design size, or null when icons this large don't fit. */
+function layoutRings(inner: Group[], outer: Group[], icon: number, scale: number): Ring[] | null {
+  const outerRing = outer.length > 0 ? layoutOuterRing(outer, icon, scale) : null;
+  if (outer.length > 0 && !outerRing) return null;
+  const limit = outerRing
+    ? outerRing.radius - icon - LABEL_BAND_PX / scale
+    : DESIGN_RADIUS - RIM - icon / 2;
+  const first = Math.max(FIRST_RADIUS, HUB_DIAMETER / 2 + ICON_GAP / 2 + icon / 2);
+  const rings: Ring[] = [];
+  inner.forEach((group, i) => {
     const even =
-      rings.length === 1
-        ? FIRST_RADIUS * 1.6
-        : FIRST_RADIUS + ((limit - FIRST_RADIUS) * i) / (rings.length - 1);
-    const clearOfPrevious = i === 0 ? 0 : radii[i - 1] + (ICON_DIAMETER + 6) * fit;
-    const radius = Math.max(shared ? limit : even, needed, clearOfPrevious);
-    if (radius > limit + 0.01) return null;
-    radii.push(radius);
-  }
-  return radii;
+      inner.length === 1 ? first * 1.6 : first + ((limit - first) * i) / (inner.length - 1);
+    const clearOfPrevious = i === 0 ? 0 : rings[i - 1].radius + icon + 4;
+    rings.push(layoutInnerRing(group, icon, scale, Math.max(even, clearOfPrevious)));
+  });
+  if (rings.some((r) => r.radius > limit + 0.01)) return null;
+  return outerRing ? [...rings, outerRing] : rings;
 }
 
 /**
  * Lays the sites out as a wheel to the left of the tray card, as tall as the card. Each
- * layer is a ring around the hub. A group's name sits on its ring, followed clockwise by
- * its sites; the first group of every ring starts at the top.
+ * layer is a ring around the hub that starts at the top and runs counterclockwise with its
+ * icons packed together. The last layer holds several groups. Icons are `iconSize` wide on
+ * a 600px tall wheel, or smaller when a long list needs the room.
  */
-export function computeWheelLayout(sites: { group: string }[], cardHeight: number): WheelLayout {
+export function computeWheelLayout(
+  sites: { group: string }[],
+  cardHeight: number,
+  iconSize: number = DEFAULT_WHEEL_ICON_SIZE
+): WheelLayout {
   const cardRect: WheelRect = {
     x: TRAY_STAGE_LEFT_PADDING,
     y: TRAY_STAGE_TOP_PADDING,
@@ -124,72 +200,38 @@ export function computeWheelLayout(sites: { group: string }[], cardHeight: numbe
   const scale = plateRadius / DESIGN_RADIUS;
 
   const lastLayer = Math.max(...QUICK_SITE_GROUPS.map((g) => g.layer));
-  const rings: Ring[] = [];
-  for (let layer = 0; layer <= lastLayer; layer++) {
-    const groups = QUICK_SITE_GROUPS.filter((g) => g.layer === layer)
-      .map((g) => ({
-        id: g.id,
-        label: g.label,
-        indices: sites.flatMap((s, i) => (s.group === g.id ? [i] : [])),
-      }))
-      .filter((g) => g.indices.length > 0);
-    if (groups.length === 0) continue;
-    rings.push({
-      groups,
-      shared: layer === lastLayer,
-      count: groups.reduce((n, g) => n + g.indices.length, 0),
-    });
+  const inner: Group[] = [];
+  const outer: Group[] = [];
+  for (const { id, label, layer } of QUICK_SITE_GROUPS) {
+    const indices = sites.flatMap((s, i) => (s.group === id ? [i] : []));
+    if (indices.length > 0) (layer === lastLayer ? outer : inner).push({ id, label, indices });
   }
 
-  // Long custom lists get smaller icons until every ring fits.
-  const labelArc = LABEL_ARC_PX / scale;
-  let fit = 1;
-  let radii = fitRadii(rings, fit, labelArc);
-  while (!radii && fit > 0.3) {
-    fit -= 0.04;
-    radii = fitRadii(rings, fit, labelArc);
+  let icon = clampWheelIconSize(iconSize);
+  let rings = layoutRings(inner, outer, icon, scale);
+  while (!rings && icon > 8) {
+    icon -= 1;
+    rings = layoutRings(inner, outer, icon, scale);
   }
-  const ringRadii = (radii ?? rings.map(() => FIRST_RADIUS)).map((r) => r * scale);
 
   const slots: WheelSlot[] = [];
   const labels: WheelLabel[] = [];
-  rings.forEach(({ groups, shared, count }, ring) => {
-    const radius = ringRadii[ring];
-    const diameter = (shared ? OUTER_ICON_DIAMETER : ICON_DIAMETER) * fit * scale;
-    // Names take a fixed arc on the shared ring, and one icon's place on the others.
-    const labelStep = shared
-      ? Math.min(180 / groups.length, (LABEL_ARC_PX / (radius * 2 * Math.PI)) * 360)
-      : 360 / (count + 1);
-    const spare = shared ? 360 - groups.length * labelStep : 360 - labelStep;
-    const step = spare / count;
-    let angle = TOP;
-    groups.forEach((group, g) => {
-      const at = polar(radius, angle);
-      // Names near the sides lie across the rim, so keep them inside the plate.
-      const maxX = Math.sqrt(Math.max(0, (plateRadius - 3) ** 2 - at.y ** 2)) - LABEL_HALF_PX;
-      labels.push({
-        groupId: group.id,
-        text: group.label,
+  (rings ?? []).forEach((r, ring) => {
+    const shared = outer.length > 0 && ring === inner.length;
+    r.slots.forEach(({ index, groupId, group, angle }, i) =>
+      slots.push({
+        index,
+        groupId,
         ring,
+        radius: r.radius * scale,
         angle,
-        dx: Math.max(-maxX, Math.min(maxX, at.x)),
-        dy: at.y,
-      });
-      angle += (labelStep + step) / 2;
-      group.indices.forEach((index, i) => {
-        slots.push({
-          index,
-          groupId: group.id,
-          ring,
-          radius,
-          angle,
-          diameter,
-          note: shared ? ring + 2 + g + (i % 3) : ring * 2 + i,
-        });
-        angle += step;
-      });
-      angle += (labelStep - step) / 2;
-    });
+        diameter: icon * scale,
+        note: shared ? ring + 2 + group + (i % 3) : ring * 2 + i,
+      })
+    );
+    r.labels.forEach(({ group, radius, angle }) =>
+      labels.push({ groupId: group.id, text: group.label, ring, radius: radius * scale, angle })
+    );
   });
   slots.sort((a, b) => a.index - b.index);
 
@@ -206,7 +248,7 @@ export function computeWheelLayout(sites: { group: string }[], cardHeight: numbe
     hub: { x: cardRect.x - CARD_GAP - plateRadius, y: hubY },
     hubDiameter: HUB_DIAMETER * scale,
     plateRadius,
-    ringRadii,
+    ringRadii: (rings ?? []).map((r) => r.radius * scale),
     slots,
     labels,
   };

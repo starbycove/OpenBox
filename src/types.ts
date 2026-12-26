@@ -843,13 +843,15 @@ export interface QuickSite {
 }
 
 /** How the quick-site wheel opens: swept in like a clock hand, or straight out ring by ring. */
-export type WheelStyle = "clockwise" | "burst";
+export type WheelStyle = "counterclockwise" | "burst";
 
 export interface TrayBubbleSettings {
   bubbleStaggerMs: number;
   bubbleSoundEnabled: boolean;
   bubbleSoundPreset: BubbleSoundPreset;
   wheelStyle: WheelStyle;
+  /** Icon diameter on a 600px tall wheel; the wheel scales with the card. */
+  wheelIconSize: number;
   /** Shared quick-launch sites; absent or null means the built-in defaults. */
   quickSites?: QuickSite[] | null;
 }

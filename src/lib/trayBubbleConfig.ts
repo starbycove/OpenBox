@@ -8,11 +8,17 @@ export const MIN_BUBBLE_STAGGER_MS = 10;
 export const MAX_BUBBLE_STAGGER_MS = 80;
 export const DEFAULT_BUBBLE_STAGGER_MS = 30;
 
+/** Above the maximum the preset sites no longer fit on one outer ring. */
+export const MIN_WHEEL_ICON_SIZE = 32;
+export const MAX_WHEEL_ICON_SIZE = 52;
+export const DEFAULT_WHEEL_ICON_SIZE = 48;
+
 export const DEFAULT_TRAY_BUBBLE_SETTINGS: TrayBubbleSettings = {
   bubbleStaggerMs: DEFAULT_BUBBLE_STAGGER_MS,
   bubbleSoundEnabled: true,
   bubbleSoundPreset: "droplet",
-  wheelStyle: "clockwise",
+  wheelStyle: "counterclockwise",
+  wheelIconSize: DEFAULT_WHEEL_ICON_SIZE,
 };
 
 export interface TrayBubbleSpeedPreset {
@@ -71,7 +77,7 @@ export const TRAY_BUBBLE_SOUND_PRESETS: TrayBubbleSoundPresetOption[] = [
 ];
 
 export const WHEEL_STYLES: { id: WheelStyle; label: string; description: string }[] = [
-  { id: "clockwise", label: "顺时针", description: "像指针扫过一圈，图标依次旋出" },
+  { id: "counterclockwise", label: "逆时针", description: "从正上方出发，逆时针依次归位" },
   { id: "burst", label: "发散", description: "从圆心笔直向外，一圈接一圈炸开" },
 ];
 
@@ -81,6 +87,11 @@ export function clampBubbleStaggerMs(raw: number): number {
     MAX_BUBBLE_STAGGER_MS,
     Math.max(MIN_BUBBLE_STAGGER_MS, Math.round(raw))
   );
+}
+
+export function clampWheelIconSize(raw: unknown): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return DEFAULT_WHEEL_ICON_SIZE;
+  return Math.min(MAX_WHEEL_ICON_SIZE, Math.max(MIN_WHEEL_ICON_SIZE, Math.round(raw)));
 }
 
 export function isBubbleSoundPreset(value: unknown): value is BubbleSoundPreset {
@@ -102,7 +113,8 @@ export function sanitizeTrayBubbleSettings(
     bubbleSoundPreset: isBubbleSoundPreset(raw?.bubbleSoundPreset)
       ? raw.bubbleSoundPreset
       : DEFAULT_TRAY_BUBBLE_SETTINGS.bubbleSoundPreset,
-    wheelStyle: raw?.wheelStyle === "burst" ? "burst" : "clockwise",
+    wheelStyle: raw?.wheelStyle === "burst" ? "burst" : "counterclockwise",
+    wheelIconSize: clampWheelIconSize(raw?.wheelIconSize),
   };
   if (Array.isArray(raw?.quickSites)) {
     out.quickSites = sanitizeQuickSites(raw.quickSites);

@@ -3,11 +3,13 @@ import { DEFAULT_BUBBLE_STAGGER_MS, clampBubbleStaggerMs } from "./trayBubbleCon
 import type { WheelStyle } from "../types.ts";
 
 const HOVER_SCALE = 1.36;
+/** A hot icon moves outward by this many diameters, clear of the group name under it. */
+const HOVER_LIFT = 0.12;
 /** How far from an icon the pointer still selects it, in icon diameters. */
 const HOVER_REACH = 0.66;
-/** How far icons turn on their way out. */
-const SWIRL_DEG: Record<WheelStyle, number> = { clockwise: 100, burst: 0 };
-/** Clockwise: time for the sweep to go around once, and the lag of each ring behind it. */
+/** The most icons turn on their way out; those near the top set off from the top itself. */
+const SWIRL_DEG: Record<WheelStyle, number> = { counterclockwise: 110, burst: 0 };
+/** Counterclockwise: time for the sweep to go around once, and the lag of each ring behind it. */
 const SWEEP_MS = 520;
 const SWEEP_RING_LAG_MS = 20;
 /** Burst: time between rings. */
@@ -53,10 +55,13 @@ export function wheelDelayScale(staggerMs: number): number {
   return (BASE_DELAY_SCALE * clampBubbleStaggerMs(staggerMs)) / DEFAULT_BUBBLE_STAGGER_MS;
 }
 
+/** How far counterclockwise from the top a place on the wheel is; names may sit just before it. */
+const turnFromTop = (angle: number) => Math.max(0, TOP - angle);
+
 /** When something at this place on the wheel appears, before the speed setting is applied. */
 export function wheelDelayMs(at: { ring: number; angle: number }, style: WheelStyle): number {
   if (style === "burst") return at.ring * BURST_RING_MS;
-  return ((at.angle - TOP) / 360) * SWEEP_MS + at.ring * SWEEP_RING_LAG_MS;
+  return (turnFromTop(at.angle) / 360) * SWEEP_MS + at.ring * SWEEP_RING_LAG_MS;
 }
 
 /** Time until the last icon has been launched. */
@@ -82,7 +87,7 @@ export class WheelMotion {
   private layout: WheelLayout | null = null;
   private origin = { x: 0, y: 0 };
   private staggerMs = DEFAULT_BUBBLE_STAGGER_MS;
-  private style: WheelStyle = "clockwise";
+  private style: WheelStyle = "counterclockwise";
   private reduced = false;
   private elapsedMs = 0;
   private pointer: { x: number; y: number } | null = null;
@@ -272,6 +277,9 @@ export class WheelMotion {
       let pushY = 0;
       if (center && b === hot) {
         magnify = HOVER_SCALE;
+        const lift = polar(b.slot.diameter * HOVER_LIFT, b.slot.angle);
+        pushX = lift.x;
+        pushY = lift.y;
       } else if (center && !this.reduced) {
         const rest = this.restPoint(b);
         const dx = rest.x - center.x;
@@ -304,7 +312,8 @@ export class WheelMotion {
       y: this.origin.y + (hub.y - this.origin.y) * t,
     };
     for (const b of this.bodies) {
-      const p = polar(b.slot.radius * b.reach.value, b.slot.angle - SWIRL_DEG[this.style] * (1 - b.spread.value));
+      const swirl = Math.min(SWIRL_DEG[this.style], turnFromTop(b.slot.angle));
+      const p = polar(b.slot.radius * b.reach.value, b.slot.angle + swirl * (1 - b.spread.value));
       b.x = this.hub.x + p.x + b.pushX;
       b.y = this.hub.y + p.y + b.pushY;
       b.scale = Math.max(0, Math.min(1.25, b.reach.value * 1.05)) * b.magnify;

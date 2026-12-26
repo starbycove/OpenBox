@@ -5,7 +5,7 @@ import {
   Check,
   Expand,
   Play,
-  RotateCw,
+  RotateCcw,
   Sparkles,
   Volume2,
   VolumeX,
@@ -28,8 +28,11 @@ import { resolveQuickSites } from "@/lib/quickSites";
 import { playBubbleSound, primeBubbleAudio } from "@/lib/trayBubbleAudio";
 import {
   DEFAULT_TRAY_BUBBLE_SETTINGS,
+  DEFAULT_WHEEL_ICON_SIZE,
   MAX_BUBBLE_STAGGER_MS,
+  MAX_WHEEL_ICON_SIZE,
   MIN_BUBBLE_STAGGER_MS,
+  MIN_WHEEL_ICON_SIZE,
   TRAY_BUBBLE_SETTINGS_CHANGED_EVENT,
   TRAY_BUBBLE_SOUND_PRESETS,
   TRAY_BUBBLE_SPEED_PRESETS,
@@ -172,11 +175,10 @@ export function TrayBubbleSettingsCard() {
     replayPreview();
   };
 
-  const handleSliderChange = (rawVal: number) => {
-    const next = sanitizeTrayBubbleSettings({
-      ...settings,
-      bubbleStaggerMs: rawVal,
-    });
+  const handleSliderChange = (
+    patch: Partial<Pick<TrayBubbleSettings, "bubbleStaggerMs" | "wheelIconSize">>
+  ) => {
+    const next = sanitizeTrayBubbleSettings({ ...settings, ...patch });
     setSettings(next);
     if (sliderDebounceRef.current !== null) {
       window.clearTimeout(sliderDebounceRef.current);
@@ -187,12 +189,15 @@ export function TrayBubbleSettingsCard() {
     }, SLIDER_DEBOUNCE_MS);
   };
 
-  const handleSliderCommit = () => {
-    if (sliderDebounceRef.current !== null) {
-      window.clearTimeout(sliderDebounceRef.current);
-      sliderDebounceRef.current = null;
-      void persistSettings(settingsRef.current);
-    }
+  const commitSlider = () => {
+    if (sliderDebounceRef.current === null) return;
+    window.clearTimeout(sliderDebounceRef.current);
+    sliderDebounceRef.current = null;
+    void persistSettings(settingsRef.current);
+  };
+
+  const handleSpeedCommit = () => {
+    commitSlider();
     replayPreview();
   };
 
@@ -232,7 +237,7 @@ export function TrayBubbleSettingsCard() {
   };
 
   const sites = useMemo(() => resolveQuickSites(settings), [settings]);
-  const layout = useMemo(() => computeWheelLayout(sites, 600), [sites]);
+  const layout = useMemo(() => computeWheelLayout(sites, 600, settings.wheelIconSize), [settings.wheelIconSize, sites]);
   const previewOwner = useMemo<WheelOwner>(
     () => ({
       id: `preview-${previewRunId}`,
@@ -284,7 +289,7 @@ export function TrayBubbleSettingsCard() {
           </div>
         </div>
         <CardDescription>
-          调节在菜单栏面板悬停 Google 账号头像时，快捷网站圆盘的展开方式、速度与音效
+          调节在菜单栏面板悬停 Google 账号头像时，快捷网站圆盘的展开方式、图标大小、速度与音效
         </CardDescription>
       </CardHeader>
 
@@ -319,7 +324,7 @@ export function TrayBubbleSettingsCard() {
                   {style.id === "burst" ? (
                     <Expand className="h-4 w-4 shrink-0 text-primary" />
                   ) : (
-                    <RotateCw className="h-4 w-4 shrink-0 text-primary" />
+                    <RotateCcw className="h-4 w-4 shrink-0 text-primary" />
                   )}
                   <span className="min-w-0">
                     <span className="block text-xs font-semibold text-foreground">
@@ -335,7 +340,110 @@ export function TrayBubbleSettingsCard() {
           </div>
         </div>
 
-        {/* 1. Speed Presets + Fine Range Slider */}
+        {/* Icon size */}
+        <div className="space-y-2.5 rounded-lg border border-border bg-muted/35 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-medium text-foreground">图标大小</div>
+              <div className="mt-0.5 text-xs text-muted-foreground">
+                下方预览会跟着变；网站太多放不下时会自动缩小
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {settings.wheelIconSize !== DEFAULT_WHEEL_ICON_SIZE && (
+                <button
+                  type="button"
+                  data-testid="wheel-icon-size-reset"
+                  onClick={() => {
+                    handleSliderChange({ wheelIconSize: DEFAULT_WHEEL_ICON_SIZE });
+                  }}
+                  className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  恢复默认
+                </button>
+              )}
+              <span
+                data-testid="wheel-icon-size-readout"
+                className="font-mono text-xs font-semibold text-primary tabular-nums"
+              >
+                {settings.wheelIconSize}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="shrink-0 text-[11px] text-muted-foreground">小</span>
+            <input
+              type="range"
+              data-testid="wheel-icon-size-slider"
+              aria-label="圆盘图标大小"
+              min={MIN_WHEEL_ICON_SIZE}
+              max={MAX_WHEEL_ICON_SIZE}
+              step={1}
+              value={settings.wheelIconSize}
+              onChange={(e) => handleSliderChange({ wheelIconSize: Number(e.target.value) })}
+              onMouseUp={commitSlider}
+              onTouchEnd={commitSlider}
+              onKeyUp={commitSlider}
+              className="h-1.5 w-full cursor-pointer accent-primary"
+            />
+            <span className="shrink-0 text-[11px] text-muted-foreground">大</span>
+          </div>
+        </div>
+
+        {/* Live preview */}
+        <div className="space-y-2.5 rounded-lg border border-border bg-muted/30 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold text-foreground">
+                展开效果预览
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                按当前设置播放，也可以把鼠标移上去试试放大效果
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="bubble-preview-play-button"
+              onClick={replayPreview}
+              className="h-7 px-2.5 text-xs"
+            >
+              <Play className="h-3 w-3" />
+              预览试播
+            </Button>
+          </div>
+
+          <div
+            data-testid="bubble-mini-preview-stage"
+            className="relative mx-auto max-w-full overflow-hidden"
+            style={{
+              width: (layout.plateRadius + PREVIEW_MARGIN) * 2 * PREVIEW_SCALE,
+              height: ((layout.plateRadius + PREVIEW_MARGIN) * 2 + 18) * PREVIEW_SCALE,
+            }}
+          >
+            <div
+              className="absolute origin-top-left"
+              style={{
+                left: (layout.plateRadius + PREVIEW_MARGIN - layout.hub.x) * PREVIEW_SCALE,
+                top: (layout.plateRadius + PREVIEW_MARGIN - layout.hub.y) * PREVIEW_SCALE,
+                width: layout.stageWidth,
+                height: layout.stageHeight,
+                transform: `scale(${PREVIEW_SCALE})`,
+              }}
+            >
+              <QuickWheel
+                owner={previewOwner}
+                sites={sites}
+                layout={layout}
+                origin={layout.hub}
+                settings={previewSettings}
+                onHubClick={replayPreview}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Speed Presets + Fine Range Slider */}
         <div className="space-y-3 rounded-lg border border-border bg-muted/35 p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -403,10 +511,10 @@ export function TrayBubbleSettingsCard() {
                 max={MAX_BUBBLE_STAGGER_MS}
                 step={1}
                 value={settings.bubbleStaggerMs}
-                onChange={(e) => handleSliderChange(Number(e.target.value))}
-                onMouseUp={handleSliderCommit}
-                onTouchEnd={handleSliderCommit}
-                onKeyUp={handleSliderCommit}
+                onChange={(e) => handleSliderChange({ bubbleStaggerMs: Number(e.target.value) })}
+                onMouseUp={handleSpeedCommit}
+                onTouchEnd={handleSpeedCommit}
+                onKeyUp={handleSpeedCommit}
                 className="h-1.5 w-full cursor-pointer accent-primary"
               />
               <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
@@ -416,7 +524,7 @@ export function TrayBubbleSettingsCard() {
           </div>
         </div>
 
-        {/* 2. Sound Toggle & Timbre Selection */}
+        {/* Sound Toggle & Timbre Selection */}
         <div className="space-y-3 rounded-lg border border-border bg-muted/35 p-3.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
@@ -499,59 +607,6 @@ export function TrayBubbleSettingsCard() {
                 </button>
               );
             })}
-          </div>
-        </div>
-
-        {/* 3. Built-In Mini Interactive Preview & Sound Audition */}
-        <div className="space-y-2.5 rounded-lg border border-border bg-muted/30 p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-semibold text-foreground">
-                展开效果预览
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                按当前速度和音色播放，也可以把鼠标移上去试试放大效果
-              </div>
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              data-testid="bubble-preview-play-button"
-              onClick={replayPreview}
-              className="h-7 px-2.5 text-xs"
-            >
-              <Play className="h-3 w-3" />
-              预览试播
-            </Button>
-          </div>
-
-          <div
-            data-testid="bubble-mini-preview-stage"
-            className="relative mx-auto max-w-full overflow-hidden"
-            style={{
-              width: (layout.plateRadius + PREVIEW_MARGIN) * 2 * PREVIEW_SCALE,
-              height: ((layout.plateRadius + PREVIEW_MARGIN) * 2 + 18) * PREVIEW_SCALE,
-            }}
-          >
-            <div
-              className="absolute origin-top-left"
-              style={{
-                left: (layout.plateRadius + PREVIEW_MARGIN - layout.hub.x) * PREVIEW_SCALE,
-                top: (layout.plateRadius + PREVIEW_MARGIN - layout.hub.y) * PREVIEW_SCALE,
-                width: layout.stageWidth,
-                height: layout.stageHeight,
-                transform: `scale(${PREVIEW_SCALE})`,
-              }}
-            >
-              <QuickWheel
-                owner={previewOwner}
-                sites={sites}
-                layout={layout}
-                origin={layout.hub}
-                settings={previewSettings}
-                onHubClick={replayPreview}
-              />
-            </div>
           </div>
         </div>
       </CardContent>

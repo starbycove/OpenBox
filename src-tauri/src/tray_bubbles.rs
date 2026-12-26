@@ -11,6 +11,9 @@ pub const EVENT_TRAY_BUBBLE_SETTINGS_CHANGED: &str = "tray-bubble-settings-chang
 pub const DEFAULT_BUBBLE_STAGGER_MS: u16 = 30;
 pub const MIN_BUBBLE_STAGGER_MS: u16 = 10;
 pub const MAX_BUBBLE_STAGGER_MS: u16 = 80;
+pub const DEFAULT_WHEEL_ICON_SIZE: u16 = 48;
+pub const MIN_WHEEL_ICON_SIZE: u16 = 32;
+pub const MAX_WHEEL_ICON_SIZE: u16 = 52;
 
 const SAMPLE_RATE: u32 = 44_100;
 const PENTATONIC_FREQS: [f64; 9] = [
@@ -41,9 +44,9 @@ where
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum WheelStyle {
-    /// Icons sweep in one after another, like a clock hand.
+    /// Icons set off from the top one after another and turn into place.
     #[default]
-    Clockwise,
+    Counterclockwise,
     /// Whole rings shoot straight out from the center.
     Burst,
 }
@@ -55,7 +58,7 @@ where
     let opt = Option::<String>::deserialize(deserializer)?;
     Ok(match opt.as_deref() {
         Some("burst") => WheelStyle::Burst,
-        _ => WheelStyle::Clockwise,
+        _ => WheelStyle::Counterclockwise,
     })
 }
 
@@ -75,6 +78,9 @@ pub struct TrayBubbleSettings {
     pub bubble_sound_preset: BubbleSoundPreset,
     #[serde(default, deserialize_with = "deserialize_wheel_style")]
     pub wheel_style: WheelStyle,
+    /// Icon diameter on a 600px tall wheel; the wheel scales with the card.
+    #[serde(default = "default_wheel_icon_size")]
+    pub wheel_icon_size: u16,
     /// Shared quick-launch site list (accounts page icon bar + tray bubbles).
     /// `None` means "use the built-in defaults".
     #[serde(default, alias = "quick_sites", skip_serializing_if = "Option::is_none")]
@@ -99,10 +105,14 @@ pub struct QuickSite {
     pub group: Option<String>,
 }
 
-pub const MAX_QUICK_SITES: usize = 40;
+pub const MAX_QUICK_SITES: usize = 60;
 
 fn default_bubble_stagger_ms() -> u16 {
     DEFAULT_BUBBLE_STAGGER_MS
+}
+
+fn default_wheel_icon_size() -> u16 {
+    DEFAULT_WHEEL_ICON_SIZE
 }
 
 fn default_bubble_sound_enabled() -> bool {
@@ -115,7 +125,8 @@ impl Default for TrayBubbleSettings {
             bubble_stagger_ms: DEFAULT_BUBBLE_STAGGER_MS,
             bubble_sound_enabled: true,
             bubble_sound_preset: BubbleSoundPreset::Droplet,
-            wheel_style: WheelStyle::Clockwise,
+            wheel_style: WheelStyle::Counterclockwise,
+            wheel_icon_size: DEFAULT_WHEEL_ICON_SIZE,
             quick_sites: None,
         }
     }
@@ -146,6 +157,9 @@ pub fn sanitize_settings(mut settings: TrayBubbleSettings) -> TrayBubbleSettings
     settings.bubble_stagger_ms = settings
         .bubble_stagger_ms
         .clamp(MIN_BUBBLE_STAGGER_MS, MAX_BUBBLE_STAGGER_MS);
+    settings.wheel_icon_size = settings
+        .wheel_icon_size
+        .clamp(MIN_WHEEL_ICON_SIZE, MAX_WHEEL_ICON_SIZE);
     if let Some(sites) = settings.quick_sites.take() {
         let mut seen = std::collections::HashSet::new();
         let cleaned: Vec<QuickSite> = sites
@@ -570,6 +584,7 @@ mod tests {
             bubble_sound_enabled: false,
             bubble_sound_preset: BubbleSoundPreset::Marimba,
             wheel_style: WheelStyle::Burst,
+            wheel_icon_size: 5,
             quick_sites: None,
         });
         assert_eq!(low.bubble_stagger_ms, MIN_BUBBLE_STAGGER_MS);
@@ -580,18 +595,24 @@ mod tests {
             bubble_stagger_ms: 240,
             bubble_sound_enabled: true,
             bubble_sound_preset: BubbleSoundPreset::Droplet,
-            wheel_style: WheelStyle::Clockwise,
+            wheel_style: WheelStyle::Counterclockwise,
+            wheel_icon_size: 500,
             quick_sites: None,
         });
         assert_eq!(high.bubble_stagger_ms, MAX_BUBBLE_STAGGER_MS);
+        assert_eq!(low.wheel_icon_size, MIN_WHEEL_ICON_SIZE);
+        assert_eq!(high.wheel_icon_size, MAX_WHEEL_ICON_SIZE);
 
         let parsed: TrayBubbleSettings = serde_json::from_str(
-            r#"{"bubbleStaggerMs":42,"bubbleSoundEnabled":false,"bubbleSoundPreset":"unknown"}"#,
+            r#"{"bubbleStaggerMs":42,"bubbleSoundEnabled":false,"bubbleSoundPreset":"unknown","wheelStyle":"clockwise"}"#,
         )
         .expect("parse tolerant json");
         assert_eq!(parsed.bubble_stagger_ms, 42);
         assert!(!parsed.bubble_sound_enabled);
         assert_eq!(parsed.bubble_sound_preset, BubbleSoundPreset::Droplet);
+        // v0.0.24 saved "clockwise"; it maps to the style that replaced it.
+        assert_eq!(parsed.wheel_style, WheelStyle::Counterclockwise);
+        assert_eq!(parsed.wheel_icon_size, DEFAULT_WHEEL_ICON_SIZE);
     }
 
     #[test]
@@ -637,6 +658,7 @@ mod tests {
             bubble_sound_enabled: false,
             bubble_sound_preset: BubbleSoundPreset::Marimba,
             wheel_style: WheelStyle::Burst,
+            wheel_icon_size: 40,
             quick_sites: Some(vec![QuickSite {
                 id: "gmail".into(),
                 label: "Gmail".into(),

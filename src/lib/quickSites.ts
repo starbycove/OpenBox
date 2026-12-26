@@ -2,7 +2,7 @@ import type { QuickSite, TrayBubbleSettings } from "../types.ts";
 import { BRAND_ICONS } from "./brandIcons.ts";
 import { GOOGLE_BUILTIN_SERVICES, type GoogleServiceKey } from "./googleServices.ts";
 
-export const MAX_QUICK_SITES = 40;
+export const MAX_QUICK_SITES = 60;
 
 const BUILTIN_ICON_KEYS = new Set<string>(GOOGLE_BUILTIN_SERVICES.map((s) => s.key));
 
@@ -25,12 +25,14 @@ export const QUICK_SITE_GROUPS: QuickSiteGroup[] = [
   { id: "google", label: "谷歌", layer: 0 },
   { id: "social", label: "社交", layer: 1 },
   { id: "ai", label: "AI", layer: 2 },
-  { id: "game_cn", label: "国内小游戏", layer: 3 },
+  { id: "game_cn", label: "小游戏", layer: 3 },
+  { id: "game_create", label: "互动创作", layer: 3 },
   { id: "game_phone", label: "手机厂商", layer: 3 },
-  { id: "game_web", label: "海外网页", layer: 3 },
-  { id: "game_platform", label: "平台内游戏", layer: 3 },
-  { id: "game_pc", label: "PC 与独立", layer: 3 },
+  { id: "game_community", label: "游戏社区", layer: 3 },
+  { id: "game_pc", label: "PC 与独立游戏", layer: 3 },
+  { id: "game_web", label: "网页游戏与分发", layer: 3 },
   { id: "game_store", label: "应用商店", layer: 3 },
+  { id: "game_platform", label: "平台内游戏", layer: 3 },
   { id: OTHER_GROUP_ID, label: "其他", layer: 3 },
 ];
 
@@ -68,48 +70,57 @@ export const DEFAULT_QUICK_SITES: QuickSite[] = [
     ["chatgpt", "ChatGPT", "https://chatgpt.com", "chatgpt"],
     ["antigravity", "Antigravity", "https://antigravity.google", null],
   ]),
+  // Chinese platforms
   ...preset("game_cn", [
     ["wechat", "微信小游戏", "https://mp.weixin.qq.com/", "wechat"],
     ["douyin", "抖音小游戏", "https://developer.open-douyin.com/", "douyin"],
-    ["kuaishou", "快手小游戏", "https://open.kuaishou.com/", "kuaishou"],
     ["taptap", "TapTap", "https://developer.taptap.cn/", null],
-    ["bilibili", "哔哩哔哩游戏", "https://open.biligame.com/", "bilibili"],
     ["xiaohongshu", "小红书小游戏", "https://miniapp.xiaohongshu.com/", "xiaohongshu"],
+  ]),
+  ...preset("game_create", [
+    ["bilibilitoy", "B站 Toy", "https://www.bilibili.com/toy/publish", "bilibili"],
+    ["douyincard", "抖音兴趣卡", "https://creator.douyin.com/creator-micro/ai-application/creator?_withType=true&space=%22ai_ext_personal%22&tab_name=ai_workshop", "douyin"],
+    ["yoola", "快手 Yoola", "https://yoola.kuaishou.com/", "kuaishou"],
+    ["redapp", "小红书小工具", "https://creator.xiaohongshu.com/new/red-app", "xiaohongshu"],
   ]),
   ...preset("game_phone", [
     ["huawei", "华为快游戏", "https://developer.huawei.com/consumer/cn/service/josp/agc/index.html", "huawei"],
     ["oppo", "OPPO 小游戏", "https://open.oppomobile.com/", "oppo"],
     ["vivo", "vivo 小游戏", "https://minigame.vivo.com.cn/", "vivo"],
   ]),
+  ...preset("game_community", [
+    ["4399", "4399", "https://open.4399.cn/", null],
+    ["233", "233 工坊", "https://www.233leyuan.com/post-detail/2074084098990809088", null],
+  ]),
+  // Overseas platforms
+  ...preset("game_pc", [
+    ["steam", "Steam 国际版", "https://partner.steamgames.com/", "steam"],
+    ["epicgames", "Epic Games Store", "https://dev.epicgames.com/portal", "epicgames"],
+    ["itchio", "itch.io", "https://itch.io/dashboard", "itchio"],
+  ]),
   ...preset("game_web", [
     ["crazygames", "CrazyGames", "https://developer.crazygames.com/", null],
     ["poki", "Poki", "https://developers.poki.com/", null],
     ["yandexgames", "Yandex Games", "https://games.yandex.com/console/", "yandex"],
+    ["playgama", "Playgama", "https://developer.playgama.com/", null],
+    ["y8", "Y8", "https://developer.y8.com/", null],
+    ["gamedistribution", "GameDistribution", "https://developer.gamedistribution.com/", null],
     ["gamemonetize", "GameMonetize", "https://gamemonetize.com/developers", null],
-    ["gamepix", "GamePix", "https://partners.gamepix.com/", null],
-    ["famobi", "Famobi", "https://developers.famobi.com/", "famobi"],
-    ["gxgames", "GX.games", "https://dev.gx.games/", "operagx"],
-  ]),
-  ...preset("game_platform", [
-    ["playables", "YouTube Playables", "https://developers.google.com/youtube/gaming/playables", "youtube_playables"],
-    ["discord", "Discord Activities", "https://discord.com/developers/applications", "discord"],
-    ["facebook", "Facebook Instant Games", "https://developers.facebook.com/apps/", "facebook"],
-    ["roblox", "Roblox", "https://create.roblox.com/", "roblox"],
-    ["fortnite", "Fortnite UEFN", "https://create.fortnite.com/", "fortnite"],
-  ]),
-  ...preset("game_pc", [
-    ["steam", "Steam", "https://partner.steamgames.com/", "steam"],
-    ["epicgames", "Epic Games Store", "https://dev.epicgames.com/portal", "epicgames"],
-    ["itchio", "itch.io", "https://itch.io/dashboard", "itchio"],
   ]),
   ...preset("game_store", [
     ["googleplay", "Google Play", "https://play.google.com/console", "googleplay"],
     ["appstore", "App Store", "https://appstoreconnect.apple.com/", "appstore"],
   ]),
+  ...preset("game_platform", [
+    ["roblox", "Roblox", "https://create.roblox.com/", "roblox"],
+    ["discord", "Discord Activities", "https://discord.com/developers/applications", "discord"],
+    ["playables", "YouTube Playables", "https://developers.google.com/youtube/gaming/playables", "youtube_playables"],
+  ]),
 ];
 
+// Bilibili's preset sits on its main domain, which people also add as an ordinary site.
 const PRESET_GROUP_BY_HOST = new Map(
-  DEFAULT_QUICK_SITES.map((s) => [new URL(s.url).hostname.replace(/^www\./, ""), s.group])
+  DEFAULT_QUICK_SITES.filter((s) => s.id !== "bilibilitoy").map((s) => [new URL(s.url).hostname.replace(/^www\./, ""), s.group])
 );
 
 /** The site's own group when valid, otherwise a guess from its address. */
@@ -200,11 +211,18 @@ export function quickSiteHost(url: string): string {
   }
 }
 
+/** Developer sites with no usable icon of their own, and the site to take it from. */
+const FAVICON_HOSTS: Record<string, string> = {
+  "developer.playgama.com": "playgama.com",
+  "developer.y8.com": "www.y8.com",
+  "developer.gamedistribution.com": "gamedistribution.com",
+};
+
 export function quickSiteFaviconUrl(url: string): string | null {
   try {
     const { hostname } = new URL(url);
     if (!hostname) return null;
-    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=64`;
+    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(FAVICON_HOSTS[hostname] ?? hostname)}&sz=64`;
   } catch {
     return null;
   }

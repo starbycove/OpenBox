@@ -246,8 +246,8 @@ export function TrayPopover() {
   const sites = useMemo(() => resolveQuickSites(bubbleSettings), [bubbleSettings]);
 
   const layout = useMemo(
-    () => computeWheelLayout(sites, cardHeight),
-    [cardHeight, sites]
+    () => computeWheelLayout(sites, cardHeight, bubbleSettings.wheelIconSize),
+    [bubbleSettings.wheelIconSize, cardHeight, sites]
   );
 
   const safeZoneRect = useMemo(() => computeWheelSafeZone(layout), [layout]);
