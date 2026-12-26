@@ -823,8 +823,6 @@ export interface TrayClockSettings {
   show_beijing_clock: boolean;
   format_preset: TrayClockFormatPreset;
   custom_format: string;
-  /** Show the item in the middle of the menu bar instead of among the status icons. */
-  center_in_menu_bar: boolean;
 }
 
 export type BubbleSoundPreset = "droplet" | "marimba";

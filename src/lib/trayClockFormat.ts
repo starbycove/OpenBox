@@ -10,7 +10,6 @@ export const DEFAULT_TRAY_CLOCK_SETTINGS: TrayClockSettings = {
   show_beijing_clock: true,
   format_preset: "hm",
   custom_format: DEFAULT_CUSTOM_CLOCK_FORMAT,
-  center_in_menu_bar: false,
 };
 
 export interface TrayClockPresetOption {
@@ -164,7 +163,6 @@ export function sanitizeTrayClockSettings(
       typeof raw?.custom_format === "string"
         ? sanitizeCustomFormat(raw.custom_format)
         : DEFAULT_TRAY_CLOCK_SETTINGS.custom_format,
-    center_in_menu_bar: raw?.center_in_menu_bar === true,
   };
 }
 

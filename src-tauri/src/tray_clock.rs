@@ -69,9 +69,6 @@ pub struct TrayClockSettings {
     pub format_preset: TrayClockFormatPreset,
     #[serde(default = "default_custom_format")]
     pub custom_format: String,
-    /// Shows the item in the middle of the menu bar instead of among the status icons.
-    #[serde(default)]
-    pub center_in_menu_bar: bool,
 }
 
 fn default_show_beijing_clock() -> bool {
@@ -88,7 +85,6 @@ impl Default for TrayClockSettings {
             show_beijing_clock: true,
             format_preset: TrayClockFormatPreset::Hm,
             custom_format: default_custom_format(),
-            center_in_menu_bar: false,
         }
     }
 }
@@ -171,7 +167,6 @@ pub struct TrayClockDisplay {
     pub enabled: bool,
     pub title: String,
     pub tooltip: String,
-    pub centered: bool,
 }
 
 struct TrayClockState {
@@ -340,14 +335,12 @@ pub fn build_display_state(settings: &TrayClockSettings, utc: DateTime<Utc>) -> 
             enabled: true,
             title: format_beijing_with_settings(settings, utc),
             tooltip: format_beijing_tooltip_with_seconds(utc, with_seconds),
-            centered: settings.center_in_menu_bar,
         }
     } else {
         TrayClockDisplay {
             enabled: false,
             title: String::new(),
             tooltip: TOOLTIP_DISABLED.to_string(),
-            centered: settings.center_in_menu_bar,
         }
     }
 }
@@ -498,15 +491,6 @@ fn ensure_macos_image_position(tray: &tauri::tray::TrayIcon, show_clock: bool) {
 
 /// Applies title, tooltip, and macOS button layout on the main thread.
 fn apply_display_to_tray(tray: &tauri::tray::TrayIcon, display: &TrayClockDisplay) {
-    #[cfg(target_os = "macos")]
-    if display.centered {
-        // The strip draws the clock and icon; the status item itself is collapsed.
-        let _ = tray.set_title(None::<&str>);
-        let _ = tray.set_tooltip(Some(display.tooltip.as_str()));
-        crate::tray_center::apply(tray, display);
-        return;
-    }
-
     // Configure imagePosition & tabular font before set_title so NSStatusBarButton
     // and tray-icon's TrayTarget subview size to the exact `[clock] [Icon]` bounds.
     #[cfg(target_os = "macos")]
@@ -516,10 +500,7 @@ fn apply_display_to_tray(tray: &tauri::tray::TrayIcon, display: &TrayClockDispla
     let _ = tray.set_tooltip(Some(display.tooltip.as_str()));
 
     #[cfg(target_os = "macos")]
-    {
-        ensure_macos_image_position(tray, display.enabled);
-        crate::tray_center::apply(tray, display);
-    }
+    ensure_macos_image_position(tray, display.enabled);
 }
 
 fn spawn_worker(app: tauri::AppHandle, controller: Arc<TrayClockController>) {
@@ -829,7 +810,6 @@ mod tests {
                 enabled: true,
                 title: "11:24".to_string(),
                 tooltip: "OpenBox · 北京时间 2026-06-15 11:24 (UTC+8)".to_string(),
-                centered: false,
             }
         );
 
@@ -837,7 +817,6 @@ mod tests {
             show_beijing_clock: true,
             format_preset: TrayClockFormatPreset::Hms,
             custom_format: DEFAULT_CUSTOM_FORMAT.to_string(),
-            center_in_menu_bar: false,
         };
         assert_eq!(
             build_display_state(&enabled_hms, now),
@@ -845,7 +824,6 @@ mod tests {
                 enabled: true,
                 title: "11:24:12".to_string(),
                 tooltip: "OpenBox · 北京时间 2026-06-15 11:24:12 (UTC+8)".to_string(),
-                centered: false,
             }
         );
 
@@ -853,7 +831,6 @@ mod tests {
             show_beijing_clock: false,
             format_preset: TrayClockFormatPreset::Hms,
             custom_format: "MM/DD HH:mm:ss".to_string(),
-            center_in_menu_bar: false,
         };
         assert_eq!(
             build_display_state(&disabled, now),
@@ -861,7 +838,6 @@ mod tests {
                 enabled: false,
                 title: String::new(),
                 tooltip: "OpenBox".to_string(),
-                centered: false,
             }
         );
     }
@@ -886,7 +862,6 @@ mod tests {
                 show_beijing_clock: true,
                 format_preset: preset,
                 custom_format: DEFAULT_CUSTOM_FORMAT.to_string(),
-                center_in_menu_bar: false,
             };
             assert_eq!(format_beijing_with_settings(&settings, instant), expected);
         }
@@ -977,7 +952,6 @@ mod tests {
             show_beijing_clock: true,
             format_preset: TrayClockFormatPreset::Custom,
             custom_format: "北京\n HH:mm\t ".to_string(),
-            center_in_menu_bar: false,
         };
         let cleaned = sanitize_settings(dirty);
         assert_eq!(cleaned.custom_format, "北京 HH:mm ");
@@ -990,7 +964,6 @@ mod tests {
             show_beijing_clock: true,
             format_preset: TrayClockFormatPreset::Hm,
             custom_format: "HH:mm:ss".to_string(),
-            center_in_menu_bar: false,
         };
         assert!(!needs_second_ticks(&hm));
 
@@ -998,7 +971,6 @@ mod tests {
             show_beijing_clock: true,
             format_preset: TrayClockFormatPreset::Hms,
             custom_format: "HH:mm".to_string(),
-            center_in_menu_bar: false,
         };
         assert!(needs_second_ticks(&hms));
 
@@ -1006,7 +978,6 @@ mod tests {
             show_beijing_clock: true,
             format_preset: TrayClockFormatPreset::Custom,
             custom_format: "EEE HH:mm:ss".to_string(),
-            center_in_menu_bar: false,
         };
         assert!(needs_second_ticks(&custom_ss));
 
@@ -1014,7 +985,6 @@ mod tests {
             show_beijing_clock: true,
             format_preset: TrayClockFormatPreset::Custom,
             custom_format: "MM/DD HH:mm".to_string(),
-            center_in_menu_bar: false,
         };
         assert!(!needs_second_ticks(&custom_no_ss));
 
@@ -1022,7 +992,6 @@ mod tests {
             show_beijing_clock: true,
             format_preset: TrayClockFormatPreset::Custom,
             custom_format: "   ".to_string(),
-            center_in_menu_bar: false,
         };
         assert!(!needs_second_ticks(&custom_empty));
 
@@ -1030,7 +999,6 @@ mod tests {
             show_beijing_clock: false,
             format_preset: TrayClockFormatPreset::Hms,
             custom_format: "HH:mm:ss".to_string(),
-            center_in_menu_bar: false,
         };
         assert!(!needs_second_ticks(&disabled_hms));
 
@@ -1101,7 +1069,6 @@ mod tests {
                 show_beijing_clock: false,
                 format_preset: TrayClockFormatPreset::Hm,
                 custom_format: "HH:mm".to_string(),
-                center_in_menu_bar: false,
             }
         );
 
@@ -1124,7 +1091,6 @@ mod tests {
                 show_beijing_clock: false,
                 format_preset: TrayClockFormatPreset::Hm,
                 custom_format: "HH:mm".to_string(),
-                center_in_menu_bar: false,
             }
         );
 
@@ -1147,7 +1113,6 @@ mod tests {
             show_beijing_clock: false,
             format_preset: TrayClockFormatPreset::Custom,
             custom_format: "MM/DD EEE HH:mm:ss".to_string(),
-            center_in_menu_bar: true,
         };
         save_settings_to_path(&settings_file, &custom).unwrap();
         assert_eq!(load_settings_from_path(&settings_file), custom);
@@ -1157,7 +1122,6 @@ mod tests {
             show_beijing_clock: true,
             format_preset: TrayClockFormatPreset::H12Hm,
             custom_format: "北京 HH:mm".to_string(),
-            center_in_menu_bar: false,
         };
         save_settings_to_path(&settings_file, &h12).unwrap();
         assert_eq!(load_settings_from_path(&settings_file), h12);
